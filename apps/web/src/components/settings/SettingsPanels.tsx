@@ -2534,6 +2534,23 @@ export function AboutSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt("App")}>
+        <SettingsRow
+          title="Kode"
+          description={gt(
+            "Unofficial fork of T3 Code. Not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
+          )}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              render={
+                <a href="https://github.com/rankangkang/kode" target="_blank" rel="noreferrer" />
+              }
+            >
+              GitHub
+            </Button>
+          }
+        />
         {primaryPolicy ? (
           <SettingsRow
             title={gt("Organization")}

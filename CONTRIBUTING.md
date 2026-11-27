@@ -1,5 +1,7 @@
 # Contributing
 
+> Kode is an unofficial fork of T3 Code. The following policy is preserved from the upstream project for reference; Kode-specific contributions belong in [rankangkang/kode](https://github.com/rankangkang/kode).
+
 T3 Code is a project built by and for the community of agentic devs pushing the absolute limits of
 modern AI tools.
 

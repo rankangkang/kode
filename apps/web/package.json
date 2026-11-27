@@ -2,6 +2,7 @@
   "name": "@t3tools/web",
   "version": "0.1.13",
   "private": true,
+  "description": "Kode web client (unofficial fork).",
   "type": "module",
   "scripts": {
     "build:ghostty-wasm": "bash scripts/build-libghostty-wasm.sh",

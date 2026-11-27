@@ -1,6 +1,11 @@
 {
-  "name": "@t3tools/monorepo",
+  "name": "@cmkk/kode",
   "private": true,
+  "description": "An unofficial, independently maintained fork of T3 Code for working with coding agents.",
+  "homepage": "https://github.com/rankangkang/kode",
+  "bugs": "https://github.com/rankangkang/kode/issues",
+  "license": "MIT",
+  "repository": "git+https://github.com/rankangkang/kode.git",
   "type": "module",
   "scripts": {
     "prepare": "vp config --no-agent",

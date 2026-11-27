@@ -29,7 +29,7 @@ export function MobileAppSettingsRow() {
   return (
     <SettingsRow
       {...searchableSetting("mobile-app")}
-      description={gt("Connect to your server from your phone or tablet.")}
+      description={gt("Official upstream T3 Code apps, not Kode distributions.")}
       control={
         <div className="flex items-center gap-2">
           {stores.map(({ label, store, url, Icon }) => (

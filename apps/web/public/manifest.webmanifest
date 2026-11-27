@@ -1,7 +1,8 @@
 {
   "id": "/",
-  "name": "T3 Code",
-  "short_name": "T3 Code",
+  "name": "Kode",
+  "short_name": "Kode",
+  "description": "An unofficial fork of T3 Code, not affiliated with T3 Tools, Inc.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

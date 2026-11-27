@@ -1,5 +1,7 @@
 # Security
 
+> Kode is an unofficial fork of T3 Code. The policy below applies to the original project and its infrastructure. For Kode-specific vulnerabilities, use [the fork’s private advisory form](https://github.com/rankangkang/kode/security/advisories/new) when available.
+
 Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes). The
 [security policy](.github/SECURITY.md) covers disclosure and safe harbor.
 

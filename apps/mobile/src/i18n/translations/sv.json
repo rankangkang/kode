@@ -1405,7 +1405,6 @@
   "ae2263d9d6e71fd8": "Förhandsversion",
   "525f2b92a20a9707": "Beta",
   "72204cfcf2944f48": "Mobil kontrollyta för dina aktiva kodmiljöer",
-  "30958cbc5d9ac66a": "T3 Code, trådar",
   "b8d326a59c6b0fa5": "Försök ladda upp {name} igen",
   "3db94ecff966e631": "Laddar upp {name}, {percent} %",
   "1c79d42e902ff431": "Försök igen",
@@ -5720,5 +5719,6 @@
   "99451a5d2d40440f": "Återkallad av {by}.",
   "3ee30a50b70fffab": "Återkallad av {by}: {reason}",
   "201490988858b511": "återkallad av {by}",
-  "46d614fa7b4bf1e5": "Arbetsflödeskörningar"
+  "46d614fa7b4bf1e5": "Arbetsflödeskörningar",
+  "ee49fe63e44b70e7": "Inofficiell fork av T3 Code. Inte knuten till, godkänd av eller underhållen av T3 Tools, Inc."
 }

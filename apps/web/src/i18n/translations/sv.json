@@ -6238,7 +6238,6 @@
   "bd2304f25f6f999e": "{selected, plural, one {{selected} av {total} markerad} other {{selected} av {total} markerade}}",
   "228cd9fd55a55070": "Kunde inte kontrollera projekten igen. {error}",
   "1cc599c5f5874014": "Telefon",
-  "0f7c08d8284fee68": "T3 Code-appen för iPhone och Android",
   "431bee88ecc944e4": "Kontrollera T3 Connect",
   "c747696796f64468": "T3 Connect är på, men appen kan inte nå den här datorn.",
   "96557a906f6167b9": "Inloggad. Dela den här datorn så att appen kan nå den.",
@@ -6253,7 +6252,6 @@
   "a0fd24f965eb070b": "Kunde inte importera trådhistorik.",
   "a506c135c2183ac3": "{count, plural, one {{count} mapp} other {{count} mappar}}",
   "efc48b9736a534bc": "nu",
-  "edf393ff951b533a": "Välkommen till T3 Code",
   "3cc77f9daa7eeafd": [
     "Konfigurerar",
     " ",
@@ -6321,8 +6319,6 @@
     },
     "-historik"
   ],
-  "0070a15f6b693068": "Använd T3 Code på telefonen",
-  "37c66042ce1906da": "Skanna med telefonen för att skaffa appen.",
   "1b4364ef89b07f35": "Kunde inte kontrollera T3 Connect.",
   "7b10d40dd15938e5": "Din telefon kan nå den här datorn. Logga in i appen med samma konto.",
   "8330812e7b81f020": "T3 Connect är på för den här datorn. Logga in i appen med samma konto.",
@@ -9098,7 +9094,6 @@
   "7dbd7e8943e8931f": "Öppnar mikrofonen…",
   "efa31f38b611e912": "Kunde inte spela upp inspelningen. Försök spela in igen.",
   "0cebac0a2a6bdc99": "iPhone och iPad",
-  "d797c9687a256a50": "Anslut till din server från din telefon eller surfplatta.",
   "c21858dee1b62639": "Länk till {store}",
   "cdcdc54a444a3636": "Skanna med telefonens kamera.",
   "73da41e93823fd71": [
@@ -12090,7 +12085,6 @@
   "9c73aa0c2e2b4e7d": "Välj kortkommando",
   "300a948f90c4d75c": "Gå tillbaka",
   "2a50e229df85d553": "Gå framåt",
-  "8aa6404c8018ea67": "T3 Code start",
   "8e9626aa27cb188a": "Ärenden",
   "9d2fc1003e82feb1": "Användning",
   "20283eb1dd6119f9": "{count, plural, one {{count} bilaga} other {{count} bilagor}}",
@@ -13046,5 +13040,11 @@
   "0eceb5780908eb6c": "Läs upp",
   "3ee98da81538c6de": "Det gick inte att spela upp uppläsningen.",
   "95435f0b59cb2193": "Ljudförhandsvisning",
-  "4a12506938295127": "Ange {field} först."
+  "4a12506938295127": "Ange {field} först.",
+  "d2c7720ce82ee84b": "Välkommen till Kode",
+  "95964ccc44987c93": "Använd Kode på telefonen",
+  "25c7a254015a8a0e": "Skanna för att öppna Kodes källkodsrepo.",
+  "7ce73fc8a2d35487": "Kodes källkodsrepo",
+  "a8d0fffc9dbcb03a": "Officiella appar från ursprungsprojektet T3 Code, inte Kode-distributioner.",
+  "ee49fe63e44b70e7": "Inofficiell fork av T3 Code. Inte knuten till, godkänd av eller underhållen av T3 Tools, Inc."
 }

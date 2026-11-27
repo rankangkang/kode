@@ -6237,7 +6237,6 @@
   "bd2304f25f6f999e": "{selected, plural, one {{selected} de {total} seleccionado} other {{selected} de {total} seleccionados}}",
   "228cd9fd55a55070": "No se pudieron volver a comprobar los proyectos. {error}",
   "1cc599c5f5874014": "Teléfono",
-  "0f7c08d8284fee68": "App de T3 Code para iPhone y Android",
   "431bee88ecc944e4": "Comprobar T3 Connect",
   "c747696796f64468": "T3 Connect está activado, pero la app no puede acceder a este equipo.",
   "96557a906f6167b9": "Sesión iniciada. Comparte este equipo para que la app pueda acceder a él.",
@@ -6252,7 +6251,6 @@
   "a0fd24f965eb070b": "No se pudo importar el historial de hilos.",
   "a506c135c2183ac3": "{count, plural, one {{count} carpeta} other {{count} carpetas}}",
   "efc48b9736a534bc": "ahora",
-  "edf393ff951b533a": "Te damos la bienvenida a T3 Code",
   "3cc77f9daa7eeafd": [
     "Configurando",
     " ",
@@ -6319,8 +6317,6 @@
       "v": "v"
     }
   ],
-  "0070a15f6b693068": "Usa T3 Code en tu teléfono",
-  "37c66042ce1906da": "Escanéalo con tu teléfono para obtener la app.",
   "1b4364ef89b07f35": "No se pudo comprobar T3 Connect.",
   "7b10d40dd15938e5": "Tu teléfono puede acceder a este equipo. Inicia sesión en la app con la misma cuenta.",
   "8330812e7b81f020": "T3 Connect está activado en este equipo. Inicia sesión en la app con la misma cuenta.",
@@ -9090,7 +9086,6 @@
   "7dbd7e8943e8931f": "Abriendo micrófono…",
   "efa31f38b611e912": "No se pudo reproducir esta grabación. Vuelve a grabar.",
   "0cebac0a2a6bdc99": "iPhone y iPad",
-  "d797c9687a256a50": "Conéctate a tu servidor desde el teléfono o la tableta.",
   "c21858dee1b62639": "Enlace de {store}",
   "cdcdc54a444a3636": "Escanéalo con la cámara del teléfono.",
   "73da41e93823fd71": [
@@ -12077,7 +12072,6 @@
   "9c73aa0c2e2b4e7d": "Elegir atajo",
   "300a948f90c4d75c": "Atrás",
   "2a50e229df85d553": "Adelante",
-  "8aa6404c8018ea67": "Inicio de T3 Code",
   "8e9626aa27cb188a": "Issues",
   "9d2fc1003e82feb1": "Uso",
   "20283eb1dd6119f9": "{count, plural, one {{count} adjunto} other {{count} adjuntos}}",
@@ -13034,5 +13028,11 @@
   "0eceb5780908eb6c": "Leer en voz alta",
   "3ee98da81538c6de": "No se pudo reproducir la narración.",
   "95435f0b59cb2193": "Vista previa de audio",
-  "4a12506938295127": "Introduce primero {field}."
+  "4a12506938295127": "Introduce primero {field}.",
+  "d2c7720ce82ee84b": "Te damos la bienvenida a Kode",
+  "95964ccc44987c93": "Usa Kode en tu teléfono",
+  "25c7a254015a8a0e": "Escanea para abrir el repositorio de código fuente de Kode.",
+  "7ce73fc8a2d35487": "Repositorio de código fuente de Kode",
+  "a8d0fffc9dbcb03a": "Aplicaciones oficiales del proyecto original T3 Code, no distribuciones de Kode.",
+  "ee49fe63e44b70e7": "Fork no oficial de T3 Code. No está afiliado, respaldado ni mantenido por T3 Tools, Inc."
 }

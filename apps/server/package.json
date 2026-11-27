@@ -1,10 +1,12 @@
 {
   "name": "t3",
   "version": "0.1.13",
+  "private": true,
+  "description": "Kode server for coding agents (unofficial fork).",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/pingdotgg/t3code",
+    "url": "https://github.com/rankangkang/kode",
     "directory": "apps/server"
   },
   "bin": {

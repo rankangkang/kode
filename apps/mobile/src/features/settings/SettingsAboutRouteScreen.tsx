@@ -129,6 +129,14 @@ function AppSettingsSection() {
 
   return (
     <SettingsSection title={gt("App", { $context: "settings section about this mobile app" })}>
+      <View className="gap-1 p-4">
+        <Text className="text-lg font-t3-medium text-foreground">Kode</Text>
+        <Text className="text-sm text-foreground-muted">
+          {gt(
+            "Unofficial fork of T3 Code. Not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
+          )}
+        </Text>
+      </View>
       <SettingsRow
         icon="internaldrive"
         label={gt("Client Storage")}

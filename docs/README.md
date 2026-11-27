@@ -1,4 +1,6 @@
-# T3 Code docs
+# Kode — inherited T3 Code documentation
+
+Kode is an unofficial fork, not affiliated with or endorsed by T3 Tools, Inc. The guides below describe the upstream project; hosted services and published packages are not Kode distributions.
 
 ## Using T3 Code
 

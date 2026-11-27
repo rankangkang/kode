@@ -1405,7 +1405,6 @@
   "ae2263d9d6e71fd8": "Preview",
   "525f2b92a20a9707": "Beta",
   "72204cfcf2944f48": "Controle móvel dos seus ambientes de programação ativos",
-  "30958cbc5d9ac66a": "T3 Code, Threads",
   "b8d326a59c6b0fa5": "Tentar enviar {name} novamente",
   "3db94ecff966e631": "Enviando {name}, {percent}%",
   "1c79d42e902ff431": "Tentar novamente",
@@ -5714,5 +5713,6 @@
   "99451a5d2d40440f": "Retirada por {by}.",
   "3ee30a50b70fffab": "Retirada por {by}: {reason}",
   "201490988858b511": "retirada por {by}",
-  "46d614fa7b4bf1e5": "Execuções de workflow"
+  "46d614fa7b4bf1e5": "Execuções de workflow",
+  "ee49fe63e44b70e7": "Fork não oficial do T3 Code. Não é afiliado, endossado nem mantido pela T3 Tools, Inc."
 }
