@@ -46,17 +46,20 @@ function setup() {
   };
 }
 
-it("pauses saves after an external write and adopts the reviewed disk contents", async () => {
+it("keeps the original save baseline after a disk refresh and adopts the reviewed version", async () => {
   using _time = fakeTime();
   const editor = setup();
   const external = { revision: "external", contents: "agent edit" };
+  const latestDraft = "my edits after the refresh";
   editor.change(target, baseline, edited);
   editor.replaceDisk(external);
+  editor.change(target, external, latestDraft);
   await vi.runAllTimersAsync();
 
   expect(editor.disk()).toEqual(external);
+  expect(editor.write).toHaveBeenCalledWith(target, latestDraft, baseline.revision);
   expect(editor.state()).toMatchObject({
-    draft: edited,
+    draft: latestDraft,
     status: "conflict",
     promptOpen: true,
     reviewed: external,

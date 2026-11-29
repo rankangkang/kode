@@ -222,6 +222,18 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     validPath && !revision && access.canReadFiles ? editorDiskQuery(target, guardedWrites) : null,
     messages,
   );
+  const diskChanges =
+    props.active &&
+    validPath &&
+    !revision &&
+    access.canReadFiles &&
+    server?.environment.capabilities.workspaceFileChanges === true
+      ? projectEnvironment.watchFile({
+          environmentId: props.environmentId,
+          input: { cwd: props.cwd, relativePath: path },
+        })
+      : null;
+  const diskGeneration = useEnvironmentQuery(diskChanges, messages).data;
   const documentKey = editorSaveKey(target);
   const saveState = useStore(editorSaves.store, (entries) =>
     validPath && !revision ? (entries.get(documentKey) ?? null) : null,
@@ -279,6 +291,10 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     window.addEventListener("focus", refreshDisk);
     return () => window.removeEventListener("focus", refreshDisk);
   }, [props.active, path, revision, refreshDisk]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- invalidate the disk read on file changes and after reconnecting
+  useEffect(() => {
+    if (diskChanges && diskGeneration !== null) refreshDisk();
+  }, [diskChanges, diskGeneration, refreshDisk]);
   useWorkspaceMutationRefresh({
     enabled: validPath && !revision && access.canReadFiles,
     mutationId: props.workspaceMutationId,
@@ -613,7 +629,8 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     if (!current) return;
     if (payload.type === "edit" || payload.type === "save") {
       if (
-        !editable ||
+        !guardedWrites ||
+        revision ||
         path !== current.path ||
         !readEnvironmentScope(props.environmentId, AuthFilesystemWriteScope) ||
         !("generation" in payload) ||
@@ -624,7 +641,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         return;
       const source =
         payload.generation === current.generation ? current : refreshedDocument.current;
-      if (!source || source.generation !== payload.generation) return;
+      if (!source?.editable || source.generation !== payload.generation) return;
       if (payload.type === "save") {
         editorSaves.flush(target);
       } else if (

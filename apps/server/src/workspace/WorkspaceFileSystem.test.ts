@@ -10,6 +10,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import { makeFakeWslHost } from "../testUtils/fakeWsl.ts";
@@ -611,6 +613,41 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         });
         expect("cause" in error).toBe(false);
         expect("contents" in error).toBe(false);
+      }),
+    );
+  });
+
+  describe("watchFile", () => {
+    it.effect("observes in-place writes, atomic replacements, deletion, and recreation", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const service = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const cwd = yield* makeTempDir;
+        const file = path.join(cwd, "entry.txt");
+        const input = { cwd, relativePath: "entry.txt" };
+        yield* fs.writeFileString(file, "initial");
+
+        const changes = yield* service.watchFile(input).pipe(Stream.toQueue({ capacity: 1 }));
+        yield* Queue.take(changes);
+
+        yield* fs.writeFileString(file, "updated");
+        yield* Queue.take(changes);
+        expect((yield* service.readFile(input)).contents).toBe("updated");
+
+        const replacement = path.join(cwd, ".entry.txt.new");
+        yield* fs.writeFileString(replacement, "replaced");
+        yield* fs.rename(replacement, file);
+        yield* Queue.take(changes);
+        expect((yield* service.readFile(input)).contents).toBe("replaced");
+
+        yield* fs.remove(file);
+        yield* Queue.take(changes);
+        expect((yield* service.readFile({ ...input, allowMissing: true })).exists).toBe(false);
+
+        yield* fs.writeFileString(file, "restored");
+        yield* Queue.take(changes);
+        expect((yield* service.readFile(input)).contents).toBe("restored");
       }),
     );
   });

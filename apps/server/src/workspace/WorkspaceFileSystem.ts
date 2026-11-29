@@ -12,6 +12,7 @@ import type {
   ProjectEntryMutationResult,
   ProjectReadFileInput,
   ProjectReadFileResult,
+  ProjectWatchFileInput,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
 } from "@t3tools/contracts";
@@ -26,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
@@ -175,6 +177,7 @@ export class WorkspaceFileSystem extends Context.Service<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
+    readonly watchFile: (input: ProjectWatchFileInput) => Stream.Stream<null>;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
       input: ProjectWriteFileInput,
@@ -446,6 +449,29 @@ export const make = Effect.gen(function* () {
       outsideRoot,
     };
   });
+
+  const fileFingerprint = Effect.fnUntraced(function* (input: ProjectWatchFileInput) {
+    const target = yield* resolveReadTarget({ ...input, allowMissing: true });
+    const filePath = target.realTargetPath;
+    if (!filePath || target.outsideRoot || (yield* isServerInternalPath(filePath))) return null;
+    return yield* Effect.promise(() =>
+      NodeFSP.lstat(filePath, { bigint: true }).then(
+        (info) =>
+          info.isFile()
+            ? `${filePath}\0${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
+            : null,
+        () => null,
+      ),
+    );
+  });
+
+  const watchFile: WorkspaceFileSystem["Service"]["watchFile"] = (input) =>
+    // Recheck the path so replacements and re-created files are seen even when the inode changes.
+    Stream.tick("1 second").pipe(
+      Stream.mapEffect(() => fileFingerprint(input).pipe(Effect.orElseSucceed(() => null))),
+      Stream.changes,
+      Stream.as(null),
+    );
 
   const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
     "WorkspaceFileSystem.readFile",
@@ -1026,7 +1052,7 @@ export const make = Effect.gen(function* () {
     return result;
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile, mutateEntry });
+  return WorkspaceFileSystem.of({ getMetadata, readFile, watchFile, writeFile, mutateEntry });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

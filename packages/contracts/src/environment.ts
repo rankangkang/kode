@@ -113,6 +113,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   databaseStorage: Schema.optionalKey(Schema.Boolean),
   editorPlugins: Schema.optionalKey(Schema.Boolean),
   guardedProjectWrites: Schema.optionalKey(Schema.Boolean),
+  workspaceFileChanges: Schema.optionalKey(Schema.Boolean),
   workspaceEntryMutations: Schema.optionalKey(Schema.Boolean),
   otlpEndpointCheck: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.checkSecretSource`; hide the secret check where it is absent. */

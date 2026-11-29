@@ -487,6 +487,12 @@ export const ProjectReadFileInput = Schema.Struct({
 });
 export type ProjectReadFileInput = typeof ProjectReadFileInput.Type;
 
+export const ProjectWatchFileInput = Schema.Struct({
+  cwd: ProjectReadFileInput.fields.cwd,
+  relativePath: ProjectReadFileInput.fields.relativePath,
+});
+export type ProjectWatchFileInput = typeof ProjectWatchFileInput.Type;
+
 export const ProjectReadFileResult = Schema.Struct({
   relativePath: Schema.NonEmptyString,
   contents: Schema.String,
