@@ -57,10 +57,17 @@ describe("web runtime relay telemetry policy", () => {
       exports: true,
     },
     {
-      // The hosted app is served by no T3 server, so nothing can answer for it.
+      // The hosted app stays off unless a connected server explicitly allows relay tracing.
       surface: "hosted app",
       desktopBridge: undefined,
       location: new URL("https://app.example.test/"),
+      exports: false,
+    },
+    {
+      surface: "hosted app whose server allows it",
+      desktopBridge: undefined,
+      location: new URL("https://app.example.test/"),
+      server: true,
       exports: true,
     },
   ])("applies $surface before the first relay span", async (surface) => {

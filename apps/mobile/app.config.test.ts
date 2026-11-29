@@ -37,6 +37,7 @@ it.each([
   expect(config.android?.intentFilters).toEqual([]);
   expect(config.updates?.enabled).toBe(false);
   expect(config.updates?.url).toBeUndefined();
+  expect(config.extra?.eas?.observe?.endpointUrl).toBe("https://observe.invalid");
   expect(appleAppSiteAssociation.applinks.details).toEqual([]);
   expect(assetLinks).toEqual([]);
 });

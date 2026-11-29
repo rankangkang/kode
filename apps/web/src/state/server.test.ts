@@ -160,6 +160,7 @@ it("clears relay tracing permission when the primary session ends", () => {
   });
 
   registry.set(sessionConfig, null);
+  registry.set(sessionConfig, config([], undefined));
   registry.set(sessionConfig, config([], false));
 
   expect(answers).toEqual([true, null, false]);
