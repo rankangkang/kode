@@ -79,4 +79,24 @@ describe("WebSocket RPC contracts", () => {
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
   });
+
+  it("registers the bounded reader blame query", () => {
+    const blame = WsRpcGroup.requests.get(WS_METHODS.editorPluginsBlame);
+    if (blame === undefined) throw new Error("editorPlugins.blame is not registered");
+    const decode = Schema.decodeUnknownExit(blame.payloadSchema);
+    expect(Exit.isSuccess(decode({ cwd: "/repo", path: "src/index.ts", line: 4 }))).toBe(true);
+    expect(
+      Exit.isSuccess(
+        decode({
+          cwd: "/repo",
+          path: "src/index.ts",
+          line: 4,
+          revision: "a".repeat(40),
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Exit.isFailure(decode({ cwd: "/repo", path: "src/index.ts", line: 4, revision: "HEAD" })),
+    ).toBe(true);
+  });
 });

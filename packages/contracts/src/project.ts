@@ -336,6 +336,7 @@ export type ProjectSearchContentsResult = typeof ProjectSearchContentsResult.Typ
 export const ProjectListEntriesInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   directoryPath: Schema.optional(TrimmedString),
+  workspaceOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectListEntriesInput = typeof ProjectListEntriesInput.Type;
 
@@ -481,6 +482,8 @@ export const ProjectReadFileInput = Schema.Struct({
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_READ_FILE_PATH_MAX_LENGTH)),
   // Optional files can be absent without failing the read.
   allowMissing: Schema.optional(Schema.Boolean),
+  // A SHA-256 revision is returned for non-truncated files when requested.
+  includeRevision: Schema.optional(Schema.Boolean),
 });
 export type ProjectReadFileInput = typeof ProjectReadFileInput.Type;
 
@@ -493,6 +496,8 @@ export const ProjectReadFileResult = Schema.Struct({
   exists: Schema.optional(Schema.Boolean),
   // True when a link takes a workspace path outside the root, where writes are refused.
   readOnly: Schema.optional(Schema.Boolean),
+  // SHA-256 of the complete file bytes when requested and the file is not truncated.
+  revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
 });
 export type ProjectReadFileResult = typeof ProjectReadFileResult.Type;
 
@@ -502,6 +507,7 @@ export const ProjectFileFailure = Schema.Literals([
   "path_not_file",
   "binary_file",
   "operation_failed",
+  "revision_conflict",
 ]);
 export type ProjectFileFailure = typeof ProjectFileFailure.Type;
 
@@ -525,6 +531,8 @@ type ProjectFileFailureContext = {
   readonly resolvedWorkspaceRoot?: string;
   readonly operation?: ProjectFileOperation;
   readonly operationPath?: string;
+  readonly expectedRevision?: string;
+  readonly actualRevision?: string;
   readonly cause?: unknown;
 };
 
@@ -557,13 +565,132 @@ export const ProjectWriteFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_WRITE_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
+  // Only new hosts advertise and honor guarded writes.
+  expectedRevision: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 
 export const ProjectWriteFileResult = Schema.Struct({
   relativePath: Schema.NonEmptyString,
+  revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
 });
 export type ProjectWriteFileResult = typeof ProjectWriteFileResult.Type;
+
+const PROJECT_ENTRY_MUTATION_PATH_MAX_LENGTH = 512;
+
+export const ProjectEntryMutationOperation = Schema.Literals([
+  "create-file",
+  "create-directory",
+  "rename",
+  "delete",
+  "copy",
+  "move",
+]);
+export type ProjectEntryMutationOperation = typeof ProjectEntryMutationOperation.Type;
+
+const ProjectEntryMutationPath = Schema.NonEmptyString.check(
+  Schema.isMaxLength(PROJECT_ENTRY_MUTATION_PATH_MAX_LENGTH),
+);
+
+export const ProjectEntryMutationInput = Schema.Union([
+  Schema.Struct({
+    cwd: TrimmedNonEmptyString,
+    operation: Schema.Literal("create-file"),
+    relativePath: ProjectEntryMutationPath,
+    contents: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({
+    cwd: TrimmedNonEmptyString,
+    operation: Schema.Literal("create-directory"),
+    relativePath: ProjectEntryMutationPath,
+  }),
+  Schema.Struct({
+    cwd: TrimmedNonEmptyString,
+    operation: Schema.Literal("rename"),
+    relativePath: ProjectEntryMutationPath,
+    targetPath: ProjectEntryMutationPath,
+  }),
+  Schema.Struct({
+    cwd: TrimmedNonEmptyString,
+    operation: Schema.Literal("delete"),
+    relativePath: ProjectEntryMutationPath,
+    recursive: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({
+    cwd: TrimmedNonEmptyString,
+    operation: Schema.Literal("copy"),
+    relativePath: ProjectEntryMutationPath,
+    targetPath: ProjectEntryMutationPath,
+  }),
+  Schema.Struct({
+    cwd: TrimmedNonEmptyString,
+    operation: Schema.Literal("move"),
+    relativePath: ProjectEntryMutationPath,
+    targetPath: ProjectEntryMutationPath,
+  }),
+]);
+export type ProjectEntryMutationInput = typeof ProjectEntryMutationInput.Type;
+
+export const ProjectEntryMutationResult = Schema.Struct({
+  operation: ProjectEntryMutationOperation,
+  relativePath: Schema.NonEmptyString,
+  targetPath: Schema.optional(Schema.NonEmptyString),
+  kind: ProjectEntryKind,
+});
+export type ProjectEntryMutationResult = typeof ProjectEntryMutationResult.Type;
+
+export const ProjectEntryMutationFailure = Schema.Literals([
+  "workspace_path_outside_root",
+  "resolved_path_outside_root",
+  "path_not_found",
+  "already_exists",
+  "not_empty",
+  "path_not_directory",
+  "path_not_file",
+  "invalid_operation",
+  "operation_failed",
+]);
+export type ProjectEntryMutationFailure = typeof ProjectEntryMutationFailure.Type;
+
+type ProjectEntryMutationFailureContext = {
+  readonly cwd: string;
+  readonly relativePath: string;
+  readonly operation: ProjectEntryMutationOperation;
+  readonly failure: ProjectEntryMutationFailure;
+  readonly targetPath?: string;
+  readonly resolvedPath?: string;
+  readonly resolvedWorkspaceRoot?: string;
+  readonly targetResolvedPath?: string;
+  readonly operationPath?: string;
+  readonly cause?: unknown;
+};
+
+export class ProjectEntryMutationError extends Schema.TaggedError<ProjectEntryMutationError>()(
+  "ProjectEntryMutationError",
+  {
+    cwd: Schema.optional(TrimmedNonEmptyString),
+    relativePath: Schema.optional(Schema.NonEmptyString),
+    operation: Schema.optional(ProjectEntryMutationOperation),
+    targetPath: Schema.optional(Schema.NonEmptyString),
+    failure: Schema.optional(ProjectEntryMutationFailure),
+    resolvedPath: Schema.optional(Schema.NonEmptyString),
+    resolvedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
+    targetResolvedPath: Schema.optional(Schema.NonEmptyString),
+    operationPath: Schema.optional(Schema.NonEmptyString),
+    message: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  // @effect-diagnostics-next-line overriddenSchemaConstructor:off
+  constructor(props: ProjectEntryMutationFailureContext) {
+    super({
+      ...props,
+      message:
+        decodedProjectErrorMessage(props) ??
+        `Failed to ${props.operation} workspace entry '${props.relativePath}' in '${props.cwd}'.`,
+    } as any);
+  }
+}
 
 export const ProjectEnsureScratchResult = Schema.Struct({
   projectId: ProjectId,
@@ -603,6 +730,8 @@ export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileEr
     resolvedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
     operation: Schema.optional(ProjectFileOperation),
     operationPath: Schema.optional(Schema.NonEmptyString),
+    expectedRevision: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
+    actualRevision: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
     message: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),
   },

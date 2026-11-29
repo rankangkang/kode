@@ -1,22 +1,46 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import { useAtomValue } from "@effect/atom-react";
 import { m } from "~/i18n/messages";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import type {
   ContextMenuItem as TreeContextMenuItem,
   ContextMenuOpenContext as TreeContextMenuOpenContext,
 } from "@pierre/trees";
-import type { ContextMenuSource, EnvironmentId, ProjectEntry } from "@t3tools/contracts";
+import type {
+  ContextMenuSource,
+  EnvironmentId,
+  ProjectEntry,
+  ProjectEntryMutationInput,
+  ProjectEntryMutationOperation,
+} from "@t3tools/contracts";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import {
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
+  ClipboardPasteIcon,
+  FilePlusIcon,
+  FolderPlusIcon,
+  SearchIcon,
+} from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
 import { InputGroup, InputGroupInput } from "~/components/ui/input-group";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerHandleContext } from "~/composerHandleContext";
@@ -51,6 +75,17 @@ import { useProjectPathSearch } from "~/state/queries";
 import { isMacPlatform } from "~/lib/utils";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { projectEnvironment } from "~/state/projects";
+import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
+
+export interface FileBrowserEntryChange {
+  readonly operation: ProjectEntryMutationOperation;
+  readonly path: string;
+  readonly targetPath?: string;
+  readonly kind: ProjectEntry["kind"];
+}
 
 interface FileBrowserPanelProps {
   environmentId: EnvironmentId;
@@ -65,6 +100,54 @@ interface FileBrowserPanelProps {
   onRefreshSelectedFile?: () => void;
   workspaceMutationId: string | null;
   answersPanelFind?: boolean;
+  /** Uses the small Cursor Files action set for the editor's embedded tree. */
+  cursorContextMenu?: boolean;
+  /** Enables workspace entry mutations for editor surfaces; legacy Files stays read-only. */
+  onEntryChange?: (change: FileBrowserEntryChange) => void;
+  /** Prevents rename/delete/move while an editor still owns unsaved content. */
+  canChangeEntry?: (relativePath: string) => boolean;
+}
+
+interface FileBrowserEntryClipboard {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+  readonly relativePath: string;
+  readonly kind: ProjectEntry["kind"];
+  readonly operation: "copy" | "move";
+}
+
+let fileBrowserEntryClipboard: FileBrowserEntryClipboard | null = null;
+
+interface EntryNameDialogState {
+  readonly operation: "create-file" | "create-directory" | "rename";
+  readonly parentPath: string;
+  readonly relativePath?: string;
+  readonly kind: ProjectEntry["kind"];
+  readonly name: string;
+}
+
+function parentEntryPath(relativePath: string): string {
+  const separator = relativePath.lastIndexOf("/");
+  return separator === -1 ? "" : relativePath.slice(0, separator);
+}
+
+function entryName(relativePath: string): string {
+  return relativePath.slice(relativePath.lastIndexOf("/") + 1);
+}
+
+function childEntryPath(parentPath: string, name: string): string {
+  return parentPath.length === 0 ? name : `${parentPath}/${name}`;
+}
+
+function isValidEntryName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name !== "." &&
+    name !== ".." &&
+    !name.includes("/") &&
+    !name.includes("\\") &&
+    !/[\u0000-\u001f\u007f]/.test(name)
+  );
 }
 
 function treePath(entry: ProjectEntry): string {
@@ -179,6 +262,9 @@ export default function FileBrowserPanel({
   workspaceMutationId,
   hostFolder = false,
   answersPanelFind = false,
+  cursorContextMenu = false,
+  onEntryChange,
+  canChangeEntry,
 }: FileBrowserPanelProps) {
   const panelPath = (relativePath: string) =>
     hostFolder ? joinHostPath(cwd, relativePath) : relativePath;
@@ -188,6 +274,16 @@ export default function FileBrowserPanel({
   const composerRef = useComposerHandleContext();
   const fileContextMenu = useFileContextMenu(environmentId);
   const downloadFile = useFileDownload(environmentId);
+  const mutateEntry = useAtomCommand(projectEnvironment.mutateEntry, { reportFailure: false });
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const entryActionsEnabled =
+    onEntryChange !== undefined &&
+    !hostFolder &&
+    serverConfig?.environment.capabilities.workspaceEntryMutations === true;
+  const [entryClipboard, setEntryClipboard] = useState<FileBrowserEntryClipboard | null>(
+    fileBrowserEntryClipboard,
+  );
+  const [entryNameDialog, setEntryNameDialog] = useState<EntryNameDialogState | null>(null);
   const {
     entries: directoryEntries,
     load,
@@ -208,6 +304,13 @@ export default function FileBrowserPanel({
   );
   const { entries, entryKinds, treePaths, directoryPaths, expandableDirectoryPaths } =
     buildTreeEntries(directoryEntries, pathSearch.entries, pathSearch.isPending, query);
+  const [editorControlsOpen, setEditorControlsOpen] = useState(false);
+  const editorControlsHidden =
+    cursorContextMenu && directoryEntries.length > 0 && !editorControlsOpen;
+  const refreshAfterEntryMutation = () => {
+    refresh();
+    if (query.trim()) pathSearch.refresh();
+  };
   const entryKindsRef = useRef(entryKinds);
   const previousTreePathsRef = useRef<readonly string[] | null>(null);
   const syncingSelectionRef = useRef(false);
@@ -224,6 +327,132 @@ export default function FileBrowserPanel({
     at: number;
     source: ContextMenuSource;
   } | null>(null);
+
+  const showMutationError = (cause: unknown) => {
+    toastManager.add({
+      type: "error",
+      title: gt("An error occurred."),
+      description: thrownErrorMessage(cause, m) ?? gt("An error occurred."),
+    });
+  };
+
+  const runEntryMutation = async (input: ProjectEntryMutationInput) => {
+    if (!entryActionsEnabled) return null;
+    if (
+      (input.operation === "rename" ||
+        input.operation === "delete" ||
+        input.operation === "move") &&
+      canChangeEntry?.(input.relativePath) === false
+    ) {
+      return null;
+    }
+    const result = await mutateEntry({ environmentId, input });
+    if (result._tag === "Failure") {
+      showMutationError(result.cause);
+      return null;
+    }
+    refreshAfterEntryMutation();
+    onEntryChange?.({
+      operation: result.value.operation,
+      path: result.value.relativePath,
+      ...(result.value.targetPath === undefined ? {} : { targetPath: result.value.targetPath }),
+      kind: result.value.kind,
+    });
+    if (result.value.operation === "move") {
+      fileBrowserEntryClipboard = null;
+      setEntryClipboard(null);
+    }
+    return result.value;
+  };
+
+  const createEntry = (parentPath: string, kind: "file" | "directory") => {
+    setEntryNameDialog({
+      operation: kind === "file" ? "create-file" : "create-directory",
+      parentPath,
+      kind,
+      name: "",
+    });
+  };
+
+  const renameEntry = (relativePath: string, kind: ProjectEntry["kind"]) => {
+    if (canChangeEntry?.(relativePath) === false) return;
+    setEntryNameDialog({
+      operation: "rename",
+      parentPath: parentEntryPath(relativePath),
+      relativePath,
+      kind,
+      name: entryName(relativePath),
+    });
+  };
+
+  const submitEntryName = async () => {
+    const dialog = entryNameDialog;
+    if (dialog === null) return;
+    const name = dialog.name.trim();
+    if (!isValidEntryName(name)) return;
+    setEntryNameDialog(null);
+    if (dialog.operation === "rename") {
+      if (dialog.relativePath === undefined) return;
+      const targetPath = childEntryPath(dialog.parentPath, name);
+      if (targetPath === dialog.relativePath) return;
+      await runEntryMutation({
+        cwd,
+        operation: "rename",
+        relativePath: dialog.relativePath,
+        targetPath,
+      });
+      return;
+    }
+    await runEntryMutation({
+      cwd,
+      operation: dialog.operation,
+      relativePath: childEntryPath(dialog.parentPath, name),
+    });
+  };
+
+  const deleteEntry = async (relativePath: string, kind: ProjectEntry["kind"]) => {
+    if (canChangeEntry?.(relativePath) === false) return;
+    const message = gt("Delete {name}?", { name: relativePath });
+    const confirmed =
+      (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
+    if (!confirmed) return;
+    await runEntryMutation({
+      cwd,
+      operation: "delete",
+      relativePath,
+      ...(kind === "directory" ? { recursive: true } : {}),
+    });
+  };
+
+  const setEntryClipboardValue = (
+    relativePath: string,
+    kind: ProjectEntry["kind"],
+    operation: "copy" | "move",
+  ) => {
+    const next = {
+      environmentId,
+      cwd,
+      relativePath,
+      kind,
+      operation,
+    } satisfies FileBrowserEntryClipboard;
+    fileBrowserEntryClipboard = next;
+    setEntryClipboard(next);
+  };
+
+  const pasteEntry = async (destinationPath: string) => {
+    const clipboard = fileBrowserEntryClipboard ?? entryClipboard;
+    if (clipboard === null || clipboard.environmentId !== environmentId || clipboard.cwd !== cwd) {
+      return;
+    }
+    const targetPath = childEntryPath(destinationPath, entryName(clipboard.relativePath));
+    await runEntryMutation({
+      cwd,
+      operation: clipboard.operation,
+      relativePath: clipboard.relativePath,
+      targetPath,
+    });
+  };
 
   const showEntryContextMenu = useStableCallback(
     (item: TreeContextMenuItem, context: TreeContextMenuOpenContext) => {
@@ -246,43 +475,163 @@ export default function FileBrowserPanel({
         workspaceRoot: cwd,
         isDirectory: item.kind === "directory",
       };
-      const fileMenuItems = fileContextMenu.buildItems(fileTarget);
+      // The embedded editor tree follows Cursor's small Files menu. The shared Files panel
+      // retains its richer host and editor integration menu.
+      const fileMenuItems = cursorContextMenu
+        ? fileContextMenu.capabilities.revealLabel
+          ? [
+              {
+                id: "reveal-in-folder" as const,
+                label: fileContextMenu.capabilities.revealLabel,
+                separatorBefore: true,
+              },
+            ]
+          : []
+        : fileContextMenu.buildItems(fileTarget);
+      const destinationPath =
+        item.kind === "directory" ? relativePath : parentEntryPath(relativePath);
+      const canPaste =
+        entryActionsEnabled &&
+        fileBrowserEntryClipboard !== null &&
+        fileBrowserEntryClipboard.environmentId === environmentId &&
+        fileBrowserEntryClipboard.cwd === cwd;
+      const createMenuItems =
+        cursorContextMenu && entryActionsEnabled
+          ? [
+              {
+                id: "new-file" as const,
+                label: gt("New file"),
+                separatorBefore: fileMenuItems.length === 0,
+              },
+              { id: "new-folder" as const, label: gt("Add folder") },
+            ]
+          : [];
+      const pathMenuItems = cursorContextMenu
+        ? [
+            { id: "copy-path" as const, label: gt("Copy path"), separatorBefore: true },
+            { id: "copy-relative-path" as const, label: gt("Copy relative path") },
+          ]
+        : [];
+      const entryMenuItems = entryActionsEnabled
+        ? cursorContextMenu
+          ? [
+              { id: "cut-entry" as const, label: gt("Cut"), separatorBefore: true },
+              { id: "copy-entry" as const, label: gt("Copy") },
+              ...(canPaste
+                ? [{ id: "paste-entry" as const, label: gt("Paste") }]
+                : [{ id: "paste-entry" as const, label: gt("Paste"), disabled: true }]),
+              { id: "rename-entry" as const, label: gt("Rename") },
+              { id: "delete-entry" as const, label: gt("Delete") },
+            ]
+          : [
+              { id: "new-file" as const, label: gt("New file") },
+              { id: "new-folder" as const, label: gt("Add folder") },
+              { id: "rename-entry" as const, label: gt("Rename") },
+              { id: "delete-entry" as const, label: gt("Delete") },
+              { id: "copy-entry" as const, label: gt("Copy") },
+              { id: "cut-entry" as const, label: gt("Cut") },
+              { id: "copy-relative-path" as const, label: gt("Copy relative path") },
+              ...(canPaste ? [{ id: "paste-entry" as const, label: gt("Paste") }] : []),
+            ]
+        : [];
       // The app menu owns focus; the tree's outside-click handler would dismiss it before click.
       context.close({ restoreFocus: !pointerIsFresh });
       void settlePromise(async () => {
         const clicked = await api.contextMenu.show(
-          [
-            ...fileMenuItems,
-            ...(downloadFile && item.kind !== "directory"
-              ? [{ id: "download", label: gt("Download", { $context: "verb, saves a file" }) }]
-              : []),
-            { id: "copy-path", label: gt("Copy path") },
-            { id: "copy-mention", label: gt("Copy mention") },
-            { id: "add-to-chat", label: gt("Add to chat") },
-          ],
+          cursorContextMenu
+            ? [
+                { id: "add-to-chat", label: gt("Add to chat") },
+                ...fileMenuItems,
+                ...createMenuItems,
+                ...pathMenuItems,
+                ...entryMenuItems,
+              ]
+            : [
+                ...fileMenuItems,
+                ...entryMenuItems,
+                ...(downloadFile && item.kind !== "directory"
+                  ? [{ id: "download", label: gt("Download", { $context: "verb, saves a file" }) }]
+                  : []),
+                { id: "copy-path", label: gt("Copy path") },
+                { id: "copy-mention", label: gt("Copy mention") },
+                { id: "add-to-chat", label: gt("Add to chat") },
+              ],
           position,
           pointerIsFresh ? pointer.source : undefined,
         );
         if (clicked === null) return;
         // Open-with submenu ids are absent from the top-level item list.
-        const isFileMenuAction =
-          fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");
+        const isFileMenuAction = cursorContextMenu
+          ? clicked === "reveal-in-folder"
+          : fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");
         if (isFileMenuAction) {
           await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
+          return;
+        }
+        if (clicked === "new-file") {
+          await createEntry(destinationPath, "file");
+          return;
+        }
+        if (clicked === "new-folder") {
+          await createEntry(destinationPath, "directory");
+          return;
+        }
+        if (clicked === "rename-entry") {
+          renameEntry(relativePath, item.kind);
+          return;
+        }
+        if (clicked === "delete-entry") {
+          await deleteEntry(relativePath, item.kind);
+          return;
+        }
+        if (clicked === "copy-entry") {
+          setEntryClipboardValue(relativePath, item.kind, "copy");
+          return;
+        }
+        if (clicked === "cut-entry") {
+          if (canChangeEntry?.(relativePath) === false) return;
+          setEntryClipboardValue(relativePath, item.kind, "move");
+          return;
+        }
+        if (clicked === "copy-relative-path") {
+          try {
+            await writeTextToClipboard(relativePath);
+          } catch (error) {
+            toastManager.add({
+              type: "error",
+              title: gt("Failed to copy path"),
+              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            });
+          }
+          return;
+        }
+        if (clicked === "paste-entry") {
+          await pasteEntry(destinationPath);
           return;
         }
         if (clicked === "download") {
           downloadFile?.(cwd, relativePath);
           return;
         }
-        if (clicked === "copy-path" || clicked === "copy-mention") {
-          const copyingPath = clicked === "copy-path";
+        if (clicked === "copy-path") {
           try {
-            await writeTextToClipboard(copyingPath ? joinHostPath(cwd, relativePath) : mention);
+            await writeTextToClipboard(joinHostPath(cwd, relativePath));
           } catch (error) {
             toastManager.add({
               type: "error",
-              title: copyingPath ? gt("Failed to copy path") : gt("Failed to copy mention"),
+              title: gt("Failed to copy path"),
+              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            });
+          }
+          return;
+        }
+        if (clicked === "copy-mention") {
+          try {
+            await writeTextToClipboard(mention);
+          } catch (error) {
+            toastManager.add({
+              type: "error",
+              title: gt("Failed to copy mention"),
               description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
             });
           }
@@ -625,7 +974,7 @@ export default function FileBrowserPanel({
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col bg-background"
+      className="group/files-tree relative flex min-h-0 flex-1 flex-col bg-background"
       data-file-browser-panel={`${environmentId}:${cwd}`}
       // Capture runs before the tree's shadow-internal row handler opens the menu.
       onContextMenuCapture={(event) => {
@@ -639,23 +988,121 @@ export default function FileBrowserPanel({
       // Capture dragstart before the tree selects the row so selection sees the drag flag.
       onDragStartCapture={(event) => dragMention.handleDragStart(event.nativeEvent)}
       onDragEnd={() => dragMention.handleDragEnd((path) => model.getItem(path)?.deselect())}
-      onWheel={stopFollowingReveal}
-      onPointerDown={stopFollowingReveal}
-      onTouchStart={stopFollowingReveal}
+      onWheel={() => {
+        stopFollowingReveal();
+        if (cursorContextMenu) setEditorControlsOpen(false);
+      }}
+      onPointerDown={(event) => {
+        stopFollowingReveal();
+        if (
+          cursorContextMenu &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest("[data-editor-tree-controls], [data-editor-tree-tools-trigger]")
+          )
+        ) {
+          setEditorControlsOpen(false);
+        }
+      }}
+      onTouchStart={(event) => {
+        stopFollowingReveal();
+        if (
+          cursorContextMenu &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest("[data-editor-tree-controls], [data-editor-tree-tools-trigger]")
+          )
+        ) {
+          setEditorControlsOpen(false);
+        }
+      }}
       onKeyDown={(event) => {
         stopFollowingReveal();
         const isModPressed = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
         if (!isModPressed || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f")
           return;
         event.preventDefault();
+        if (cursorContextMenu) setEditorControlsOpen(true);
         focusSearch();
       }}
     >
+      {editorControlsHidden ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={gt("Search files")}
+          title={gt("Search files")}
+          data-editor-tree-tools-trigger
+          className="absolute end-1 top-1 z-10"
+          onClick={() => {
+            setEditorControlsOpen(true);
+            requestAnimationFrame(focusSearch);
+          }}
+        >
+          <SearchIcon className="size-3.5" />
+        </Button>
+      ) : null}
       <div
-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
+        className={
+          editorControlsHidden
+            ? "absolute inset-x-0 top-0 z-10 flex h-10 min-h-10 items-center gap-1 border-b border-border/60 bg-background/95 px-2 opacity-0 shadow-sm pointer-events-none focus-within:static focus-within:pointer-events-auto focus-within:opacity-100 in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
+            : "flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
+        }
+        data-editor-tree-controls
         data-surface-subheader
       >
         <RefreshFilesButton isPending={isPending} onRefresh={handleRefresh} />
+        {entryActionsEnabled ? (
+          <>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={gt("New file")}
+                  onClick={() => void createEntry("", "file")}
+                />
+              }
+              label={gt("New file")}
+            >
+              <FilePlusIcon className="size-3.5" />
+            </SharedTooltipTrigger>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={gt("Add folder")}
+                  onClick={() => void createEntry("", "directory")}
+                />
+              }
+              label={gt("Add folder")}
+            >
+              <FolderPlusIcon className="size-3.5" />
+            </SharedTooltipTrigger>
+            {fileBrowserEntryClipboard !== null &&
+            fileBrowserEntryClipboard.environmentId === environmentId &&
+            fileBrowserEntryClipboard.cwd === cwd ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={gt("Paste")}
+                    onClick={() => void pasteEntry("")}
+                  />
+                }
+                label={gt("Paste")}
+              >
+                <ClipboardPasteIcon className="size-3.5" />
+              </SharedTooltipTrigger>
+            ) : null}
+          </>
+        ) : null}
         <FileSearchField
           ref={searchInputRef}
           name="project-files-search"
@@ -729,7 +1176,9 @@ export default function FileBrowserPanel({
         <FileTree
           model={model}
           aria-label={gt("{projectName} files", { projectName })}
-          className="min-h-0 flex-1 overflow-hidden"
+          className={`min-h-0 flex-1 overflow-hidden${
+            cursorContextMenu && !editorControlsHidden ? " pt-10" : ""
+          }`}
           onClickCapture={(event) => {
             if (
               event.defaultPrevented ||
@@ -760,6 +1209,65 @@ export default function FileBrowserPanel({
           onPointerOver={titleClippedPierreTreeRow}
         />
       )}
+      <Dialog
+        open={entryNameDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setEntryNameDialog(null);
+        }}
+      >
+        <DialogPopup>
+          <form
+            className="flex min-h-0 flex-col"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitEntryName();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {entryNameDialog?.operation === "rename"
+                  ? gt("Rename")
+                  : entryNameDialog?.kind === "file"
+                    ? gt("New file")
+                    : gt("Add folder")}
+              </DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="workspace-entry-name">{gt("Name")}</Label>
+                <Input
+                  id="workspace-entry-name"
+                  autoFocus
+                  value={entryNameDialog?.name ?? ""}
+                  aria-invalid={
+                    entryNameDialog !== null &&
+                    entryNameDialog.name.length > 0 &&
+                    !isValidEntryName(entryNameDialog.name.trim())
+                  }
+                  onChange={(event) =>
+                    setEntryNameDialog((current) =>
+                      current ? { ...current, name: event.target.value } : null,
+                    )
+                  }
+                />
+              </div>
+            </DialogPanel>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEntryNameDialog(null)}>
+                <T>Cancel</T>
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  entryNameDialog === null || !isValidEntryName(entryNameDialog.name.trim())
+                }
+              >
+                <T>Save</T>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogPopup>
+      </Dialog>
     </div>
   );
 }

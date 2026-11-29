@@ -1,4 +1,16 @@
 import {
+  EditorPluginError,
+  ReaderDocumentInput,
+  ReaderDocument,
+  ReaderBlameInput,
+  ReaderBlame,
+  ReaderQuery,
+  ReaderLocation,
+  EditorPluginId,
+  EditorPluginManifest,
+  EditorPluginPackage,
+} from "./editorPlugin.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -306,6 +318,9 @@ import {
   ProjectReadFileError,
   ProjectReadFileInput,
   ProjectReadFileResult,
+  ProjectEntryMutationError,
+  ProjectEntryMutationInput,
+  ProjectEntryMutationResult,
   ProjectSearchContentsError,
   ProjectSearchContentsInput,
   ProjectSearchContentsResult,
@@ -492,12 +507,20 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  editorPluginsReadRevision: "editorPlugins.readRevision",
+  editorPluginsBlame: "editorPlugins.blame",
+  editorPluginsQuery: "editorPlugins.query",
+  editorPluginsList: "editorPlugins.list",
+  editorPluginsRead: "editorPlugins.read",
+  editorPluginsInstall: "editorPlugins.install",
+  editorPluginsUninstall: "editorPlugins.uninstall",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
   projectsSearchContents: "projects.searchContents",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsMutateEntry: "projects.mutateEntry",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -1662,6 +1685,46 @@ const WsProjectsSearchContentsRpc = Rpc.make(WS_METHODS.projectsSearchContents, 
   error: Schema.Union([ProjectSearchContentsError, EnvironmentAuthorizationError]),
 });
 
+const WsEditorPluginsReadRevisionRpc = Rpc.make(WS_METHODS.editorPluginsReadRevision, {
+  payload: ReaderDocumentInput,
+  success: ReaderDocument,
+  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+});
+const WsEditorPluginsBlameRpc = Rpc.make(WS_METHODS.editorPluginsBlame, {
+  payload: ReaderBlameInput,
+  success: Schema.NullOr(ReaderBlame),
+  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+});
+const WsEditorPluginsQueryRpc = Rpc.make(WS_METHODS.editorPluginsQuery, {
+  payload: ReaderQuery,
+  success: Schema.Array(ReaderLocation),
+  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+});
+
+const WsEditorPluginsListRpc = Rpc.make(WS_METHODS.editorPluginsList, {
+  payload: Schema.Struct({}),
+  stream: true,
+  success: Schema.Array(EditorPluginManifest),
+  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+});
+
+const WsEditorPluginsReadRpc = Rpc.make(WS_METHODS.editorPluginsRead, {
+  payload: Schema.Struct({ id: EditorPluginId }),
+  stream: true,
+  success: Schema.NullOr(EditorPluginPackage),
+  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+});
+
+const WsEditorPluginsInstallRpc = Rpc.make(WS_METHODS.editorPluginsInstall, {
+  payload: EditorPluginPackage,
+  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+});
+
+const WsEditorPluginsUninstallRpc = Rpc.make(WS_METHODS.editorPluginsUninstall, {
+  payload: Schema.Struct({ id: EditorPluginId }),
+  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsListEntriesRpc = Rpc.make(WS_METHODS.projectsListEntries, {
   payload: ProjectListEntriesInput,
   success: ProjectListEntriesResult,
@@ -1684,6 +1747,12 @@ const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   payload: ProjectWriteFileInput,
   success: ProjectWriteFileResult,
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsMutateEntryRpc = Rpc.make(WS_METHODS.projectsMutateEntry, {
+  payload: ProjectEntryMutationInput,
+  success: ProjectEntryMutationResult,
+  error: Schema.Union([ProjectEntryMutationError, EnvironmentAuthorizationError]),
 });
 
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
@@ -2657,6 +2726,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectCloneCancelRpc,
   WsProjectCloneRetryRpc,
   WsSubscribeProjectClonesRpc,
+  WsEditorPluginsReadRevisionRpc,
+  WsEditorPluginsBlameRpc,
+  WsEditorPluginsQueryRpc,
+  WsEditorPluginsListRpc,
+  WsEditorPluginsReadRpc,
+  WsEditorPluginsInstallRpc,
+  WsEditorPluginsUninstallRpc,
   WsProjectsListEntriesRpc,
   WsProjectsListIgnoredFilesRpc,
   WsProjectsReadFileRpc,
@@ -2666,6 +2742,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
   WsProjectsWriteFileRpc,
+  WsProjectsMutateEntryRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,

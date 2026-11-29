@@ -4,6 +4,8 @@ import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 
 import {
   scopedThreadKey,
@@ -66,6 +68,7 @@ import {
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
+  Code2,
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
@@ -182,7 +185,7 @@ import {
 } from "../commandPaletteStore";
 import {
   PULL_REQUESTS_PANEL_REF,
-  selectActiveRightPanel,
+  selectActiveRightPanelSurface,
   useRightPanelStore,
 } from "../rightPanelStore";
 import { getLatestThreadForProject, sortThreads } from "@t3tools/client-runtime/state/thread-sort";
@@ -300,6 +303,7 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { requestCodeEditorFile } from "~/editorPlugins/editorWorkspace";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -763,9 +767,10 @@ function OpenCommandPaletteDialog(props: {
     : activeDraftThread
       ? scopeThreadRef(activeDraftThread.environmentId, activeDraftThread.threadId)
       : null;
-  const activeThreadPreviewOpen = useRightPanelStore(
-    (state) => selectActiveRightPanel(state.byThreadKey, previewPanelThreadRef) === "preview",
+  const activeRightPanelSurface = useRightPanelStore((state) =>
+    selectActiveRightPanelSurface(state.byThreadKey, previewPanelThreadRef),
   );
+  const activeThreadPreviewOpen = activeRightPanelSurface?.kind === "preview";
   const supportsThreadFind =
     environments.find((environment) => environment.environmentId === activeThread?.environmentId)
       ?.serverConfig?.threadFind === true;
@@ -793,6 +798,18 @@ function OpenCommandPaletteDialog(props: {
     currentProjectId,
   );
   const currentProjectCwd = currentProject?.workspaceRoot ?? null;
+  const editorCwd =
+    activeThread?.worktreePath ?? activeDraftThread?.worktreePath ?? currentProjectCwd;
+  const currentWorkspaceFile =
+    previewPanelThreadRef !== null &&
+    editorCwd !== null &&
+    activeRightPanelSurface?.kind === "file" &&
+    activeRightPanelSurface.attachment === undefined
+      ? workspaceRelativeFilePath(
+          resolvePathLinkTarget(activeRightPanelSurface.relativePath, editorCwd),
+          editorCwd,
+        )
+      : null;
   const currentThreadActionItems = useCommandPaletteThreadActions({
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
@@ -1658,6 +1675,39 @@ function OpenCommandPaletteDialog(props: {
       openChildSearch("content", { query, linkedThreadSearch });
     },
   });
+
+  if (previewPanelThreadRef !== null && currentProject !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-code-editor",
+      searchTerms: ["code editor", "editor", "source", "monaco", "workspace"],
+      title: gt("Open Code Editor"),
+      icon: <Code2 className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(previewPanelThreadRef, "code-editor");
+      },
+    });
+    if (currentWorkspaceFile !== null && editorCwd !== null) {
+      actionItems.push({
+        kind: "action",
+        value: "action:open-current-file-in-code-editor",
+        searchTerms: ["current file", "code editor", "editor", "source", "monaco"],
+        title: gt("Open current file in Code Editor"),
+        icon: <Code2 className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          requestCodeEditorFile(
+            previewPanelThreadRef,
+            editorCwd,
+            currentWorkspaceFile,
+            activeRightPanelSurface?.kind === "file"
+              ? (activeRightPanelSurface.revealLine ?? undefined)
+              : undefined,
+          );
+          useRightPanelStore.getState().open(previewPanelThreadRef, "code-editor");
+        },
+      });
+    }
+  }
 
   if (newProjectEnvironmentOptions.length > 0) {
     actionItems.push({

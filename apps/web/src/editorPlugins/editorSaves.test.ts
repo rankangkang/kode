@@ -1,0 +1,257 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+import { createEditorSaves, editorSaveKey, type EditorDiskVersion } from "./editorSaves";
+
+const target = {
+  environmentId: EnvironmentId.make("local"),
+  cwd: "/project",
+  relativePath: "file.txt",
+};
+const key = editorSaveKey(target);
+const baseline = { revision: "base", contents: "initial" };
+const edited = "my edits";
+
+function fakeTime(): Disposable {
+  vi.useFakeTimers();
+  return {
+    [Symbol.dispose]: () => {
+      vi.useRealTimers();
+    },
+  };
+}
+
+function setup() {
+  let disk = baseline;
+  let sequence = 0;
+  const write = vi.fn(async (_target, contents: string, expected: string) => {
+    if (disk.revision !== expected) return "conflict" as const;
+    disk = { revision: `saved-${++sequence}`, contents };
+    return { revision: disk.revision };
+  });
+  const saves = createEditorSaves({
+    debounceMs: 500,
+    canSave: () => true,
+    write,
+    read: async () => disk,
+    onSaved: () => {},
+  });
+  return {
+    ...saves,
+    write,
+    replaceDisk: (value: EditorDiskVersion) => {
+      disk = value;
+    },
+    disk: () => disk,
+    state: () => saves.store.getState().get(key),
+  };
+}
+
+it("pauses saves after an external write and adopts the reviewed disk contents", async () => {
+  using _time = fakeTime();
+  const editor = setup();
+  const external = { revision: "external", contents: "agent edit" };
+  editor.change(target, baseline, edited);
+  editor.replaceDisk(external);
+  await vi.runAllTimersAsync();
+
+  expect(editor.disk()).toEqual(external);
+  expect(editor.state()).toMatchObject({
+    draft: edited,
+    status: "conflict",
+    promptOpen: true,
+    reviewed: external,
+  });
+  editor.flush(target);
+  expect(editor.write).toHaveBeenCalledTimes(1);
+  await vi.runAllTimersAsync();
+
+  editor.adoptDisk(target, external.revision);
+  expect(editor.state()).toMatchObject({ draft: null, status: "clean", promptOpen: false });
+  await vi.runAllTimersAsync();
+  expect(editor.disk()).toEqual(external);
+  expect(editor.state()).toBeUndefined();
+  expect(editor.write).toHaveBeenCalledTimes(1);
+});
+
+it("keeps drafts when auto-save is off but still allows an explicit flush", async () => {
+  using _time = fakeTime();
+  const editor = setup();
+  editor.setAutoSave(target, false);
+  editor.change(target, baseline, edited);
+  await vi.advanceTimersByTimeAsync(500);
+
+  expect(editor.write).not.toHaveBeenCalled();
+  expect(editor.state()).toMatchObject({ draft: edited, status: "pending", autoSave: false });
+
+  editor.flush(target);
+  await vi.runAllTimersAsync();
+  expect(editor.write).toHaveBeenCalledOnce();
+  expect(editor.state()).toBeUndefined();
+});
+
+it("reschedules a pending draft when auto-save is turned back on", async () => {
+  using _time = fakeTime();
+  const editor = setup();
+  editor.change(target, baseline, edited);
+  editor.setAutoSave(target, false);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(editor.write).not.toHaveBeenCalled();
+
+  editor.setAutoSave(target, true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(editor.write).toHaveBeenCalledOnce();
+});
+
+it("forces guarded overwrite from a conflict when auto-save is off", async () => {
+  using _time = fakeTime();
+  const editor = setup();
+  const external = { revision: "external", contents: "agent edit" };
+  editor.setAutoSave(target, false);
+  editor.change(target, baseline, edited);
+  editor.replaceDisk(external);
+  editor.flush(target);
+  await vi.runAllTimersAsync();
+
+  expect(editor.state()).toMatchObject({ status: "conflict", reviewed: external });
+  editor.keepDraft(target, external.revision);
+  await vi.runAllTimersAsync();
+  expect(editor.write.mock.calls.map((call) => call[2])).toEqual(["base", "external"]);
+  expect(editor.disk().contents).toBe(edited);
+});
+
+it("discards a dirty draft only after the fresh read survives intervening edits", async () => {
+  using _time = fakeTime();
+  const read = Promise.withResolvers<EditorDiskVersion | null>();
+  const editor = createEditorSaves({
+    debounceMs: 500,
+    canSave: () => true,
+    write: vi.fn(async () => ({ revision: "saved" })),
+    read: async () => read.promise,
+    onSaved: () => {},
+  });
+  editor.change(target, baseline, edited);
+  const discard = editor.discardChanges(target);
+  editor.change(target, baseline, "later edits");
+  read.resolve({ revision: "disk", contents: "external" });
+
+  expect(await discard).toBe(false);
+  expect(editor.store.getState().get(key)).toMatchObject({
+    draft: "later edits",
+    status: "pending",
+  });
+});
+
+it("discards a dirty draft after refreshing disk without writing", async () => {
+  using _time = fakeTime();
+  const read = vi.fn(async () => ({ revision: "disk", contents: "external" }));
+  const editor = createEditorSaves({
+    debounceMs: 500,
+    canSave: () => true,
+    write: vi.fn(async () => ({ revision: "saved" })),
+    read,
+    onSaved: () => {},
+  });
+  editor.change(target, baseline, edited);
+
+  expect(await editor.discardChanges(target)).toBe(true);
+  expect(read).toHaveBeenCalledOnce();
+  expect(editor.store.getState().get(key)).toBeUndefined();
+  await vi.runAllTimersAsync();
+});
+
+it("cancels a conflict, reopens it on an explicit save, and can discard without retrying", async () => {
+  using _time = fakeTime();
+  const editor = setup();
+  const external = { revision: "external", contents: "agent edit" };
+  editor.change(target, baseline, edited);
+  editor.replaceDisk(external);
+  await vi.runAllTimersAsync();
+
+  expect(editor.cancelConflict(target)).toBe(true);
+  expect(editor.state()).toMatchObject({
+    draft: edited,
+    status: "conflict",
+    promptOpen: false,
+    reviewed: external,
+  });
+  await vi.runAllTimersAsync();
+  expect(editor.write).toHaveBeenCalledTimes(1);
+
+  editor.flush(target);
+  expect(editor.state()).toMatchObject({ promptOpen: true, status: "conflict" });
+  await vi.runAllTimersAsync();
+  expect(editor.write).toHaveBeenCalledTimes(1);
+});
+
+it("discards a conflict when the current disk version has no revision", async () => {
+  using _time = fakeTime();
+  const write = vi.fn(async () => "conflict" as const);
+  const editor = createEditorSaves({
+    debounceMs: 500,
+    canSave: () => true,
+    write,
+    read: async () => null,
+    onSaved: () => {},
+  });
+  const state = () => editor.store.getState().get(key);
+  editor.change(target, baseline, edited);
+  await vi.runAllTimersAsync();
+
+  expect(state()).toMatchObject({
+    draft: edited,
+    status: "conflict",
+    promptOpen: true,
+    reviewed: null,
+  });
+  expect(editor.adoptDisk(target, undefined)).toBe(true);
+  expect(state()).toBeUndefined();
+  expect(write).toHaveBeenCalledOnce();
+});
+
+it("checks the reviewed revision again when replacing disk and retains the external version", async () => {
+  using _time = fakeTime();
+  const editor = setup();
+  const first = { revision: "first", contents: "first external edit" };
+  const newer = { revision: "second", contents: "second external edit" };
+  editor.replaceDisk(first);
+  editor.change(target, baseline, edited);
+  await vi.runAllTimersAsync();
+
+  editor.replaceDisk(newer);
+  editor.keepDraft(target, first.revision);
+  await vi.runAllTimersAsync();
+  expect(editor.disk()).toEqual(newer);
+  expect(editor.state()).toMatchObject({ status: "conflict", reviewed: newer, draft: edited });
+
+  editor.keepDraft(target, newer.revision);
+  await vi.runAllTimersAsync();
+  expect(editor.write.mock.calls.map((call) => call[2])).toEqual(["base", "first", "second"]);
+  expect(editor.disk().contents).toBe(edited);
+  expect(editor.state()).toBeUndefined();
+});
+
+it("saves an edit made during the previous write against the returned revision", async () => {
+  using _time = fakeTime();
+  const first = Promise.withResolvers<{ revision: string }>();
+  const write = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ revision: "saved-2" });
+  const editor = createEditorSaves({
+    debounceMs: 500,
+    canSave: () => true,
+    write,
+    read: async () => undefined,
+    onSaved: () => {},
+  });
+  editor.change(target, baseline, edited);
+  await vi.advanceTimersByTimeAsync(500);
+  editor.change(target, baseline, "later edits");
+  editor.flush(target);
+  expect(write).toHaveBeenCalledTimes(1);
+
+  first.resolve({ revision: "saved-1" });
+  await vi.runAllTimersAsync();
+  expect(write).toHaveBeenLastCalledWith(target, "later edits", "saved-1");
+  expect(editor.store.getState().get(key)).toMatchObject({ status: "clean", draft: null });
+});

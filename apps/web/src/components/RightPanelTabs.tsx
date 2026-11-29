@@ -47,6 +47,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   Bot,
+  Code2,
   CircleDotIcon,
   Smartphone,
   ChevronDown,
@@ -171,6 +172,7 @@ export interface RightPanelTabsProps {
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
+  onAddCodeEditor?: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
@@ -180,6 +182,7 @@ export interface RightPanelTabsProps {
   terminalAvailable: boolean;
   diffAvailable: boolean;
   filesAvailable: boolean;
+  codeEditorAvailable?: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
@@ -209,6 +212,7 @@ const SURFACE_DISABLED_REASONS = {
   terminal: msg("Terminal surfaces are only available from a project thread."),
   files: msg("Files are only available when a project is open."),
   diff: msg("Diff is only available for server threads in Git repositories."),
+  codeEditor: msg("Code Editor is only available when a project is open."),
   pullRequest: msg("This thread's branch has no pull request yet."),
   pullRequests: msg("This thread has no linked items."),
   device: msg("Devices are only available from a thread."),
@@ -234,6 +238,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   terminal: msg("Available when a project is open."),
   files: msg("Available when a project is open."),
   diff: msg("Available for Git repositories."),
+  codeEditor: msg("Available when a project is open."),
   pullRequest: msg("No pull request on this branch yet."),
   pullRequests: msg("No linked items available."),
   device: msg("Available from a thread."),
@@ -353,6 +358,7 @@ function RightPanelEmptyState(props: {
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
+  onAddCodeEditor: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
@@ -362,6 +368,7 @@ function RightPanelEmptyState(props: {
   terminalAvailable: boolean;
   diffAvailable: boolean;
   filesAvailable: boolean;
+  codeEditorAvailable: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
@@ -396,6 +403,14 @@ function RightPanelEmptyState(props: {
       available: props.filesAvailable,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
       onClick: props.onAddFiles,
+    },
+    {
+      label: msg("Code Editor"),
+      icon: Code2,
+      shortcut: "E",
+      available: props.codeEditorAvailable === true,
+      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.codeEditor),
+      onClick: props.onAddCodeEditor ?? (() => {}),
     },
     {
       label: msg("Diff"),
@@ -617,6 +632,8 @@ function surfaceTitle(
       return resolve(msg("Diff"));
     case "files":
       return resolve(msg("Files"));
+    case "code-editor":
+      return resolve(msg("Code Editor"));
     case "file":
       return surface.relativePath.slice(
         Math.max(surface.relativePath.lastIndexOf("/"), surface.relativePath.lastIndexOf("\\")) + 1,
@@ -710,6 +727,8 @@ function SurfaceIcon({
       return <FileDiff className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
+    case "code-editor":
+      return <Code2 className="size-3 shrink-0" />;
     case "file":
       return (
         <PierreEntryIcon
@@ -1293,6 +1312,14 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       onClick: props.onAddFiles,
     },
     {
+      label: msg("Code Editor"),
+      icon: Code2,
+      shortcut: "E",
+      available: props.codeEditorAvailable === true,
+      disabledReason: messages(SURFACE_DISABLED_REASONS.codeEditor),
+      onClick: props.onAddCodeEditor ?? (() => {}),
+    },
+    {
       label: msg("Diff"),
       icon: FileDiff,
       shortcut: "D",
@@ -1826,6 +1853,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
             onAddFiles={props.onAddFiles}
+            onAddCodeEditor={props.onAddCodeEditor ?? (() => {})}
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
@@ -1834,6 +1862,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
             filesAvailable={props.filesAvailable}
+            codeEditorAvailable={props.codeEditorAvailable === true}
             pullRequestAvailable={props.pullRequestAvailable}
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}

@@ -1014,6 +1014,9 @@ importers:
       undici:
         specifier: 'catalog:'
         version: 8.12.4
+      vscode-jsonrpc:
+        specifier: 8.2.0
+        version: 8.2.0
       yaml:
         specifier: ^2.9.0
         version: 2.9.0

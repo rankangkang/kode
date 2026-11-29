@@ -78,11 +78,13 @@ import {
   type OrchestrationV2ThreadStreamItem,
   type ApplicationStoredEvent,
   type ProjectEntriesFailure,
+  type ProjectEntryMutationFailure,
   type ProjectFileFailure,
   type ProjectFileOperation,
   type ProjectMutation,
   ProjectListEntriesError,
   ProjectReadFileError,
+  ProjectEntryMutationError,
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
   ProjectWriteFileError,
@@ -121,6 +123,8 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
+import { makeReaderLanguageSession } from "./readerLanguage.ts";
+import { EditorPluginStore } from "./editorPlugins.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -702,6 +706,8 @@ function projectFileFailureContext(
   readonly resolvedWorkspaceRoot?: string;
   readonly operation?: ProjectFileOperation;
   readonly operationPath?: string;
+  readonly expectedRevision?: string;
+  readonly actualRevision?: string;
 } {
   switch (error._tag) {
     case "WorkspacePathOutsideRootError":
@@ -724,6 +730,66 @@ function projectFileFailureContext(
       return { failure: "path_not_file", resolvedPath: error.resolvedPath };
     case "WorkspaceBinaryFileError":
       return { failure: "binary_file", resolvedPath: error.resolvedPath };
+    case "WorkspaceFileRevisionConflictError":
+      return {
+        failure: "revision_conflict",
+        expectedRevision: error.expectedRevision,
+        ...(error.actualRevision ? { actualRevision: error.actualRevision } : {}),
+      };
+    case "WorkspaceEntryMutationError":
+      return {
+        failure: "operation_failed",
+        ...(error.resolvedPath ? { resolvedPath: error.resolvedPath } : {}),
+        ...(error.operationPath ? { operationPath: error.operationPath } : {}),
+      };
+    default:
+      return unexpectedCompatibilityError(error);
+  }
+}
+
+function projectEntryMutationFailureContext(
+  error:
+    | WorkspaceFileSystem.WorkspaceFileSystemError
+    | WorkspacePaths.WorkspacePathOutsideRootError
+    | KnownWorkspaces.UnknownWorkspaceError,
+): {
+  readonly failure: ProjectEntryMutationFailure;
+  readonly resolvedPath?: string;
+  readonly resolvedWorkspaceRoot?: string;
+  readonly targetResolvedPath?: string;
+  readonly operationPath?: string;
+} {
+  switch (error._tag) {
+    case "WorkspacePathOutsideRootError":
+    case "UnknownWorkspaceError":
+      return { failure: "workspace_path_outside_root" };
+    case "WorkspaceFilePathEscapeError":
+      return {
+        failure: "resolved_path_outside_root",
+        resolvedPath: error.resolvedPath,
+        resolvedWorkspaceRoot: error.resolvedWorkspaceRoot,
+      };
+    case "WorkspaceEntryMutationError":
+      return {
+        failure: error.failure,
+        ...(error.resolvedPath ? { resolvedPath: error.resolvedPath } : {}),
+        ...(error.resolvedWorkspaceRoot
+          ? { resolvedWorkspaceRoot: error.resolvedWorkspaceRoot }
+          : {}),
+        ...(error.targetResolvedPath ? { targetResolvedPath: error.targetResolvedPath } : {}),
+        ...(error.operationPath ? { operationPath: error.operationPath } : {}),
+      };
+    case "WorkspaceFileSystemOperationError":
+      return {
+        failure: "operation_failed",
+        resolvedPath: error.resolvedPath,
+        operationPath: error.operationPath,
+      };
+    case "WorkspacePathNotFileError":
+    case "WorkspaceBinaryFileError":
+      return { failure: "operation_failed", resolvedPath: error.resolvedPath };
+    case "WorkspaceFileRevisionConflictError":
+      return { failure: "operation_failed" };
     default:
       return unexpectedCompatibilityError(error);
   }
@@ -1586,6 +1652,8 @@ export const layerWsRpc = (
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
       const npmRelease = yield* NpmRelease.NpmRelease;
       const config = yield* ServerConfig.ServerConfig;
+      const readerQuery = yield* makeReaderLanguageSession();
+      const editorPlugins = yield* EditorPluginStore;
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
@@ -3144,6 +3212,14 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.editorPluginsReadRevision]: readerQuery.read,
+        [WS_METHODS.editorPluginsBlame]: readerQuery.blame,
+        [WS_METHODS.editorPluginsQuery]: readerQuery.query,
+        [WS_METHODS.editorPluginsList]: () => editorPlugins.manifests,
+        [WS_METHODS.editorPluginsRead]: ({ id }) =>
+          editorPlugins.watch(id).pipe(Stream.ensuring(readerQuery.release)),
+        [WS_METHODS.editorPluginsInstall]: (pkg) => editorPlugins.install(pkg),
+        [WS_METHODS.editorPluginsUninstall]: ({ id }) => editorPlugins.uninstall(id),
         [WS_METHODS.projectsListEntries]: (input) =>
           workspaceEntries.list(input).pipe(
             Effect.mapError(
@@ -3185,6 +3261,17 @@ export const layerWsRpc = (
                   cwd: input.cwd,
                   relativePath: input.relativePath,
                   ...projectFileFailureContext(cause),
+                  cause,
+                }),
+            ),
+          ),
+        [WS_METHODS.projectsMutateEntry]: (input) =>
+          workspaceFileSystem.mutateEntry(input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProjectEntryMutationError({
+                  ...input,
+                  ...projectEntryMutationFailureContext(cause),
                   cause,
                 }),
             ),

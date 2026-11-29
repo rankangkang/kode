@@ -124,6 +124,7 @@ import {
   markAsClipboardEdit,
   markAsCompositionReplace,
 } from "~/composer-undo-grouping";
+import { editorSelectionLabel, type EditorSelection } from "~/editorPlugins/editorSelection";
 import { collectInlineContextIds } from "~/lib/composerContextReferences";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isRichTextFormattingShortcut } from "~/keybindings";
@@ -292,6 +293,7 @@ const ComposerMentionExtension = Node.create({
     return {
       path: { default: "" },
       source: { default: "" },
+      selection: { default: null, rendered: false },
     };
   },
   parseHTML() {
@@ -309,6 +311,7 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
   const gt = useGT();
   const actions = use(ComposerContextActionsContext);
   const path = (node.attrs.path as string) ?? "";
+  const selection = node.attrs.selection as EditorSelection | null;
   const nativeDrag = useNativeFileDrag(actions.environmentId, () =>
     resolvePathLinkTarget(path, actions.cwd ?? ""),
   );
@@ -318,8 +321,13 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
       kind={documentChipKindForFileName(path) ?? "mention"}
       dir="ltr"
       render={<button type="button" />}
-      onClick={() => actions.openMention(path)}
-      aria-label={gt("Preview {path}", { path })}
+      onClick={() => {
+        if (selection && actions.openEditorSelection) actions.openEditorSelection(selection);
+        else actions.openMention(path);
+      }}
+      aria-label={gt("Preview {path}", {
+        path: selection ? editorSelectionLabel(selection) : path,
+      })}
       contentEditable={false}
       spellCheck={false}
       data-composer-mention-chip="true"
@@ -328,7 +336,7 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
         path={path}
         environmentId={actions.environmentId}
         cwd={actions.cwd}
-        label={basenameOfPath(path).normalize("NFC")}
+        label={selection ? editorSelectionLabel(selection) : basenameOfPath(path).normalize("NFC")}
         theme={resolvedThemeFromDocument()}
       />
     </ContextChip>

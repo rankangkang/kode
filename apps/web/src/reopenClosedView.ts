@@ -117,7 +117,9 @@ export async function reopenClosedView(
   const surface = view.surface;
   if (
     !options.workspaceAvailable &&
-    (surface.kind === "files" || (surface.kind === "file" && !surface.attachment))
+    (surface.kind === "files" ||
+      surface.kind === "code-editor" ||
+      (surface.kind === "file" && !surface.attachment))
   )
     return false;
   switch (surface.kind) {
@@ -145,6 +147,9 @@ export async function reopenClosedView(
       }
       break;
     }
+    case "code-editor":
+      panels.open(ref, "code-editor");
+      break;
     case "device":
       if (surface.target) {
         panels.openDevice(ref, surface.target);

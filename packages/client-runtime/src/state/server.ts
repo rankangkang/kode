@@ -1523,6 +1523,35 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    editorPlugins: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:editor-plugins:list",
+      tag: WS_METHODS.editorPluginsList,
+    }),
+    editorPluginPackage: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:editor-plugins:read",
+      tag: WS_METHODS.editorPluginsRead,
+      idleTtlMs: 0,
+    }),
+    readerDocument: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:editor-plugins:revision",
+      tag: WS_METHODS.editorPluginsReadRevision,
+    }),
+    readerBlame: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:editor-plugins:blame",
+      tag: WS_METHODS.editorPluginsBlame,
+    }),
+    queryReaderLanguage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:editor-plugins:language-query",
+      tag: WS_METHODS.editorPluginsQuery,
+    }),
+    installEditorPlugin: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:editor-plugins:install",
+      tag: WS_METHODS.editorPluginsInstall,
+    }),
+    uninstallEditorPlugin: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:editor-plugins:uninstall",
+      tag: WS_METHODS.editorPluginsUninstall,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

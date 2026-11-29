@@ -36,6 +36,9 @@ const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
+const CodeEditorPanel = lazy(() =>
+  import("~/editorPlugins/CodeEditorPanel").then((module) => ({ default: module.CodeEditorPanel })),
+);
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 
 type RightPanelTerminalProps = Omit<
@@ -63,8 +66,9 @@ interface RightPanelFileProps {
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
 }
 
-export function RightPanelSurfaceContent(props: {
+interface RightPanelSurfaceContentProps {
   readonly surface: RightPanelSurface | null;
+  readonly surfaces: ReadonlyArray<RightPanelSurface>;
   readonly activeSurfaceId: string | null;
   readonly threadRef: ScopedThreadRef;
   readonly environmentId: EnvironmentId;
@@ -86,7 +90,34 @@ export function RightPanelSurfaceContent(props: {
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
   readonly sideChatParentPanel: SideChatParentPanel;
-}) {
+}
+
+export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
+  const codeEditorSurface = props.surfaces.find((surface) => surface.kind === "code-editor");
+  const codeEditorActive =
+    codeEditorSurface !== undefined &&
+    props.visible &&
+    props.activeSurfaceId === codeEditorSurface.id;
+  return (
+    <>
+      {codeEditorSurface ? (
+        <div
+          hidden={!codeEditorActive}
+          className={codeEditorActive ? "flex min-h-0 flex-1 flex-col" : undefined}
+        >
+          <ActiveRightPanelSurfaceContent
+            {...props}
+            surface={codeEditorSurface}
+            visible={codeEditorActive}
+          />
+        </div>
+      ) : null}
+      {props.surface?.kind === "code-editor" ? null : <ActiveRightPanelSurfaceContent {...props} />}
+    </>
+  );
+}
+
+function ActiveRightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
   if (surface === null) return null;
@@ -268,6 +299,22 @@ export function RightPanelSurfaceContent(props: {
           />
         </Suspense>
       );
+    case "code-editor": {
+      const cwd = props.files.workspaceRoot;
+      if (!cwd) return null;
+      return (
+        <Suspense fallback={null}>
+          <CodeEditorPanel
+            threadRef={threadRef}
+            cwd={cwd}
+            {...(props.files.projectId ? { projectId: props.files.projectId } : {})}
+            active={visible && props.activeSurfaceId === surface.id}
+            workspaceMutationId={props.workspaceMutationId}
+            {...(props.files.projectName === null ? {} : { projectName: props.files.projectName })}
+          />
+        </Suspense>
+      );
+    }
     case "files":
     case "file": {
       const files = props.files;

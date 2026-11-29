@@ -43,6 +43,7 @@ import {
 import { ReplaceStep } from "@tiptap/pm/transform";
 
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
+import { collectEditorSelections } from "~/editorPlugins/editorSelection";
 import { nextOrderedMarkerText } from "~/composer-list-continuation";
 import {
   MARKDOWN_SOURCE_MARK,
@@ -806,7 +807,7 @@ function atomJsonForSegment(
   if (segment.type === "mention") {
     return {
       type: "composer-mention",
-      attrs: { path: segment.path, source: segment.source },
+      attrs: { path: segment.path, source: segment.source, selection: segment.selection ?? null },
     };
   }
   if (segment.type === "skill") {
@@ -931,7 +932,13 @@ export function buildTiptapContent(
   const atomSources: string[] = [];
   const literal = value.slice(0, options?.literalLength ?? 0);
   const remainder = value.slice(literal.length);
-  const formulas = composerMathRanges(remainder, markdownMathRanges);
+  const selections = collectEditorSelections(remainder);
+  const formulas = composerMathRanges(remainder, markdownMathRanges).filter(
+    (formula) =>
+      !selections.some(
+        (selection) => formula.start < selection.end && formula.end > selection.start,
+      ),
+  );
   let offset = 0;
   const chunks: Array<{ text: string } | { source: string }> = [];
   for (const formula of formulas) {

@@ -46,7 +46,11 @@ const pathSearch = {
 vi.mock("./useDirectoryEntries", () => ({ useDirectoryEntries: () => directory }));
 vi.mock("~/state/queries", () => ({ useProjectPathSearch: () => pathSearch }));
 vi.mock("~/fileContextMenu", () => ({
-  useFileContextMenu: () => ({ buildItems: () => [], activate: () => Promise.resolve() }),
+  useFileContextMenu: () => ({
+    buildItems: () => [],
+    capabilities: { revealLabel: undefined },
+    activate: () => Promise.resolve(),
+  }),
 }));
 const downloadFile = vi.fn();
 vi.mock("./useFileDownload", () => ({ useFileDownload: () => downloadFile }));
@@ -152,6 +156,59 @@ describe("FileBrowserPanel", () => {
     await expect.element(download).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect((row.getRootNode() as ShadowRoot).activeElement).toBe(row));
+  });
+
+  it("uses the Cursor Files menu only for the embedded editor tree", async () => {
+    using _listing = withDirectoryListing([
+      { path: ".github", kind: "directory" },
+      { path: "README.md", kind: "file" },
+    ]);
+    await using _screen = await render(
+      <FileBrowserPanel
+        environmentId={EnvironmentId.make("env-editor-files")}
+        cwd="/repo"
+        projectName="repo"
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={() => {}}
+        workspaceMutationId={null}
+        cursorContextMenu
+      />,
+    );
+    using _menu = { [Symbol.dispose]: () => dismissContextMenu() };
+    const editorTreeHeader = document.querySelector<HTMLElement>(
+      '[data-file-browser-panel="env-editor-files:/repo"] [data-surface-subheader]',
+    );
+    expect(editorTreeHeader?.className).toContain("opacity-0");
+    const toolsTrigger = page.getByRole("button", { name: "Search files", exact: true });
+    await expect.element(toolsTrigger).toBeVisible();
+    await userEvent.click(toolsTrigger);
+    await vi.waitFor(() => expect(editorTreeHeader?.className).not.toContain("opacity-0"));
+    const firstRow = findTreeRow(".github/")!;
+    firstRow.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+    firstRow.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    await vi.waitFor(() => expect(editorTreeHeader?.className).toContain("opacity-0"));
+    await vi.waitFor(() => expect(findTreeRow("README.md")).not.toBeNull());
+    findTreeRow("README.md")!.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        button: 2,
+      }),
+    );
+
+    const menu = page.getByRole("menu");
+    await expect
+      .element(menu.getByRole("menuitem", { name: "Add to chat", exact: true }))
+      .toBeVisible();
+    expect(menu.getByRole("menuitem", { name: "Download", exact: true }).query()).toBeNull();
+    expect(menu.getByRole("menuitem", { name: "Copy mention", exact: true }).query()).toBeNull();
+    expect(
+      Array.from(menu.element().querySelectorAll<HTMLElement>('[role="menuitem"]')).map((item) =>
+        item.textContent?.trim(),
+      ),
+    ).toEqual(["Add to chat", "Copy path", "Copy relative path"]);
   });
 
   it("dragging a file row carries a composer mention without opening it, and dragend releases it", async () => {

@@ -1,0 +1,9 @@
+{
+  "id": "code-reader",
+  "name": "Code Reader",
+  "version": "2.5.2",
+  "apiVersion": 2,
+  "languages": ["*"],
+  "commands": ["definition", "typeDefinition", "implementation", "references", "callers"],
+  "capabilities": ["document.read", "document.edit", "language.query"]
+}

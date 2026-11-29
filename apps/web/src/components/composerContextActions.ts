@@ -1,5 +1,6 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { createContext, type MouseEvent } from "react";
+import type { EditorSelection } from "~/editorPlugins/editorSelection";
 
 export interface ComposerContextActions {
   environmentId: EnvironmentId | null;
@@ -9,6 +10,7 @@ export interface ComposerContextActions {
   expandVideo: (fileId: string) => void;
   openFile: (fileId: string) => void;
   openMention: (path: string) => void;
+  openEditorSelection?: (selection: EditorSelection) => void;
   openPullRequest: (event: MouseEvent<HTMLElement>, url: string) => void;
 }
 
