@@ -31,6 +31,7 @@ import {
   readWorkspaceConfig,
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
+  DESKTOP_EXTRA_RESOURCES,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
   UnsupportedDesktopBuildArchitectureError,
@@ -59,6 +60,7 @@ import {
   WindowsDesktopBuildPrerequisitesMissingError,
   WindowsPackagedPayloadValidationError,
   stageCursorSdkPlatformPackages,
+  stageReaderCompiler,
   WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT,
   WINDOWS_SERVER_ASAR_IGNORE_GLOBS,
   WINDOWS_SERVER_ASAR_RESOURCE,
@@ -768,6 +770,52 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect.each([
+    { platform: "mac", arch: "universal", packages: ["tsgo-darwin-arm64", "tsgo-darwin-x64"] },
+    { platform: "linux", arch: "x64", packages: ["tsgo-linux-x64"] },
+    { platform: "win", arch: "arm64", packages: ["tsgo-win32-arm64"] },
+  ] as const)(
+    "stages the $platform $arch Reader compiler outside ASAR",
+    ({ platform, arch, packages }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-reader-compiler-" });
+          const wrapper = path.join(root, "node_modules", "@effect", "tsgo");
+          yield* fs.makeDirectory(wrapper, { recursive: true });
+          yield* fs.writeFileString(path.join(wrapper, "package.json"), "{}");
+          const binary = platform === "win" ? "tsc.exe" : "tsc";
+          const files = Object.entries({
+            "package.json": "{}",
+            LICENSE: "license",
+            [`lib/${binary}`]: "compiler",
+            "lib/lib.d.ts": "standard library",
+          });
+          for (const name of packages) {
+            const source = path.join(wrapper, "node_modules", "@effect", name);
+            for (const [file, contents] of [...files, ["artifacts/tsrs", "build tool"]] as const) {
+              const destination = path.join(source, file);
+              yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
+              yield* fs.writeFileString(destination, contents, { mode: 0o755 });
+            }
+          }
+
+          yield* stageReaderCompiler(root, platform, arch);
+          const resource = DESKTOP_EXTRA_RESOURCES.find(({ to }) => to === "node_modules/@effect");
+          assert.isDefined(resource);
+          const destination = path.join(root, resource!.from);
+          assert.deepEqual((yield* fs.readDirectory(destination)).sort(), [...packages].sort());
+          for (const name of packages) {
+            for (const [file, contents] of files) {
+              assert.equal(yield* fs.readFileString(path.join(destination, name, file)), contents);
+            }
+            assert.isFalse(yield* fs.exists(path.join(destination, name, "artifacts")));
+          }
+        }),
+      ),
+  );
+
   it("drops the other architecture's Darwin prebuilds from single-architecture Mac builds", () => {
     const excludes = (arch: "arm64" | "x64" | "universal", file: string) =>
       resolveMacFileExclusions(arch).some((glob) => NodePath.matchesGlob(file, glob.slice(1)));
@@ -1416,6 +1464,41 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.isAbove(error.fileCount ?? 0, 2);
       }),
     ),
+  );
+
+  it.effect("allows only the Reader compiler declarations above the Windows file budget", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+        const compiler = path.join(
+          fixture.packagedAppDir,
+          "resources/node_modules/@effect/tsgo-win32-x64",
+        );
+        const lib = path.join(compiler, "lib");
+        yield* fs.makeDirectory(lib, { recursive: true });
+        for (let index = 0; index <= WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT; index += 1) {
+          yield* fs.writeFileString(
+            path.join(lib, `lib.fixture${index}.d.ts`),
+            "declare let value: string;",
+          );
+        }
+        const validate = validateWindowsPackagedPayload({
+          stageDistDir: fixture.stageDistDir,
+          appExecutableName: fixture.appExecutableName,
+          targetArch: "x64",
+          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+        });
+        const result = yield* validate;
+        assert.isAbove(result.fileCount, WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT);
+
+        yield* fs.rename(lib, path.join(compiler, "extra"));
+        const error = yield* validate.pipe(Effect.flip);
+        assert.instanceOf(error, WindowsPackagedPayloadValidationError);
+        assert.equal(error.reason, "file-limit-exceeded");
+      }),
+    ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect("rejects a sidecar whose extracted server bundle cannot resolve", () =>

@@ -988,26 +988,23 @@ export default function FileBrowserPanel({
       // Capture dragstart before the tree selects the row so selection sees the drag flag.
       onDragStartCapture={(event) => dragMention.handleDragStart(event.nativeEvent)}
       onDragEnd={() => dragMention.handleDragEnd((path) => model.getItem(path)?.deselect())}
-      onWheel={() => {
-        stopFollowingReveal();
-        if (cursorContextMenu) setEditorControlsOpen(false);
-      }}
-      onPointerDown={(event) => {
+      onWheel={(event) => {
         stopFollowingReveal();
         if (
           cursorContextMenu &&
-          !(
-            event.target instanceof Element &&
-            event.target.closest("[data-editor-tree-controls], [data-editor-tree-tools-trigger]")
-          )
+          !event.currentTarget.querySelector("[data-editor-tree-controls]:focus-within")
         ) {
           setEditorControlsOpen(false);
         }
       }}
-      onTouchStart={(event) => {
-        stopFollowingReveal();
+      onPointerDown={stopFollowingReveal}
+      onTouchStart={stopFollowingReveal}
+      onClick={(event) => {
+        // Wait for activation so the tree cannot move under a pending context-menu press.
         if (
           cursorContextMenu &&
+          event.button === 0 &&
+          !event.ctrlKey &&
           !(
             event.target instanceof Element &&
             event.target.closest("[data-editor-tree-controls], [data-editor-tree-tools-trigger]")
@@ -1046,9 +1043,12 @@ export default function FileBrowserPanel({
       <div
         className={
           editorControlsHidden
-            ? "absolute inset-x-0 top-0 z-10 flex h-10 min-h-10 items-center gap-1 border-b border-border/60 bg-background/95 px-2 opacity-0 shadow-sm pointer-events-none focus-within:static focus-within:pointer-events-auto focus-within:opacity-100 in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
+            ? "absolute inset-x-0 top-0 z-10 flex h-10 min-h-10 items-center gap-1 border-b border-border/60 bg-background/95 px-2 opacity-0 shadow-sm pointer-events-none in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
             : "flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
         }
+        onFocus={() => {
+          if (cursorContextMenu) setEditorControlsOpen(true);
+        }}
         data-editor-tree-controls
         data-surface-subheader
       >
@@ -1176,9 +1176,7 @@ export default function FileBrowserPanel({
         <FileTree
           model={model}
           aria-label={gt("{projectName} files", { projectName })}
-          className={`min-h-0 flex-1 overflow-hidden${
-            cursorContextMenu && !editorControlsHidden ? " pt-10" : ""
-          }`}
+          className="min-h-0 flex-1 overflow-hidden"
           onClickCapture={(event) => {
             if (
               event.defaultPrevented ||

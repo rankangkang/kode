@@ -68,6 +68,7 @@ const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64", "universal"]);
+const NODE_PLATFORM = { mac: "darwin", linux: "linux", win: "win32" } as const;
 
 const WorkspaceConfig = Schema.Struct({
   catalog: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -984,11 +985,19 @@ interface StagePackageJson {
 
 export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
 export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
+const READER_COMPILER_EXTRA_RESOURCE = {
+  from: "apps/desktop/prod-resources/reader-compiler",
+  to: "node_modules/@effect",
+} as const;
 export const DESKTOP_FILE_EXCLUSIONS = [
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
   "!**/node_modules/@cursor/sdk-*/**/*",
   "!apps/desktop/prod-resources/cursor-sdk",
   "!apps/desktop/prod-resources/cursor-sdk/**/*",
+  "!**/node_modules/@effect/tsgo/**/*",
+  "!**/node_modules/@effect/tsgo-*/**/*",
+  `!${READER_COMPILER_EXTRA_RESOURCE.from}`,
+  `!${READER_COMPILER_EXTRA_RESOURCE.from}/**/*`,
   // The installed Claude CLI is supplied explicitly; exclude optional bundled executables, retaining SDK JavaScript.
   "!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**/*",
   "!**/*.map",
@@ -1102,6 +1111,7 @@ export const DESKTOP_EXTRA_RESOURCES = [
     from: "apps/desktop/prod-resources/resource-monitor",
     to: "resource-monitor",
   },
+  READER_COMPILER_EXTRA_RESOURCE,
 ] as const;
 export const LINUX_CAPTURE_EXTRA_RESOURCES = [
   {
@@ -1468,6 +1478,44 @@ export const stageCursorSdkPlatformPackages = Effect.fn("stageCursorSdkPlatformP
   },
 );
 
+export const stageReaderCompiler = Effect.fn("stageReaderCompiler")(function* (
+  stageAppDir: string,
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const manifestPath = yield* fs.realPath(
+    path.join(stageAppDir, "node_modules", "@effect", "tsgo", "package.json"),
+  );
+  const compilerRequire = NodeModule.createRequire(manifestPath);
+  const nodePlatform = NODE_PLATFORM[platform];
+  const architectures = arch === "universal" ? (["arm64", "x64"] as const) : [arch];
+  for (const architecture of architectures) {
+    const packageName = `tsgo-${nodePlatform}-${architecture}`;
+    const packageManifest = yield* Effect.try({
+      try: () => compilerRequire.resolve(`@effect/${packageName}/package.json`),
+      catch: (cause) =>
+        new DesktopBuildDependencyResolutionError({
+          kind: "desktop-runtime",
+          manifestPath,
+          cause,
+        }),
+    });
+    const source = path.dirname(packageManifest);
+    const destination = path.join(stageAppDir, READER_COMPILER_EXTRA_RESOURCE.from, packageName);
+    const compiler = platform === "win" ? "tsc.exe" : "tsc";
+    yield* fs.access(path.join(source, "lib", compiler));
+    yield* fs.access(path.join(source, "lib", "lib.d.ts"));
+    yield* fs.makeDirectory(destination, { recursive: true });
+    // TypeScript-Go loads its standard library beside the binary. The rest of the npm package is build tooling.
+    yield* fs.copy(path.join(source, "lib"), path.join(destination, "lib"));
+    if (platform !== "win") yield* fs.chmod(path.join(destination, "lib", compiler), 0o755);
+    yield* fs.copyFile(packageManifest, path.join(destination, "package.json"));
+    yield* fs.copyFile(path.join(source, "LICENSE"), path.join(destination, "LICENSE"));
+  }
+});
+
 export interface ClerkPasskeyNativeArtifact {
   readonly packageName: string;
   readonly binaryFileName: string;
@@ -1592,7 +1640,7 @@ export function createStageWorkspaceConfig(input: {
   readonly overrides?: Record<string, string>;
 }): StageWorkspaceConfig {
   const { platform, arch, allowBuilds, patchedDependencies, overrides } = input;
-  const hostOs = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
+  const hostOs = NODE_PLATFORM[platform];
   const hostCpu = arch === "universal" ? ["arm64", "x64"] : [arch];
   // Linux AppImages require glibc native optional dependencies; tell pnpm explicitly.
   const supportedArchitectures =
@@ -3387,7 +3435,6 @@ export const validateWindowsPackagedPayload = Effect.fn(
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const fileLimit = input.fileLimit ?? WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT;
   const isFile = (filePath: string) =>
     fs.stat(filePath).pipe(
       Effect.map((stat) => stat.type === "File"),
@@ -3574,6 +3621,26 @@ export const validateWindowsPackagedPayload = Effect.fn(
     }
   }
 
+  // The external compiler reads these declarations from the filesystem. Keep the existing budget
+  // for the rest of the payload and allow only its standard-library declarations in addition.
+  const compilerLib = path.join(
+    resourcesDir,
+    READER_COMPILER_EXTRA_RESOURCE.to,
+    `tsgo-win32-${input.targetArch}`,
+    "lib",
+  );
+  const compilerLibEntries = yield* fs.readDirectory(compilerLib).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.succeed([]),
+    ),
+  );
+  const declarations = yield* Effect.filter(
+    compilerLibEntries.filter((entry) => /^lib(?:\..+)?\.d\.ts$/.test(entry)),
+    (entry) => isFile(path.join(compilerLib, entry)),
+    { concurrency: 8 },
+  );
+  const fileLimit = input.fileLimit ?? WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT + declarations.length;
   const fileCount = yield* countPayloadFiles(packagedAppDir);
   if (fileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
@@ -3945,16 +4012,18 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     );
   }
 
-  const stageDependencies =
-    options.platform === "win"
-      ? { ...resolvedDesktopRuntimeDependencies }
+  const stageDependencies = {
+    ...(options.platform === "win"
+      ? resolvedDesktopRuntimeDependencies
       : resolveMergedStageDependencies({
           platform: options.platform,
           serverDependencies: resolvedServerDependencies,
           desktopDependencies: resolvedDesktopRuntimeDependencies,
           arch: options.arch,
           fffNodeVersion: serverPackageJson.dependencies["@ff-labs/fff-node"],
-        });
+        })),
+    "@effect/tsgo": rootPackageJson.devDependencies["@effect/tsgo"],
+  };
   const stagePatchedDependencies = createStagePatchedDependencies(
     workspacePatchedDependencies,
     stageDependencies,
@@ -4030,6 +4099,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   );
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
+  yield* stageReaderCompiler(stageAppDir, options.platform, options.arch);
 
   if (options.platform === "win" && windowsServerAsarPath) {
     yield* stageWindowsServerSidecar({

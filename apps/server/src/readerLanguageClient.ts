@@ -30,14 +30,21 @@ export function workspaceRelativePath(root: string, path: string) {
 
 /** Discover the compiler relative to the host installation, never by loading a workspace package. */
 export function installedReaderCompiler(platform: string, arch: string) {
+  const hostRequire = NodeModule.createRequire(import.meta.url);
+  const nativePackage = `@effect/tsgo-${platform}-${arch}/package.json`;
+  let manifest: string;
   try {
-    const host = NodeModule.createRequire(import.meta.url);
-    const tooling = NodeModule.createRequire(host.resolve("@effect/tsgo/package.json"));
-    const native = tooling.resolve(`@effect/tsgo-${platform}-${arch}/package.json`);
-    return NodePath.join(NodePath.dirname(native), "lib", platform === "win32" ? "tsc.exe" : "tsc");
+    // The desktop packager puts the native package in the real Resources node_modules.
+    manifest = hostRequire.resolve(nativePackage);
   } catch {
-    return undefined;
+    try {
+      const tooling = NodeModule.createRequire(hostRequire.resolve("@effect/tsgo/package.json"));
+      manifest = tooling.resolve(nativePackage);
+    } catch {
+      return undefined;
+    }
   }
+  return NodePath.join(NodePath.dirname(manifest), "lib", platform === "win32" ? "tsc.exe" : "tsc");
 }
 
 export function startReaderLanguageClient(executable: string, root: string) {

@@ -162,6 +162,7 @@ describe("FileBrowserPanel", () => {
     using _listing = withDirectoryListing([
       { path: ".github", kind: "directory" },
       { path: "README.md", kind: "file" },
+      { path: "tailwind.config.js", kind: "file" },
     ]);
     await using _screen = await render(
       <FileBrowserPanel
@@ -174,29 +175,38 @@ describe("FileBrowserPanel", () => {
         workspaceMutationId={null}
         cursorContextMenu
       />,
+      { container: sizedContainer() },
     );
     using _menu = { [Symbol.dispose]: () => dismissContextMenu() };
+    using clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     const editorTreeHeader = document.querySelector<HTMLElement>(
       '[data-file-browser-panel="env-editor-files:/repo"] [data-surface-subheader]',
     );
     expect(editorTreeHeader?.className).toContain("opacity-0");
-    const toolsTrigger = page.getByRole("button", { name: "Search files", exact: true });
-    await expect.element(toolsTrigger).toBeVisible();
-    await userEvent.click(toolsTrigger);
-    await vi.waitFor(() => expect(editorTreeHeader?.className).not.toContain("opacity-0"));
-    const firstRow = findTreeRow(".github/")!;
-    firstRow.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
-    firstRow.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
-    await vi.waitFor(() => expect(editorTreeHeader?.className).toContain("opacity-0"));
+    // The host opens the tree by focusing its search input directly.
+    const search = page.getByRole("searchbox", { name: "Search repo files" });
+    await act(() => (search.element() as HTMLElement).focus());
+    await expect.element(search).toHaveFocus();
     await vi.waitFor(() => expect(findTreeRow("README.md")).not.toBeNull());
-    findTreeRow("README.md")!.dispatchEvent(
-      new MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        button: 2,
-      }),
-    );
+    const readme = findTreeRow("README.md")!;
+    const topBeforePress = readme.getBoundingClientRect().top;
+    // The OS can deliver the press and the context menu in separate tasks.
+    await act(() => {
+      readme.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          composed: true,
+          button: 2,
+          buttons: 2,
+          pointerType: "mouse",
+        }),
+      );
+      readme.focus();
+    });
+    await expect.element(search).not.toHaveFocus();
+    expect(editorTreeHeader?.className).not.toContain("opacity-0");
+    expect(readme.getBoundingClientRect().top).toBe(topBeforePress);
+    await userEvent.click(readme, { button: "right" });
 
     const menu = page.getByRole("menu");
     await expect
@@ -209,6 +219,11 @@ describe("FileBrowserPanel", () => {
         item.textContent?.trim(),
       ),
     ).toEqual(["Add to chat", "Copy path", "Copy relative path"]);
+    await userEvent.click(menu.getByRole("menuitem", { name: "Copy relative path" }));
+    await vi.waitFor(() => expect(clipboard).toHaveBeenCalledExactlyOnceWith("README.md"));
+
+    await userEvent.click(readme);
+    await vi.waitFor(() => expect(editorTreeHeader?.className).toContain("opacity-0"));
   });
 
   it("dragging a file row carries a composer mention without opening it, and dragend releases it", async () => {
