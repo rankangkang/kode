@@ -1,7 +1,7 @@
 {
   "id": "code-reader",
   "name": "Code Reader",
-  "version": "2.5.2",
+  "version": "2.5.3",
   "apiVersion": 2,
   "languages": ["*"],
   "commands": ["definition", "typeDefinition", "implementation", "references", "callers"],

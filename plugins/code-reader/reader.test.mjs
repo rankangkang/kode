@@ -126,6 +126,16 @@ NodeTest.test(
                 line: 1,
                 focus: false,
               });
+            window.openFormattingExample = () =>
+              port.postMessage({
+                type: "document",
+                path: "format.ts",
+                requestId: 202,
+                generation: 202,
+                editable: true,
+                contents: "const untouched={x:1};\nconst formatted={y:2};",
+                viewport: { line: 2, column: 23, anchorLine: 2, anchorColumn: 1 },
+              });
             window.openComparison = () => {
               port.postMessage({ type: "patch", patch: "diff --git a/entry.ts b/entry.ts" });
               port.postMessage({ type: "editorAction", action: "diff", focus: false });
@@ -157,7 +167,19 @@ NodeTest.test(
               if (data.type === "formatForSaveResult") window.lastFormat = data;
               if (data.type === "save") window.lastSave = data;
               if (data.type === "query") {
-                if (data.kind === "references") window.referenceRequests.push(data);
+                if (data.kind === "references") {
+                  window.referenceRequests.push(data);
+                  if (window.referenceFailure || window.emptyReferences) {
+                    port.postMessage({
+                      type: "results",
+                      queryId: data.queryId,
+                      ...(window.referenceFailure
+                        ? { error: window.referenceFailure }
+                        : { locations: [] }),
+                    });
+                    return;
+                  }
+                }
                 port.postMessage({
                   type: "results",
                   queryId: data.queryId,
@@ -288,6 +310,10 @@ NodeTest.test(
         );
       await runSymbol.click();
       NodeAssert.equal(await page.evaluate(() => window.requestQuote()), "");
+      await page.keyboard.press("ControlOrMeta+l");
+      await page.waitForFunction(() => window.lastQuote === true);
+      NodeAssert.equal(await page.evaluate(() => window.requestQuote()), "");
+      await page.evaluate(() => (window.lastQuote = false));
       await runSymbol.click({ button: "right" });
       const menu = frame.getByRole("menu");
       const findReferences = menu.getByRole("menuitem", { name: /Find All References/ });
@@ -300,7 +326,7 @@ NodeTest.test(
         "Go to Implementations",
         "Go to References",
         "Add Symbol to Current Chat",
-        "Add Symbol to New Chat",
+        "Add to New Chat",
         "Create Rule",
         "Peek",
         "Find All References",
@@ -358,6 +384,12 @@ NodeTest.test(
       await page.keyboard.press("Shift+ArrowLeft");
       NodeAssert.equal(await page.evaluate(() => window.requestQuote()), "1");
       await page.keyboard.press("Shift+F10");
+      await menu.getByRole("menuitem", { name: /Add Selection to Current Chat/ }).waitFor();
+      await menu.getByRole("menuitem", { name: /Format Selection/ }).waitFor();
+      NodeAssert.equal(
+        await menu.getByRole("menuitem", { name: /Add Symbol to Current Chat/ }).count(),
+        0,
+      );
       await menu.getByRole("menuitem", { name: "Create Rule" }).click();
       await page.waitForFunction(() => window.ruleRequested);
       NodeAssert.equal(await page.evaluate(() => window.requestQuote()), "1");
@@ -391,7 +423,9 @@ NodeTest.test(
       await findReferences.waitFor();
       NodeAssert.equal(
         await menu
-          .getByRole("menuitem", { name: /Rename Symbol|Format Document|Create Rule/ })
+          .getByRole("menuitem", {
+            name: /Rename Symbol|Format Document|Format Selection|Create Rule/,
+          })
           .count(),
         0,
       );
@@ -406,6 +440,38 @@ NodeTest.test(
           .getByRole("menuitem", { name: /References|Definition|Implementations|Refactor|Peek/ })
           .count(),
         0,
+      );
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => {
+        window.switchTab("entry.ts");
+        window.referenceFailure = "TypeScript service unavailable";
+      });
+      await runSymbol.click();
+      await page.keyboard.press("Shift+F12");
+      await frame.getByText("TypeScript service unavailable").waitFor();
+      NodeAssert.equal(await frame.getByText(/No references found/).count(), 0);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+F10");
+      await menu.getByRole("menuitem", { name: "Peek", exact: true }).hover();
+      await frame.getByRole("menuitem", { name: /Peek References/ }).click();
+      await frame.getByText("TypeScript service unavailable").waitFor();
+      NodeAssert.equal(await frame.getByText(/No references found/).count(), 0);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => {
+        window.referenceFailure = null;
+        window.emptyReferences = true;
+      });
+      await page.keyboard.press("Shift+F12");
+      await frame
+        .locator("#editor")
+        .getByText(/No references found/)
+        .waitFor();
+      await page.evaluate(() => window.openFormattingExample());
+      await frame.locator('[data-uri="kode-workspace:/format.ts"] .view-lines').waitFor();
+      await page.keyboard.press("Shift+F10");
+      await menu.getByRole("menuitem", { name: /Format Selection/ }).click();
+      await page.waitForFunction(
+        () => window.lastEdit?.contents === "const untouched={x:1};\nconst formatted = { y: 2 };",
       );
     } finally {
       await browser.close();

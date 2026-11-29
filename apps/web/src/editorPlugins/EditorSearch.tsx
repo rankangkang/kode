@@ -39,18 +39,10 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
   const theme = useRenderedAppearance();
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [visible, setVisible] = useState(100);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const [dismissed, setDismissed] = useState<{
-    searchKey: string;
-    matches: ReadonlySet<string>;
-  } | null>(null);
   const { workspace } = props;
-  const searchKey = JSON.stringify([
-    workspace.search,
-    workspace.caseSensitive,
-    workspace.wholeWord,
-    workspace.useRegex,
-  ]);
+  const searchView = workspace.searchView ?? { collapsed: [], dismissed: [] };
+  const collapsed = new Set(searchView.collapsed);
+  const dismissed = new Set(searchView.dismissed);
   const search = useProjectContentSearch(
     {
       environmentId: props.environmentId,
@@ -62,9 +54,8 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
     },
     m,
   );
-  const dismissedMatches = dismissed?.searchKey === searchKey ? dismissed.matches : undefined;
-  const results = dismissedMatches
-    ? search.matches.filter((match) => !dismissedMatches.has(matchKey(match)))
+  const results = dismissed.size
+    ? search.matches.filter((match) => !dismissed.has(matchKey(match)))
     : search.matches;
   const counts = new Map<string, number>();
   for (const match of results) {
@@ -83,19 +74,20 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
   const allCollapsed = Array.from(grouped.keys()).every((path) => collapsed.has(path));
   const canOpen =
     search.canReadFiles && !search.isPending && !search.invalidRegex && search.error === null;
+  const updateView = (patch: Partial<typeof searchView>) => {
+    props.onChange({ searchView: { ...searchView, ...patch } });
+    setSelectedIndex(0);
+  };
   const toggleGroup = (path: string) => {
     const next = new Set(collapsed);
     if (next.has(path)) next.delete(path);
     else next.add(path);
-    setCollapsed(next);
-    setSelectedIndex(0);
+    updateView({ collapsed: [...next] });
   };
   const update = (patch: Partial<EditorWorkspace>) => {
     props.onChange(patch);
     setSelectedIndex(0);
     setVisible(100);
-    setCollapsed(new Set());
-    setDismissed(null);
   };
   const open = (match: ProjectContentMatch) => {
     if (canOpen) props.onOpen(match);
@@ -190,10 +182,7 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
                   size="icon-xs"
                   variant="ghost"
                   aria-label={allCollapsed ? gt("Expand all files") : gt("Collapse all files")}
-                  onClick={() => {
-                    setCollapsed(allCollapsed ? new Set() : new Set(counts.keys()));
-                    setSelectedIndex(0);
-                  }}
+                  onClick={() => updateView({ collapsed: allCollapsed ? [] : [...counts.keys()] })}
                 />
               }
               label={allCollapsed ? gt("Expand all files") : gt("Collapse all files")}
@@ -284,11 +273,9 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
                               aria-label={dismissLabel}
                               title={dismissLabel}
                               onClick={() => {
-                                setDismissed({
-                                  searchKey,
-                                  matches: new Set([...(dismissedMatches ?? []), matchKey(match)]),
+                                updateView({
+                                  dismissed: [...searchView.dismissed, matchKey(match)],
                                 });
-                                setSelectedIndex(0);
                                 inputRef.current?.focus();
                               }}
                             >

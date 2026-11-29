@@ -17,6 +17,14 @@ export const EditorWorkspace = Schema.Struct({
   caseSensitive: Schema.Boolean,
   wholeWord: Schema.Boolean,
   useRegex: Schema.Boolean,
+  searchView: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        collapsed: Schema.Array(Schema.String),
+        dismissed: Schema.Array(Schema.String),
+      }),
+    ),
+  ),
 });
 
 export type EditorWorkspace = typeof EditorWorkspace.Type;

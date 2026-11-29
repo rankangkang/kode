@@ -1,11 +1,13 @@
 import * as monaco from "./editor.js";
 import { PasteAction } from "monaco-editor/editor/contrib/clipboard/browser/clipboard.js";
 import { workspaceModels } from "./previewModels.js";
+import { SymbolNavigationAction } from "monaco-editor/editor/contrib/gotoSymbol/browser/goToCommands.js";
 import { ReferencesController } from "monaco-editor/editor/contrib/gotoSymbol/browser/peek/referencesController.js";
 import { ReferencesModel } from "monaco-editor/editor/contrib/gotoSymbol/browser/referencesModel.js";
 import { createCancelablePromise } from "monaco-editor/base/common/async.js";
 import { StandaloneServices } from "monaco-editor/editor/standalone/browser/standaloneServices.js";
 import { MenuId, MenuRegistry } from "monaco-editor/platform/actions/common/actions.js";
+import { CommandsRegistry } from "monaco-editor/platform/commands/common/commands.js";
 import {
   ContextKeyExpr,
   IContextKeyService,
@@ -28,6 +30,7 @@ const comparison = document.querySelector("#comparison");
 const notice = document.querySelector("#notice");
 const callbacks = new Map();
 const searches = new Map();
+const failedReferenceQueries = new WeakSet();
 let sequence = 0;
 let doc;
 let code;
@@ -468,20 +471,19 @@ function restore(view, editor = code) {
       );
   }
   const delta = line - view.line;
-  editor.setSelection(
-    new monaco.Selection(
-      Math.max(1, (view.anchorLine ?? view.line) + delta),
-      view.anchorColumn ?? view.column,
-      line,
-      view.column,
-    ),
+  const selection = new monaco.Selection(
+    Math.max(1, (view.anchorLine ?? view.line) + delta),
+    view.anchorColumn ?? view.column,
+    line,
+    view.column,
   );
-  if (view.scrollTop === undefined) editor.revealLineInCenterIfOutsideViewport(line);
+  editor.setSelection(selection);
+  if (view.scrollTop === undefined) editor.revealRangeInCenterIfOutsideViewport(selection);
   else
     editor.setScrollTop(
       view.scrollTop + delta * editor.getOption(monaco.editor.EditorOption.lineHeight),
     );
-  editor.setScrollLeft(view.scrollLeft ?? 0);
+  if (view.scrollLeft !== undefined) editor.setScrollLeft(view.scrollLeft);
 }
 
 function postView(type) {
@@ -523,6 +525,7 @@ async function locations(
   if (!response || epoch !== documentEpoch) return [];
   if (presentation === "results") return [];
   if (response.error) {
+    if (kind === "references" && cancel) failedReferenceQueries.add(cancel);
     const word = editor.getModel().getWordAtPosition(position)?.word;
     showNotice(
       response.error,
@@ -841,11 +844,11 @@ function registerReaderMenu() {
   const contextKeys = StandaloneServices.get(IContextKeyService);
   languageToolsKey = contextKeys.createKey("kodeLanguageTools", preferences.languageTools);
   createRuleKey = contextKeys.createKey("kodeSupportsCreateRule", false);
-  const semantic = ContextKeyExpr.and(
-    ContextKeyExpr.has("kodeLanguageTools"),
-    ContextKeyExpr.regex("editorLangId", /^(typescript|javascript)$/),
-  );
-  const symbol = ContextKeyExpr.and(semantic, ContextKeyExpr.has("kodeSymbolAtCursor"));
+  const language = ContextKeyExpr.regex("editorLangId", /^(typescript|javascript)$/);
+  const semantic = ContextKeyExpr.and(ContextKeyExpr.has("kodeLanguageTools"), language);
+  const atSymbol = ContextKeyExpr.and(language, ContextKeyExpr.has("kodeSymbolAtCursor"));
+  const symbol = ContextKeyExpr.and(semantic, atSymbol);
+  const hasSelection = ContextKeyExpr.has("editorHasSelection");
   const writable = ContextKeyExpr.and(semantic, ContextKeyExpr.not("editorReadonly"));
   monaco.editor.addKeybindingRules([
     {
@@ -889,24 +892,32 @@ function registerReaderMenu() {
   native("editor.action.goToReferences", "1_navigation", 4, symbol);
   action(
     "kode.addToChat",
-    text("Add Symbol to Current Chat", "将符号添加到当前聊天"),
+    text("Add Selection to Current Chat", "将选区添加到当前聊天"),
     "1_navigation",
     5,
-    undefined,
+    hasSelection,
     (editor) => requestQuote("chat", editor),
     [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL],
   );
   action(
+    "kode.addSymbolToChat",
+    text("Add Symbol to Current Chat", "将符号添加到当前聊天"),
+    "1_navigation",
+    5,
+    ContextKeyExpr.and(atSymbol, ContextKeyExpr.not("editorHasSelection")),
+    (editor) => requestQuote("symbol", editor),
+  );
+  action(
     "kode.quoteNew",
-    text("Add Symbol to New Chat", "将符号添加到新聊天"),
+    text("Add to New Chat", "添加到新聊天"),
     "1_navigation",
     6,
-    undefined,
+    ContextKeyExpr.or(hasSelection, atSymbol),
     (editor) => requestQuote("new", editor),
     [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyL],
   );
   const ruleSupported = ContextKeyExpr.has("kodeSupportsCreateRule");
-  const canCreateRule = ContextKeyExpr.and(ruleSupported, ContextKeyExpr.has("editorHasSelection"));
+  const canCreateRule = ContextKeyExpr.and(ruleSupported, hasSelection);
   const rule = {
     id: "kode.createRuleFromSelection",
     title: text("Create Rule", "创建规则"),
@@ -952,22 +963,31 @@ function registerReaderMenu() {
   native("editor.action.rename", "3_edit", 1, writable);
   native("editor.action.changeAll", "3_edit", 2);
   native("editor.action.formatDocument", "3_edit", 3);
+  native(
+    "editor.action.formatSelection",
+    "3_edit",
+    4,
+    ContextKeyExpr.and(
+      ContextKeyExpr.not("editorReadonly"),
+      ContextKeyExpr.has("editorHasDocumentSelectionFormattingProvider"),
+    ),
+  );
   action(
     "kode.formatWith",
     text("Format Document With…", "使用格式化工具…"),
     "3_edit",
-    4,
+    5,
     ContextKeyExpr.and(writable, ContextKeyExpr.has("editorHasDocumentFormattingProvider")),
     formatWith,
   );
-  action("kode.refactor", text("Refactor…", "重构…"), "3_edit", 5, writable, (editor) =>
+  action("kode.refactor", text("Refactor…", "重构…"), "3_edit", 6, writable, (editor) =>
     runSourceEdit(editor, "refactor"),
   );
   action(
     "kode.sourceAction",
     text("Source Action…", "源代码操作…"),
     "3_edit",
-    6,
+    7,
     writable,
     async (editor) => {
       const choice = await StandaloneServices.get(IQuickInputService).pick(
@@ -980,6 +1000,27 @@ function registerReaderMenu() {
   native("editor.action.clipboardCutAction", "4_clipboard", 1);
   native("editor.action.clipboardCopyAction", "4_clipboard", 2);
   native("editor.action.clipboardPasteAction", "4_clipboard", 3);
+}
+
+function registerReferenceCommands() {
+  for (const action of SymbolNavigationAction.all()) {
+    const { id } = action.desc;
+    if (id !== "editor.action.goToReferences" && id !== "editor.action.referenceSearch.trigger")
+      continue;
+    const command = new (class extends action.constructor {
+      async _getLocationModel(features, model, position, token) {
+        // Providers can only return locations. The token identifies the failed lookup to its command.
+        const references = await super._getLocationModel(features, model, position, token);
+        if (!failedReferenceQueries.has(token)) return references;
+        references.dispose();
+      }
+    })();
+    CommandsRegistry.registerCommand({
+      id,
+      metadata: CommandsRegistry.getCommand(id)?.metadata,
+      handler: (accessor, ...args) => command.run(accessor, ...args),
+    });
+  }
 }
 
 async function formatWith(editor) {
@@ -1028,8 +1069,9 @@ function requestQuote(mode = "chat", editor = activeEditor()) {
   const model = editor?.getModel();
   const selection = editor?.getSelection();
   if (!editor || !model || !selection) return;
-  if (model.getValueLengthInRange(selection) === 0) {
+  if (mode !== "chat" && selection.isEmpty()) {
     const symbol = symbolAt(editor);
+    if (mode === "symbol" && !symbol) return;
     const line = editor.getPosition().lineNumber;
     editor.setSelection(
       new monaco.Range(
@@ -1067,6 +1109,7 @@ function editorAction(action, focus) {
 function initialize() {
   configureLanguageDefaults();
   registerReaderMenu();
+  registerReferenceCommands();
   registerSemanticColors();
   // Native shortcut paste is available even when the sandbox disallows programmatic reads.
   PasteAction?.addImplementation(10001, "kode-sandbox-paste", () => {
@@ -1382,15 +1425,16 @@ document.addEventListener(
       void navigateComparison("definition");
       return;
     }
-    if (e.key === "Escape") {
-      if (e.target.closest('[role="menu"], .quick-input-widget, .find-widget, .peekview-widget'))
-        return;
+    if (e.key === "Escape" && !e.repeat && !e.isComposing) {
       if (
-        !comparison.hidden &&
-        !comparison.querySelector(
-          ".peekview-widget,.find-widget.visible,.context-view:not([style*='display: none'])",
-        )
-      ) {
+        e.target.closest('[role="menu"], .quick-input-widget, .find-widget, .peekview-widget') ||
+        activeEditor()
+          ?.getDomNode()
+          ?.querySelector(".peekview-widget, .find-widget.visible, .suggest-widget.visible") ||
+        document.querySelector(".context-view:not([style*='display: none'])")
+      )
+        return;
+      if (diff) {
         e.preventDefault();
         closeChanges(true);
         return;
@@ -1470,7 +1514,7 @@ port.postMessage({ type: "ready", apiVersion: 2 });
 port.postMessage({
   type: "features",
   apiVersion: 2,
-  version: "2.5.2",
+  version: "2.5.3",
   languages: ["typescript", "javascript", "json", "css", "html"],
   capabilities: {
     completion: true,

@@ -219,7 +219,17 @@ function EditorWorkspacePanel(
   const externalRequest = useEditorOpenRequest((state) => state.request);
 
   const updateWorkspace = (patch: Partial<EditorWorkspace>) =>
-    storeWorkspace((current) => ({ ...current, ...patch }));
+    storeWorkspace((current) => {
+      const next = { ...current, ...patch };
+      if (
+        next.search !== current.search ||
+        next.caseSensitive !== current.caseSensitive ||
+        next.wholeWord !== current.wholeWord ||
+        next.useRegex !== current.useRegex
+      )
+        next.searchView = null;
+      return next;
+    });
 
   const open = (target: EditorLocation, focus = true) => {
     if (!isEditorPath(target.path)) return;
@@ -295,8 +305,9 @@ function EditorWorkspacePanel(
     }
   };
   const dismissNavigator = () => {
-    setReferencesVisible(false);
-    updateWorkspace({ mode: "none" });
+    if (referencesVisible) setReferencesVisible(false);
+    else if (workspace.mode !== "none") updateWorkspace({ mode: "none" });
+    else return;
     frame.current?.focus();
   };
   const toggleNavigator = () => {
@@ -460,9 +471,19 @@ function EditorWorkspacePanel(
     <div
       data-code-editor-workspace
       onKeyDown={(event) => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (
+          event.key === "Escape" &&
+          event.target instanceof Node &&
+          navigator.current?.contains(event.target)
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) dismissNavigator();
+          return;
+        }
         const mod = isMacPlatform(window.navigator.platform) ? event.metaKey : event.ctrlKey;
         if (
-          event.defaultPrevented ||
           event.repeat ||
           !location ||
           !mod ||
@@ -499,7 +520,10 @@ function EditorWorkspacePanel(
         referencesVisible={navigatorMode === "references"}
         singleFile={workspace.tabs.length === 1}
         preferences={preferences}
-        onReferences={() => setReferencesVisible(!referencesVisible)}
+        onReferences={() => {
+          if (referencesVisible) dismissNavigator();
+          else setReferencesVisible(true);
+        }}
         onHistory={move}
         onToggleSidebar={toggleNavigator}
         onSearch={() => showNavigator("search")}
@@ -584,6 +608,7 @@ function EditorWorkspacePanel(
               onJump={jump}
               onHistory={move}
               onShowNavigator={showNavigator}
+              onDismissNavigator={dismissNavigator}
               onQuote={quoteDone}
               onQuoteNew={openNewChatWithQuote}
               onResults={showResults}
@@ -604,7 +629,7 @@ function EditorWorkspacePanel(
             style={
               location
                 ? ({
-                    maxWidth: "min(460px, max(180px, calc(100% - 180px)))",
+                    maxWidth: "clamp(180px, calc(100% - 256px), 460px)",
                     "--resizable-width": `${navigatorWidth.width}px`,
                   } as CSSProperties)
                 : undefined

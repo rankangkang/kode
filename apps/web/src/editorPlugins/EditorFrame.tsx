@@ -130,6 +130,7 @@ interface EditorFrameProps {
   readonly onJump: (source: EditorLocation, target: EditorLocation) => void;
   readonly onHistory: (direction: "back" | "forward") => void;
   readonly onShowNavigator: (mode: "files" | "search", query?: string) => void;
+  readonly onDismissNavigator: () => void;
   readonly onQuote: () => void;
   readonly onQuoteNew: (message: string) => Promise<boolean>;
   readonly onResults: (result: EditorSymbolResults) => void;
@@ -359,6 +360,10 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     quoteRequest.current = { generation: current.generation, destination };
     channel.current?.postMessage({ type: "selection" });
   });
+  const focusComposer = () => {
+    props.onQuote();
+    requestAnimationFrame(() => composer?.current?.focusAtEnd());
+  };
   const save = useStableCallback(() => {
     if (editable) editorSaves.flush(target);
   });
@@ -697,6 +702,16 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       viewport.diffSide === "original" ? (viewport.basePath ?? source.path) : source.path;
     if (payload.type === "view") return props.onView(source);
     if (payload.type === "back" || payload.type === "forward") return props.onHistory(payload.type);
+    if (payload.type === "dismiss") {
+      if (
+        props.active &&
+        current.path === location?.path &&
+        current.requestId === props.requestId &&
+        document.activeElement === frame.current
+      )
+        props.onDismissNavigator();
+      return;
+    }
     if (payload.type === "source" && viewport.diffSide) {
       if (viewport.diffSide === "original" && !sourceRevision) return;
       const { diffSide: _side, baseRevision: _base, basePath: _path, ...position } = viewport;
@@ -735,6 +750,10 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       const { destination } = quoteRequest.current;
       quoteRequest.current = null;
       const coordinates = selectionCoordinates(viewport);
+      if (destination === "current" && !coordinates && "value" in payload && payload.value === "") {
+        focusComposer();
+        return;
+      }
       if (
         !coordinates ||
         !("value" in payload) ||
@@ -769,8 +788,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       const value = draft?.readSnapshot().value ?? "";
       const prefix = value && !value.endsWith("\n") ? "\n" : "";
       if (draft?.insertTextAtEnd(prefix + selection + "\n")) {
-        props.onQuote();
-        requestAnimationFrame(() => composer?.current?.focusAtEnd());
+        focusComposer();
       } else {
         toastManager.add({ type: "error", title: gt("Unable to add to chat") });
       }
