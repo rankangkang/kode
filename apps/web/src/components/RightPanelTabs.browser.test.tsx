@@ -223,6 +223,7 @@ it("keeps overflowed chat panel tabs clear of the native window controls and lay
         rightPanelOpen
         animationsActive={false}
         maximized={false}
+        maximizeShortcutLabel={null}
         onToggleMaximized={noop}
       >
         <PanelLayoutControls

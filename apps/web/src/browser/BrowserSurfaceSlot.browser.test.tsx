@@ -12,7 +12,7 @@ import {
 } from "../hooks/useSettings";
 import { RightPanelSheet } from "../components/RightPanelSheet";
 import { BrowserSurfaceSlot } from "./BrowserSurfaceSlot";
-import { useBrowserSurfaceStore } from "./browserSurfaceStore";
+import { browserSurfaceElementId, useBrowserSurfaceStore } from "./browserSurfaceStore";
 
 it("presents a webview in the right panel sheet above the sheet, and its overlays above the webview", async () => {
   const onFind = vi.fn();
@@ -32,6 +32,10 @@ it("presents a webview in the right panel sheet above the sheet, and its overlay
 
   expect(sheetZIndex).toBe(46);
   expect(webviewZIndex).toBeGreaterThan(sheetZIndex);
+  // The sheet aria-hides the webview's fixed layer, so the slot must own it for screen readers.
+  expect(sheet!.querySelector("[data-browser-surface-slot]")?.getAttribute("aria-owns")).toBe(
+    browserSurfaceElementId("sheet-tab"),
+  );
 
   const find = page.getByRole("button", { name: "Find in page" });
   await expect.element(find).toBeVisible();
@@ -55,6 +59,9 @@ it("keeps overlays in place for an inline slot", async () => {
   await expect.element(find).toBeVisible();
   expect(find.element().closest('[data-testid="panel"]')).not.toBeNull();
   expect(useBrowserSurfaceStore.getState().byTabId["inline-tab"]?.zIndex).toBe(30);
+  expect(document.querySelector("[data-browser-surface-slot]")?.hasAttribute("aria-owns")).toBe(
+    false,
+  );
 });
 
 function StackedWorkspace() {
