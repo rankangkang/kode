@@ -18,6 +18,7 @@ import {
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
+import { T3SettingsImportSelection } from "./settingsImport.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -121,6 +122,7 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
+const decodeT3SettingsImport = Schema.decodeUnknownSync(T3SettingsImportSelection);
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -130,7 +132,16 @@ export function clientRpcRequiredScopes(
     method === WS_METHODS.serverInspectT3Settings ||
     method === WS_METHODS.serverImportT3Settings
   ) {
-    return [AuthFilesystemReadScope, AuthSettingsWriteScope, AuthProvidersManageScope];
+    return [
+      AuthFilesystemReadScope,
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+      ...(method === WS_METHODS.serverImportT3Settings &&
+      input !== undefined &&
+      decodeT3SettingsImport(input).categories.includes("projects")
+        ? [AuthOrchestrationOperateScope]
+        : []),
+    ];
   }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);

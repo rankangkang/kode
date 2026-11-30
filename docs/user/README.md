@@ -38,7 +38,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 - [Install T3 Code](./install.md) — Desktop app, `t3` CLI, mobile app, WSL, and provider setup.
 - [Welcome page](./welcome-page.md) — First-run setup and importing existing Claude, Codex, and Pi sessions.
-- [Import T3 Code settings into Kode](./kode-settings-import.md) — Copy compatible preferences to Kode without moving T3 Code history.
+- [Import T3 Code projects and settings into Kode](./kode-settings-import.md) — Copy project registrations and compatible preferences without moving T3 Code history.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.
 - [Threads from older T3 Code versions](./thread-migration.md) — V1 → V2 database migration and recovery backups.
 

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type EnvironmentId,
+  type ProjectId,
   type T3SettingsImportCategory,
   type T3SettingsImportDesktopAppearance,
   type T3SettingsImportPreview,
@@ -88,7 +89,7 @@ export function T3SettingsImportAction({ firstRun = false }: { readonly firstRun
   const button = (
     <Button variant="outline" size="sm" disabled={!canImport} onClick={() => setOpen(true)}>
       <DownloadIcon />
-      {gt("Import settings")}
+      {gt("Import")}
     </Button>
   );
   return (
@@ -97,25 +98,25 @@ export function T3SettingsImportAction({ firstRun = false }: { readonly firstRun
         <section className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 py-4">
           <div className="min-w-0 flex-1">
             <p className="font-medium text-sm text-foreground">
-              {detected === null ? gt("Import from T3 Code") : gt("T3 Code settings found")}
+              {detected === null ? gt("Import from T3 Code") : gt("T3 Code data found")}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
               <T>
-                Bring your existing preferences to Kode. Your original app and history stay
-                untouched.
+                Bring your existing projects and preferences to Kode. Your original app and history
+                stay untouched.
               </T>
             </p>
           </div>
           {button}
         </section>
       ) : (
-        <SettingsSection title={gt("Import settings")}>
+        <SettingsSection title={gt("Import projects and settings")}>
           <SettingsRow
             id="import-t3-code-settings"
             title={gt("Import from T3 Code")}
             description={
               <T>
-                Copy settings from a T3 Code data directory on{" "}
+                Copy projects and settings from a T3 Code data directory on{" "}
                 <Var>{environment?.label ?? gt("this computer")}</Var>.
               </T>
             }
@@ -152,11 +153,19 @@ function T3SettingsImportDialog({
   const [desktopAppearance, setDesktopAppearance] =
     useState<T3SettingsImportDesktopAppearance | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<T3SettingsImportCategory>>(new Set());
+  const [selectedProjects, setSelectedProjects] = useState<ReadonlySet<ProjectId>>(new Set());
   const [busy, setBusy] = useState<"scan" | "import" | null>("scan");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<T3SettingsImportResult["categories"] | null>(null);
   const [appearanceReadFailed, setAppearanceReadFailed] = useState(false);
+  const canImportProjects = useAtomValue(
+    serverEnvironment.importT3Settings.permissionAtom(environmentId, {
+      directory: "~/.t3",
+      categories: ["projects"],
+    }),
+  );
   const labels: Record<T3SettingsImportCategory, string> = {
+    projects: gt("Projects"),
     providers: gt("Providers and models"),
     preferences: gt("General and worktree preferences"),
     client: gt("Interface and chat preferences"),
@@ -179,7 +188,13 @@ function T3SettingsImportDialog({
         : Promise.resolve({ value: null, failed: false });
     const [response, localAppearance] = await Promise.all([
       inspect(
-        { environmentId, input: requested === undefined ? {} : { directory: requested } },
+        {
+          environmentId,
+          input: {
+            includeProjects: true,
+            ...(requested === undefined ? {} : { directory: requested }),
+          },
+        },
         signal === undefined ? {} : { signal },
       ),
       appearancePromise,
@@ -195,14 +210,27 @@ function T3SettingsImportDialog({
       if (requested === undefined) setDefaultDirectory(found.directory);
     }
     const available = new Set(
-      found?.categories.filter((item) => item.count > 0).map((item) => item.category),
+      found?.categories
+        .filter(
+          (item) =>
+            item.count > 0 &&
+            (item.category !== "projects" || (canImportProjects && found?.projects === undefined)),
+        )
+        .map((item) => item.category),
+    );
+    setSelectedProjects(
+      new Set(
+        canImportProjects
+          ? found?.projects?.filter((project) => !project.isScratch).map((project) => project.id)
+          : [],
+      ),
     );
     if (localAppearance.value) available.add("themes");
     setSelected(available);
     if (response._tag === "Failure")
       setError(gt("The settings directory could not be read or is already used by Kode."));
     else if (found === null && localAppearance.value === null)
-      setError(gt("No T3 Code settings found. Choose a different directory."));
+      setError(gt("No T3 Code data found. Choose a different directory."));
   }
 
   const scanDefault = useStableCallback((signal: AbortSignal) => scan(undefined, signal));
@@ -213,14 +241,26 @@ function T3SettingsImportDialog({
     return () => controller.abort();
   }, [scanDefault]);
 
-  const categories = (Object.keys(labels) as T3SettingsImportCategory[]).map((category) => {
-    const summary = preview?.categories.find((entry) => entry.category === category);
-    return {
-      category,
-      count: (summary?.count ?? 0) + Number(category === "themes" && desktopAppearance !== null),
-      skipped: summary?.skipped ?? 0,
-    };
-  });
+  const categories = (Object.keys(labels) as T3SettingsImportCategory[])
+    .filter(
+      (category) =>
+        category !== "projects" || preview?.categories.some((entry) => entry.category === category),
+    )
+    .map((category) => {
+      const summary = preview?.categories.find((entry) => entry.category === category);
+      return {
+        category,
+        count: (summary?.count ?? 0) + Number(category === "themes" && desktopAppearance !== null),
+        skipped: summary?.skipped ?? 0,
+      };
+    });
+  const projectCandidates = preview?.projects;
+  const chosen = [...selected].filter(
+    (category) => category !== "projects" || (canImportProjects && projectCandidates === undefined),
+  );
+  if (projectCandidates !== undefined && canImportProjects && selectedProjects.size > 0) {
+    chosen.push("projects");
+  }
   const nativeBackend =
     window.desktopBridge
       ?.getLocalEnvironmentBootstraps()
@@ -238,7 +278,6 @@ function T3SettingsImportDialog({
   async function runImport() {
     setBusy("import");
     setError(null);
-    const chosen = [...selected];
     const serverCategories = chosen.filter((category) =>
       preview?.categories.some((entry) => entry.category === category && entry.count > 0),
     );
@@ -246,11 +285,17 @@ function T3SettingsImportDialog({
       preview && serverCategories.length > 0
         ? await apply({
             environmentId,
-            input: { directory: preview.directory, categories: serverCategories },
+            input: {
+              directory: preview.directory,
+              categories: serverCategories,
+              ...(projectCandidates !== undefined && serverCategories.includes("projects")
+                ? { projectIds: [...selectedProjects] }
+                : {}),
+            },
           })
         : null;
     if (response?._tag === "Failure") {
-      setError(gt("Settings import failed. Check the source and try again."));
+      setError(gt("Import failed. Check the source and try again."));
       setBusy(null);
       return;
     }
@@ -299,8 +344,8 @@ function T3SettingsImportDialog({
           <DialogTitle>{gt("Import from T3 Code")}</DialogTitle>
           <DialogDescription>
             <T>
-              Choose the settings to copy into Kode. Existing values in selected categories may be
-              replaced.
+              Choose what to copy into Kode. Existing projects are kept, while selected settings may
+              be replaced.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -322,6 +367,7 @@ function T3SettingsImportDialog({
                       setPreview(null);
                       setDesktopAppearance(null);
                       setSelected(new Set());
+                      setSelectedProjects(new Set());
                       setError(null);
                       setResult(null);
                     }}
@@ -364,60 +410,143 @@ function T3SettingsImportDialog({
             ) : null}
             {preview !== null || desktopAppearance !== null ? (
               <div className="divide-y divide-border/60 rounded-lg border border-border/60">
-                {categories.map(({ category, count, skipped }) => (
-                  <label key={category} className="flex items-center gap-3 px-3 py-3">
-                    <Checkbox
-                      aria-label={labels[category]}
-                      checked={selected.has(category)}
-                      disabled={busy !== null || count === 0 || result !== null}
-                      onCheckedChange={(checked) =>
-                        setSelected((current) => {
-                          const next = new Set(current);
-                          if (checked) next.add(category);
-                          else next.delete(category);
-                          return next;
-                        })
-                      }
-                    />
-                    <span className="min-w-0 flex-1 text-sm font-medium">{labels[category]}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {result
-                        ? (() => {
-                            const row = result.find((entry) => entry.category === category);
-                            return row
-                              ? [
-                                  ...(row.count > 0 || !row.failed
-                                    ? [gt("{count} imported", { count: row.count })]
-                                    : []),
-                                  ...(row.skipped > 0
-                                    ? [gt("{count} skipped", { count: row.skipped })]
-                                    : []),
-                                  ...(row.failed ? [gt("Could not import")] : []),
-                                ].join(" · ")
-                              : gt("Not selected");
-                          })()
-                        : count > 0
-                          ? gt("{count} found", { count })
-                          : skipped > 0
-                            ? gt("Not compatible")
-                            : gt("Not found")}
-                    </span>
-                  </label>
-                ))}
+                {categories.map(({ category, count, skipped }) => {
+                  const projectList = category === "projects" ? projectCandidates : undefined;
+                  const selectedCount =
+                    projectList === undefined || !canImportProjects ? 0 : selectedProjects.size;
+                  return (
+                    <div key={category}>
+                      <label className="flex items-center gap-3 px-3 py-3">
+                        <Checkbox
+                          aria-label={labels[category]}
+                          checked={
+                            projectList === undefined || result !== null
+                              ? chosen.includes(category)
+                              : canImportProjects &&
+                                projectList.length > 0 &&
+                                selectedCount === projectList.length
+                          }
+                          indeterminate={
+                            result === null &&
+                            projectList !== undefined &&
+                            canImportProjects &&
+                            selectedCount > 0 &&
+                            selectedCount < projectList.length
+                          }
+                          disabled={
+                            busy !== null ||
+                            count === 0 ||
+                            result !== null ||
+                            (category === "projects" && !canImportProjects)
+                          }
+                          onCheckedChange={(checked) => {
+                            if (projectList !== undefined) {
+                              setSelectedProjects(
+                                new Set(checked ? projectList.map(({ id }) => id) : []),
+                              );
+                              return;
+                            }
+                            setSelected((current) => {
+                              const next = new Set(current);
+                              if (checked) next.add(category);
+                              else next.delete(category);
+                              return next;
+                            });
+                          }}
+                        />
+                        <span className="min-w-0 flex-1 text-sm font-medium">
+                          {labels[category]}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {result
+                            ? (() => {
+                                const row = result.find((entry) => entry.category === category);
+                                return row
+                                  ? [
+                                      ...(row.count > 0 || !row.failed
+                                        ? [gt("{count} imported", { count: row.count })]
+                                        : []),
+                                      ...(row.skipped > 0
+                                        ? [gt("{count} skipped", { count: row.skipped })]
+                                        : []),
+                                      ...(row.failed ? [gt("Could not import")] : []),
+                                    ].join(" · ")
+                                  : gt("Not selected");
+                              })()
+                            : count > 0
+                              ? projectList !== undefined && selectedCount !== count
+                                ? [
+                                    gt("{count} found", { count }),
+                                    gt("{count} selected", { count: selectedCount }),
+                                  ].join(" · ")
+                                : gt("{count} found", { count })
+                              : skipped > 0
+                                ? gt("Not compatible")
+                                : gt("Not found")}
+                        </span>
+                      </label>
+                      {projectList !== undefined && projectList.length > 0 && result === null ? (
+                        <div className="divide-y divide-border/40 border-t border-border/60 bg-muted/20">
+                          {[...projectList]
+                            .sort((left, right) => Number(right.isScratch) - Number(left.isScratch))
+                            .map((project) => {
+                              const title = project.isScratch ? gt("No project") : project.title;
+                              return (
+                                <label
+                                  key={project.id}
+                                  className="flex items-center gap-3 py-2 pl-9 pr-3"
+                                >
+                                  <Checkbox
+                                    aria-label={title}
+                                    checked={canImportProjects && selectedProjects.has(project.id)}
+                                    disabled={busy !== null || !canImportProjects}
+                                    onCheckedChange={(checked) =>
+                                      setSelectedProjects((current) => {
+                                        const next = new Set(current);
+                                        if (checked) next.add(project.id);
+                                        else next.delete(project.id);
+                                        return next;
+                                      })
+                                    }
+                                  />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block wrap-anywhere text-sm">{title}</span>
+                                    <span className="block wrap-anywhere text-xs text-muted-foreground">
+                                      {project.isScratch
+                                        ? gt(
+                                            "Use Kode's own workspace; files and chats are not copied.",
+                                          )
+                                        : project.workspaceRoot}
+                                    </span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             ) : null}
             {result ? (
               <p role="status" className="text-sm font-medium">
                 {result.some(({ failed, skipped }) => failed || skipped > 0)
-                  ? gt("Import finished with some settings skipped.")
-                  : gt("Settings imported successfully.")}
+                  ? gt("Import finished with some items skipped.")
+                  : gt("Import completed successfully.")}
               </p>
             ) : null}
             <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
               <p>
                 <T>
-                  Saved API keys, account authorizations, and project or thread history are not
-                  copied. Existing CLI sign-ins can still be used.
+                  Projects use their existing folders. Already added projects and missing folders
+                  are skipped.
+                </T>
+              </p>
+              <p>
+                <T>
+                  Project-specific settings, saved API keys, account authorizations, and
+                  conversation history are not copied. Existing CLI sign-ins can still be used.
                 </T>
               </p>
               {preview?.hasHistory ? (
@@ -437,10 +566,10 @@ function T3SettingsImportDialog({
           </Button>
           {result === null ? (
             <Button
-              disabled={busy !== null || selected.size === 0 || !canImport}
+              disabled={busy !== null || chosen.length === 0 || !canImport}
               onClick={() => void runImport()}
             >
-              {busy === "import" ? gt("Importing…") : gt("Import selected settings")}
+              {busy === "import" ? gt("Importing…") : gt("Import selected items")}
             </Button>
           ) : null}
         </DialogFooter>

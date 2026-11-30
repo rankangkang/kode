@@ -104,7 +104,9 @@ const withScratch = <A, E>(
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-managed-folders-" });
+    const baseDir = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-managed-folders-" }),
+    );
     return yield* body({ baseDir }).pipe(Effect.provide(layer(baseDir, options)));
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
@@ -232,6 +234,11 @@ it.effect("creates one Scratch project, even for concurrent first requests", () 
         new Set(racers.map((result) => result.projectId)),
         new Set([again.projectId]),
       );
+      assert.lengthOf(
+        racers.filter((result) => result.created),
+        1,
+      );
+      assert.isFalse(again.created);
 
       const snapshot = yield* projects.snapshot;
       const root = yield* requireRoot;

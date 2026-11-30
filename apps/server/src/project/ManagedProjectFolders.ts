@@ -113,7 +113,10 @@ export class ManagedProjectFolders extends Context.Service<
   ManagedProjectFolders,
   {
     readonly scratchRoot: Effect.Effect<Option.Option<string>>;
-    readonly ensureScratchProject: Effect.Effect<{ readonly projectId: ProjectId }, ScratchError>;
+    readonly ensureScratchProject: Effect.Effect<
+      { readonly projectId: ProjectId; readonly created: boolean },
+      ScratchError
+    >;
     readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     readonly folderForThread: (input: {
       readonly projectId: ProjectId;
@@ -323,6 +326,7 @@ const make = Effect.gen(function* () {
           projectId: ProjectId.make(id),
           title: "No project",
           workspaceRoot,
+          projectIcon: { kind: "lucide", name: "message-square-dashed", color: "gray" },
         })
         .pipe(
           // bootstrap reads before locking; racing creates return the winner in a conflict.
@@ -335,17 +339,7 @@ const make = Effect.gen(function* () {
           }),
           Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })),
         );
-      if (bootstrapped.created) {
-        // Set once at create, so a user's own icon choice is never overwritten.
-        yield* projects
-          .update({
-            commandId: CommandId.make(`scratch-project-icon:${id}`),
-            projectId: bootstrapped.project.id,
-            projectIcon: { kind: "lucide", name: "message-square-dashed", color: "gray" },
-          })
-          .pipe(Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })));
-      }
-      return { projectId: bootstrapped.project.id };
+      return { projectId: bootstrapped.project.id, created: bootstrapped.created };
     },
   );
 

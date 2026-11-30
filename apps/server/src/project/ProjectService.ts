@@ -57,6 +57,10 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 export interface ProjectCreateInput extends ProjectCreatePayload {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
+  readonly hasCustomTitle?: boolean;
+  readonly projectIcon?: ProjectUpdatePayload["projectIcon"];
+  readonly pinned?: boolean;
+  readonly archived?: boolean;
 }
 
 export interface ProjectUpdateInput extends ProjectUpdatePayload {
@@ -610,7 +614,11 @@ export const make = Effect.gen(function* () {
           commandId: input.commandId,
           projectId: input.projectId,
           title: input.title,
+          ...(input.hasCustomTitle === undefined ? {} : { hasCustomTitle: input.hasCustomTitle }),
           workspaceRoot,
+          ...(input.projectIcon === undefined ? {} : { projectIcon: input.projectIcon }),
+          ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+          ...(input.archived === undefined ? {} : { archived: input.archived }),
           ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
           trackedFolders,
         },

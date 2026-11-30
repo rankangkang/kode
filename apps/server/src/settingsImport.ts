@@ -4,11 +4,14 @@ import {
   ClientSettingsPatch,
   ClientSettingsSchema,
   CodexSettings,
+  CommandId,
   DefaultAppearancePreference,
   DefaultThemePreference,
   KeybindingRule,
   MAX_KEYBINDINGS_COUNT,
   ModelSelection,
+  ProjectCreatePayload,
+  ProjectId,
   ProviderInstanceConfigMap,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
@@ -16,10 +19,12 @@ import {
   ServerSettingsPatch,
   T3SettingsImportError,
   type T3SettingsImportPreview,
+  type T3SettingsImportProject,
   type T3SettingsImportResult,
   type T3SettingsImportSelection,
   secretSettingsFields,
 } from "@t3tools/contracts";
+import * as NodeSqlite from "node:sqlite";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
 import { fxClient } from "@t3tools/provider-fx/client";
@@ -28,6 +33,7 @@ import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compileResolvedKeybindingRule } from "@t3tools/shared/keybindings";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -46,6 +52,8 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import { expandHomePath } from "./os-jank.ts";
+import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
+import * as ProjectService from "./project/ProjectService.ts";
 import * as ServerSettings from "./serverSettings.ts";
 
 const providerSchemas = new Map<
@@ -147,6 +155,13 @@ const decodeClientPatch = Schema.decodeUnknownOption(ClientSettingsPatch);
 const decodeProviders = Schema.decodeUnknownOption(ProviderInstanceConfigMap);
 const decodeRule = Schema.decodeUnknownOption(KeybindingRule);
 const decodeModelSelection = Schema.decodeUnknownOption(ModelSelection);
+const decodeProject = Schema.decodeUnknownOption(
+  Schema.Struct({
+    id: ProjectId,
+    title: ProjectCreatePayload.fields.title,
+    workspaceRoot: ProjectCreatePayload.fields.workspaceRoot,
+  }),
+);
 const isImportError = Schema.is(T3SettingsImportError);
 const decodeDefaultTheme = Schema.decodeUnknownOption(DefaultThemePreference);
 const decodeAppearance = Schema.decodeUnknownOption(DefaultAppearancePreference);
@@ -251,6 +266,7 @@ export class SettingsImport extends Context.Service<
   {
     readonly inspect: (
       directory?: string,
+      includeProjects?: boolean,
     ) => Effect.Effect<T3SettingsImportPreview | null, T3SettingsImportError>;
     readonly apply: (
       input: T3SettingsImportSelection,
@@ -266,13 +282,16 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const keybindings = yield* Keybindings.Keybindings;
   const themes = yield* EnvironmentTheme.EnvironmentThemeService;
+  const projects = yield* ProjectService.ProjectService;
+  const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const permit = yield* Semaphore.make(1);
+  const databaseNames = ["statev2.sqlite", "state.sqlite"];
   const sourceNames = [
     "settings.json",
     "client-settings.json",
     "keybindings.json",
     "themes",
-    "statev2.sqlite",
+    ...databaseNames,
   ];
 
   const isInside = (directory: string, target: string) => {
@@ -333,6 +352,7 @@ const make = Effect.gen(function* () {
         yield* Effect.forEach(sourceNames, (name) => canonicalPath(path.join(source, name))),
       );
       for (const file of [
+        config.dbPath,
         config.settingsPath,
         config.keybindingsConfigPath,
         config.environmentThemesDir,
@@ -362,7 +382,133 @@ const make = Effect.gen(function* () {
     return { value: Option.getOrUndefined(decoded), skipped: Option.isNone(decoded) ? 1 : 0 };
   });
 
-  const readSource = Effect.fn("SettingsImport.readSource")(function* (directory: string) {
+  const readProjects = Effect.fn("SettingsImport.readProjects")(function* (
+    directory: string,
+    databasePath: string,
+  ) {
+    const stat = yield* fs.stat(databasePath).pipe(Effect.option);
+    if (Option.isNone(stat) || stat.value.type !== "File") return { entries: [], skipped: 1 };
+    const rows = yield* Effect.try({
+      try: () => {
+        const database = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+        try {
+          database.exec("PRAGMA busy_timeout = 100");
+          const columns = new Set(
+            database
+              .prepare("PRAGMA table_info(projection_projects)")
+              .all()
+              .map(({ name }) => name),
+          );
+          const receiptColumns = new Set(
+            database
+              .prepare("PRAGMA table_info(orchestration_command_receipts)")
+              .all()
+              .map(({ name }) => name),
+          );
+          // Scratch creation receipts survive moving a backup away from the original T3 home.
+          const scratchMarker = ["command_id", "aggregate_kind", "aggregate_id", "status"].every(
+            (name) => receiptColumns.has(name),
+          )
+            ? `EXISTS (
+            SELECT 1 FROM orchestration_command_receipts r
+            WHERE r.command_id = 'scratch-project:' || p.project_id
+              AND r.aggregate_kind = 'project' AND r.aggregate_id = p.project_id
+              AND r.status = 'accepted'
+          ) AS is_scratch`
+            : "0 AS is_scratch";
+          const fields = [
+            "p.project_id",
+            "p.title",
+            "p.workspace_root",
+            ...["has_custom_title", "pinned_at", "archived_at"]
+              .filter((name) => columns.has(name))
+              .map((name) => `p.${name}`),
+            scratchMarker,
+          ];
+          return database
+            .prepare(
+              `SELECT ${fields.join(", ")} FROM projection_projects p WHERE p.deleted_at IS NULL ORDER BY p.created_at, p.project_id`,
+            )
+            .all();
+        } finally {
+          database.close();
+        }
+      },
+      catch: () => new T3SettingsImportError({ reason: "unreadable" }),
+    }).pipe(Effect.option);
+    if (Option.isNone(rows)) return { entries: [], skipped: 1 };
+    const sourceHome =
+      path.basename(directory) === "userdata" ? path.dirname(directory) : directory;
+    const realLocation = (target: string) =>
+      canonicalPath(target).pipe(Effect.orElseSucceed(() => target));
+    const defaultHome = path.join(home, ".t3");
+    const scratchRoots = yield* Effect.forEach(
+      [sourceHome, defaultHome].map((base) => ManagedProjectFolders.scratchFolderRoot(base, path)),
+      realLocation,
+    );
+    const managedRoots = yield* Effect.forEach(
+      [
+        directory,
+        path.join(sourceHome, "worktrees"),
+        path.join(defaultHome, "userdata"),
+        path.join(defaultHome, "worktrees"),
+      ],
+      realLocation,
+    );
+    let skipped = 0;
+    const entries: Array<
+      T3SettingsImportProject & {
+        readonly hasCustomTitle: boolean;
+        readonly pinned: boolean;
+        readonly archived: boolean;
+      }
+    > = [];
+    for (const row of rows.value) {
+      const decoded = decodeProject({
+        id: row.project_id,
+        title: row.title,
+        workspaceRoot: row.workspace_root,
+      });
+      if (Option.isNone(decoded)) {
+        skipped++;
+        continue;
+      }
+      const absolute = path.isAbsolute(decoded.value.workspaceRoot);
+      const workspaceRoot = absolute
+        ? path.resolve(decoded.value.workspaceRoot)
+        : decoded.value.workspaceRoot;
+      const location = absolute ? yield* realLocation(workspaceRoot) : workspaceRoot;
+      const isScratch =
+        row.is_scratch === 1 ||
+        (absolute && scratchRoots.some((root) => path.relative(root, location) === ""));
+      // The source app's internal folders must not become ordinary Kode projects.
+      if (
+        !isScratch &&
+        (!absolute ||
+          [...scratchRoots, ...managedRoots].some((managed) => isInside(managed, location)))
+      ) {
+        skipped++;
+        continue;
+      }
+      entries.push({
+        ...decoded.value,
+        workspaceRoot,
+        isScratch,
+        hasCustomTitle:
+          row.has_custom_title === 1 ||
+          (row.has_custom_title === undefined &&
+            decoded.value.title !== path.basename(workspaceRoot)),
+        pinned: typeof row.pinned_at === "string",
+        archived: typeof row.archived_at === "string",
+      });
+    }
+    return { entries, skipped };
+  });
+
+  const readSource = Effect.fn("SettingsImport.readSource")(function* (
+    directory: string,
+    includeProjects: boolean,
+  ) {
     const rawServer = yield* readJson(path.join(directory, "settings.json"));
     const rawClient = yield* readJson(path.join(directory, "client-settings.json"));
     const rawKeybindings = yield* readJson(path.join(directory, "keybindings.json"));
@@ -477,10 +623,25 @@ const make = Effect.gen(function* () {
         ? MOBILE_DEFAULT_THEME_ID
         : savedTheme;
     const appearance = Option.getOrUndefined(decodeAppearance(server.defaultAppearance));
-    const hasHistory = yield* fs
-      .exists(path.join(directory, "statev2.sqlite"))
-      .pipe(Effect.orElseSucceed(() => false));
+    const databasePath = yield* Effect.findFirst(
+      databaseNames.map((name) => path.join(directory, name)),
+      (file) => fs.exists(file).pipe(Effect.orElseSucceed(() => false)),
+    );
+    const projectData =
+      includeProjects && Option.isSome(databasePath)
+        ? yield* readProjects(directory, databasePath.value)
+        : { entries: [], skipped: 0 };
     const categories: T3SettingsImportPreview["categories"] = [
+      // Older clients cannot decode the new category until they request it.
+      ...(includeProjects
+        ? [
+            {
+              category: "projects" as const,
+              count: projectData.entries.length,
+              skipped: projectData.skipped,
+            },
+          ]
+        : []),
       {
         category: "providers",
         count: Object.keys(providers.instances).length + Object.keys(providerSettings.patch).length,
@@ -509,7 +670,22 @@ const make = Effect.gen(function* () {
       },
     ];
     return {
-      preview: { directory, hasHistory, categories },
+      preview: {
+        directory,
+        hasHistory: Option.isSome(databasePath),
+        categories,
+        ...(includeProjects
+          ? {
+              projects: projectData.entries.map(({ id, title, workspaceRoot, isScratch }) => ({
+                id,
+                title,
+                workspaceRoot,
+                isScratch,
+              })),
+            }
+          : {}),
+      },
+      projects: projectData.entries,
       providers: providers.instances,
       providerDrivers: providers.drivers,
       providerPatch: providerSettings.patch,
@@ -522,19 +698,83 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const inspect = Effect.fn("SettingsImport.inspect")(function* (directory?: string) {
+  const inspect = Effect.fn("SettingsImport.inspect")(function* (
+    directory?: string,
+    includeProjects = false,
+  ) {
     const source = yield* resolveSource(directory);
-    return source === null ? null : (yield* readSource(source)).preview;
+    return source === null ? null : (yield* readSource(source, includeProjects)).preview;
   });
 
   const apply = Effect.fn("SettingsImport.apply")(function* (input: T3SettingsImportSelection) {
     const source = yield* resolveSource(input.directory);
     if (source === null) return yield* new T3SettingsImportError({ reason: "not-found" });
-    const imported = yield* readSource(source);
     const selected = new Set(input.categories);
+    const imported = yield* readSource(source, selected.has("projects"));
     const results: Array<T3SettingsImportResult["categories"][number]> = [];
     for (const category of imported.preview.categories) {
       if (!selected.has(category.category)) continue;
+      if (category.category === "projects") {
+        const projectIds = input.projectIds === undefined ? undefined : new Set(input.projectIds);
+        const candidates = imported.projects.filter((project) =>
+          projectIds === undefined ? !project.isScratch : projectIds.has(project.id),
+        );
+        let count = 0;
+        let skipped =
+          projectIds === undefined
+            ? category.skipped + imported.projects.length - candidates.length
+            : projectIds.size - candidates.length;
+        let failed = false;
+        for (const {
+          isScratch,
+          title,
+          workspaceRoot,
+          hasCustomTitle,
+          pinned,
+          archived,
+        } of candidates) {
+          if (isScratch) {
+            const result = yield* managedFolders.ensureScratchProject.pipe(Effect.result);
+            if (result._tag === "Success" && result.success.created) count++;
+            else {
+              skipped++;
+              failed ||= result._tag === "Failure";
+            }
+            continue;
+          }
+          const id = yield* randomUuidV4;
+          const result = yield* projects
+            .bootstrap({
+              title,
+              workspaceRoot,
+              hasCustomTitle,
+              pinned,
+              archived,
+              commandId: CommandId.make(`settings-import-project:${id}`),
+              projectId: ProjectId.make(id),
+            })
+            .pipe(Effect.result);
+          if (result._tag === "Failure") {
+            skipped++;
+            const error = result.failure;
+            if (
+              error._tag !== "ProjectConflictError" &&
+              error._tag !== "ProjectInvalidError" &&
+              !(error._tag === "ProjectOperationError" && error.operation === "normalize-workspace")
+            ) {
+              failed = true;
+            }
+            continue;
+          }
+          if (!result.success.created) {
+            skipped++;
+            continue;
+          }
+          count++;
+        }
+        results.push({ category: "projects", count, skipped, failed });
+        continue;
+      }
       if (category.count === 0) {
         results.push({ ...category, failed: false });
         continue;

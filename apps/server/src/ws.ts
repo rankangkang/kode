@@ -2942,7 +2942,8 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
-        [WS_METHODS.serverInspectT3Settings]: ({ directory }) => settingsImport.inspect(directory),
+        [WS_METHODS.serverInspectT3Settings]: ({ directory, includeProjects }) =>
+          settingsImport.inspect(directory, includeProjects),
         [WS_METHODS.serverImportT3Settings]: (input) => settingsImport.apply(input),
         [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
           const thread =
@@ -3230,6 +3231,7 @@ export const layerWsRpc = (
           }),
         [WS_METHODS.projectsEnsureScratch]: () =>
           managedFolders.ensureScratchProject.pipe(
+            Effect.map(({ projectId }) => ({ projectId })),
             Effect.mapError(
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
