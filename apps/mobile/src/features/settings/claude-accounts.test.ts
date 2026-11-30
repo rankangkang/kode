@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { planClaudeAccountSave } from "./claude-accounts";
+import { claudeAccountDraft, planClaudeAccountSave } from "./claude-accounts";
 
 const claude = ProviderDriverKind.make("claudeAgent");
 const work = ProviderInstanceId.make("claudeAgent_work");
@@ -21,7 +21,7 @@ describe("planClaudeAccountSave", () => {
         providerInstances,
         policy: undefined,
         instanceId: null,
-        draft: { name, configDir },
+        draft: { name, configDir, skipVersionCheck: false },
       });
 
     expect(plan(" Work ", " ~/.claude-willy ")).toEqual({
@@ -56,7 +56,7 @@ describe("planClaudeAccountSave", () => {
         providerInstances,
         policy: undefined,
         instanceId: work,
-        draft: { name, configDir },
+        draft: { name, configDir, skipVersionCheck: false },
       });
 
     expect(edit("Willy", "~/.claude-willy")).toEqual({
@@ -93,11 +93,38 @@ describe("planClaudeAccountSave", () => {
         providerInstances: { [work]: { driver: claude, config: { homePath: "~/.claude-work" } } },
         policy: undefined,
         instanceId: work,
-        draft: { name: "", configDir: "" },
+        draft: { name: "", configDir: "", skipVersionCheck: false },
       }),
     ).toEqual({
       mutation: { operation: "upsert", instanceId: work, instance: { driver: claude } },
     });
+  });
+
+  it("persists and clears the version check override without changing the CLI or other settings", () => {
+    const instance = { driver: claude, config: { binaryPath: "klaude", launchArgs: "--chrome" } };
+    const enabled = planClaudeAccountSave({
+      providerInstances: { [work]: instance },
+      instanceId: work,
+      policy: undefined,
+      draft: { ...claudeAccountDraft(instance), skipVersionCheck: true },
+    });
+    expect(enabled).toEqual({
+      mutation: {
+        operation: "upsert",
+        instanceId: work,
+        instance: { ...instance, config: { ...instance.config, skipVersionCheck: true } },
+      },
+    });
+    const optedIn = { ...instance, config: { ...instance.config, skipVersionCheck: true } };
+    expect(claudeAccountDraft(optedIn).skipVersionCheck).toBe(true);
+    expect(
+      planClaudeAccountSave({
+        providerInstances: { [work]: optedIn },
+        instanceId: work,
+        policy: undefined,
+        draft: { ...claudeAccountDraft(optedIn), skipVersionCheck: false },
+      }),
+    ).toEqual({ mutation: { operation: "upsert", instanceId: work, instance } });
   });
 
   it("refuses instances the managed policy pins", () => {
@@ -110,7 +137,7 @@ describe("planClaudeAccountSave", () => {
         providerInstances: { [work]: { driver: claude } },
         policy,
         instanceId: work,
-        draft: { name: "Work", configDir: "~/.claude-other" },
+        draft: { name: "Work", configDir: "~/.claude-other", skipVersionCheck: false },
       }),
     ).toEqual({ error: "Managed by Example Corp." });
   });

@@ -3283,6 +3283,8 @@
   "0d1ce708baadceec": "Nombre de la cuenta",
   "36e0fb3ace20aa56": "Nombre, p. ej., Trabajo",
   "d0175cb5f97c9735": "Carpeta de configuración de {provider}",
+  "d0837a37beff0424": "Omitir comprobaciones de compatibilidad de versiones",
+  "4fbe8359f806efbd": "Para envoltorios compatibles con Claude Code. Ignora los requisitos de versión de la CLI y los modelos para esta instancia; se siguen comprobando el inicio y la autenticación.",
   "5dda2f0feace2e23": "Carpeta de configuración, p. ej., {path}",
   "dbc4887cf9155158": "Añadir",
   "6ade4492236ee0c0": "Proveedor en la nube",

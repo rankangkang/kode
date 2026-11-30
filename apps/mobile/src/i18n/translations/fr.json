@@ -3283,6 +3283,8 @@
   "0d1ce708baadceec": "Nom du compte",
   "36e0fb3ace20aa56": "Nom, ex. Travail",
   "d0175cb5f97c9735": "Dossier de configuration {provider}",
+  "d0837a37beff0424": "Ignorer les vérifications de compatibilité des versions",
+  "4fbe8359f806efbd": "Pour les wrappers compatibles avec Claude Code. Ignore les versions requises de la CLI et des modèles pour cette instance ; les vérifications du démarrage et de la connexion restent actives.",
   "5dda2f0feace2e23": "Dossier de configuration, ex. {path}",
   "dbc4887cf9155158": "Ajouter",
   "6ade4492236ee0c0": "Fournisseur cloud",

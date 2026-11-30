@@ -43,6 +43,7 @@ const makeInstance = (
   orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"],
   version: string | null = null,
   refreshedVersion = version,
+  versionCompatibilitySkipped = false,
 ): ProviderInstance => ({
   instanceId,
   driverKind: driver,
@@ -53,8 +54,8 @@ const makeInstance = (
   displayName: String(instanceId),
   enabled: true,
   snapshot: {
-    getSnapshot: Effect.succeed({ version }),
-    refresh: Effect.succeed({ version: refreshedVersion }),
+    getSnapshot: Effect.succeed({ version, versionCompatibilitySkipped }),
+    refresh: Effect.succeed({ version: refreshedVersion, versionCompatibilitySkipped }),
   } as unknown as ProviderInstance["snapshot"],
   orchestrationAdapter,
   textGeneration: {} as ProviderInstance["textGeneration"],
@@ -123,6 +124,9 @@ it.effect("refuses a session only when a fresh probe still rates the version bro
     // An adapter that rates the handshake version is not judged on the probe.
     const handshake = { ...opened, checksVersionAtHandshake: true };
     assert.isTrue(Exit.isSuccess(yield* openOn(makeInstance(personalId, handshake, "0.100.0"))));
+    assert.isTrue(
+      Exit.isSuccess(yield* openOn(makeInstance(personalId, opened, "0.100.0", "0.100.0", true))),
+    );
   }),
 );
 

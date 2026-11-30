@@ -111,6 +111,22 @@ describe("resolveClaudeSdkExecutablePath", () => {
       ).toBe("claude");
     }),
   );
+
+  it.effect(
+    "does not replace a differently named wrapper with the nearby official Claude package",
+    () =>
+      Effect.gen(function* () {
+        const wrapper = `${NPM_DIR}\\klaude.cmd`;
+        expect(
+          yield* resolveClaudeSdkExecutablePath("klaude", {}).pipe(
+            withWindowsResolution({
+              resolvedCommand: wrapper,
+              existingFiles: [NPM_PACKAGE_EXE, NPM_PACKAGE_CLI],
+            }),
+          ),
+        ).toBe(wrapper);
+      }),
+  );
 });
 
 describe("claudeProgramReader", () => {

@@ -396,7 +396,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
             enrichProviderSnapshotWithVersionAdvisory(snapshot, maintenanceCapabilities, {
-              enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
+              enableProviderUpdateChecks:
+                settings.enableProviderUpdateChecks && !settings.provider.skipVersionCheck,
             }),
           ),
           Effect.flatMap((enrichedSnapshot) =>

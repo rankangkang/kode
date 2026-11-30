@@ -9675,6 +9675,8 @@
   "f6c671c8758ce40e": "Custom Codex home and config directory.",
   "32291b7f403cd38d": "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
   "bf7f3d2fd910233f": "Additional CLI arguments passed to codex app-server on session start.",
+  "d0837a37beff0424": "Skip version compatibility checks",
+  "4fbe8359f806efbd": "For compatible Claude Code wrappers. Ignore CLI and model version requirements for this instance; startup and sign-in checks still run.",
   "0247d5883487d39a": "Path to the Claude binary used by this instance.",
   "3d23609d27f213d7": "Custom Claude home and config directory. Keeps .claude.json and .claude separate.",
   "33fbce50a4ea67e6": "Additional CLI arguments passed on session start.",

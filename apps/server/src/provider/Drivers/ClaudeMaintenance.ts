@@ -1,10 +1,12 @@
 import { ProviderDriverKind } from "@t3tools/contracts";
 import {
   makeCachedProviderMaintenanceResolution,
+  makeManualOnlyProviderMaintenanceCapabilities,
   makePackageManagedProviderMaintenanceResolver,
   normalizeCommandPath,
   resolveProviderMaintenanceCapabilitiesEffect,
   type ProviderMaintenanceCapabilities,
+  type ProviderMaintenanceCapabilitiesResolver,
   type ProviderMaintenanceResolverServices,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -24,25 +26,55 @@ const UpdateChannelSettings = fromLenientJson(
 );
 const NativeVersion = Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+$/));
 
-const update = makePackageManagedProviderMaintenanceResolver({
-  provider: ProviderDriverKind.make("claudeAgent"),
-  npmPackageName: "@anthropic-ai/claude-code",
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+const CLAUDE_PACKAGE = "@anthropic-ai/claude-code";
+
+// On Unix the native launcher links into the version store; a plain ~/.local/bin/claude can be a wrapper.
+const isNativeClaudeCommandPath = (commandPath: string) => {
+  const normalized = normalizeCommandPath(commandPath);
+  return (
+    normalized.endsWith("/.local/bin/claude.exe") ||
+    normalized.includes("/.local/share/claude/") ||
+    normalized.includes("/claude/versions/")
+  );
+};
+
+const packageManagedUpdate = makePackageManagedProviderMaintenanceResolver({
+  provider: CLAUDE_DRIVER,
+  npmPackageName: CLAUDE_PACKAGE,
   mise: { tool: "claude" },
   nativeUpdate: {
     args: ["update"],
-    // On Unix the native launcher links into ${XDG_DATA_HOME:-~/.local/share}/claude/versions; a
-    // plain file at ~/.local/bin/claude is a wrapper whose owner `claude update` cannot see.
-    isCommandPath: (commandPath) => {
-      const normalized = normalizeCommandPath(commandPath);
-      return (
-        normalized.endsWith("/.local/bin/claude.exe") ||
-        normalized.includes("/.local/share/claude/") ||
-        normalized.includes("/claude/versions/")
-      );
-    },
+    isCommandPath: isNativeClaudeCommandPath,
     requiresCommandPath: true,
   },
 });
+
+const update: ProviderMaintenanceCapabilitiesResolver = {
+  resolve: (context) => {
+    if (
+      context &&
+      ![context.resolvedCommandPath, context.realCommandPath].some((commandPath) => {
+        const normalized = normalizeCommandPath(commandPath);
+        return (
+          /(?:^|\/)claude(?:\.(?:exe|cmd|bat|ps1))?$/.test(normalized) ||
+          normalized.includes(`/node_modules/${CLAUDE_PACKAGE}/`) ||
+          isNativeClaudeCommandPath(commandPath)
+        );
+      })
+    ) {
+      // Sharing an installer bin directory does not make a custom wrapper an official Claude install.
+      return Effect.succeed(
+        makeManualOnlyProviderMaintenanceCapabilities({
+          provider: CLAUDE_DRIVER,
+          packageName: null,
+          installPath: context.realCommandPath,
+        }),
+      );
+    }
+    return packageManagedUpdate.resolve(context);
+  },
+};
 
 const readUpdateChannel = Effect.fn("ClaudeMaintenance.readUpdateChannel")(function* () {
   const fs = yield* FileSystem.FileSystem;

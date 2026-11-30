@@ -42,6 +42,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   isCommandMissingCause,
   parseCliVersionResult,
+  parseGenericCliVersion,
   providerModelsFromSettings,
   providerProbeEnvironment,
   spawnAndCollect,
@@ -101,6 +102,21 @@ const CLAUDE_PRESENTATION = {
   showInteractionModeToggle: true,
   reportsContextWindow: true,
 } as const;
+
+function buildClaudeProvider(
+  settings: ClaudeSettings,
+  input: Omit<Parameters<typeof buildServerProvider>[0], "presentation" | "enabled">,
+): ServerProviderDraft {
+  return {
+    ...buildServerProvider({
+      ...input,
+      presentation: CLAUDE_PRESENTATION,
+      enabled: settings.enabled,
+    }),
+    ...(settings.skipVersionCheck ? { versionCompatibilitySkipped: true } : {}),
+  };
+}
+
 function toTitleCaseWords(value: string): string {
   const parts: Array<string> = [];
   for (const part of value.split(/[\s_-]+/g)) {
@@ -639,6 +655,15 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
   return yield* spawnAndCollect(claudeSettings.binaryPath, command);
 });
 
+function parseClaudeCliVersion(output: string): string | null {
+  // Wrappers can print their own version before the version of the Claude Code they run.
+  return (
+    /^[ \t]*@anthropic-ai\/claude-code[ \t]+v?(\d+\.\d+\.\d+)\b/m.exec(output)?.[1] ??
+    /^[ \t]*v?(\d+\.\d+\.\d+)[ \t]+\(Claude Code\)[ \t]*\r?$/m.exec(output)?.[1] ??
+    parseGenericCliVersion(output)
+  );
+}
+
 export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnapshot")(function* (
   claudeSettings: ClaudeSettings,
   machineSnapshot: ServerProvider,
@@ -684,15 +709,11 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 > {
   const resolvedEnvironment = environment ?? process.env;
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
-  const allModels = claudeProviderModels(
-    modelCatalog.models.map((entry) => entry.model),
-    claudeSettings.customModels,
-  );
+  const catalogModels = modelCatalog.models.map((entry) => entry.model);
+  const allModels = claudeProviderModels(catalogModels, claudeSettings.customModels);
 
   if (!claudeSettings.enabled) {
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: false,
+    return buildClaudeProvider(claudeSettings, {
       checkedAt,
       models: allModels,
       probe: {
@@ -722,9 +743,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     yield* Effect.logWarning("Claude Agent CLI health check failed.", {
       errorTag: error._tag,
     });
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
+    return buildClaudeProvider(claudeSettings, {
       checkedAt,
       models: allModels,
       probe: {
@@ -740,9 +759,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   }
 
   if (Option.isNone(versionProbe.success)) {
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
+    return buildClaudeProvider(claudeSettings, {
       checkedAt,
       models: allModels,
       probe: {
@@ -757,16 +774,14 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   }
 
   const version = versionProbe.success.value;
-  const parsedVersion = parseCliVersionResult(version);
+  const parsedVersion = parseCliVersionResult(version, parseClaudeCliVersion);
   if (version.code !== 0) {
     yield* Effect.logWarning("Claude Agent CLI version probe exited with a non-zero status.", {
       exitCode: version.code,
       stdoutLength: version.stdout.length,
       stderrLength: version.stderr.length,
     });
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
+    return buildClaudeProvider(claudeSettings, {
       checkedAt,
       models: allModels,
       probe: {
@@ -779,8 +794,15 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     });
   }
 
-  const updateRequiredModels = resolveClaudeUpdateRequiredModels(modelCatalog, parsedVersion);
-  const versionUpgradeMessage = formatClaudeVersionUpgradeMessage(modelCatalog, parsedVersion);
+  const updateRequiredModels = claudeSettings.skipVersionCheck
+    ? []
+    : resolveClaudeUpdateRequiredModels(modelCatalog, parsedVersion);
+  const versionUpgradeMessage = claudeSettings.skipVersionCheck
+    ? undefined
+    : formatClaudeVersionUpgradeMessage(modelCatalog, parsedVersion);
+  const modelsForVersion = claudeSettings.skipVersionCheck
+    ? catalogModels
+    : resolveClaudeModelsForVersion(modelCatalog, parsedVersion);
 
   const probeResult = resolveCapabilities
     ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result)
@@ -796,10 +818,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   );
   const models = capClaudeCatalogEffort(
     modelCatalog,
-    claudeProviderModels(
-      [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
-      claudeSettings.customModels,
-    ),
+    claudeProviderModels([...modelsForVersion, ...reportedModels], claudeSettings.customModels),
     capabilities?.effortCapSources ?? [],
   );
   const skills = yield* discoverClaudeSkills(claudeSettings, cwd, resolvedEnvironment);
@@ -807,9 +826,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const dedupedSlashCommands = dedupeSlashCommands(slashCommands);
 
   if (!capabilities) {
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
+    return buildClaudeProvider(claudeSettings, {
       checkedAt,
       models,
       updateRequiredModels,
@@ -839,9 +856,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     const path = yield* Path.Path;
     const configDir = (yield* makeClaudeEnvironment(claudeSettings, resolvedEnvironment))
       .CLAUDE_CONFIG_DIR;
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
+    return buildClaudeProvider(claudeSettings, {
       checkedAt,
       models,
       updateRequiredModels,
@@ -890,9 +905,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     parsedVersion
       ? yield* resolveResetCredits(parsedVersion)
       : undefined;
-  const provider = buildServerProvider({
-    presentation: CLAUDE_PRESENTATION,
-    enabled: claudeSettings.enabled,
+  const provider = buildClaudeProvider(claudeSettings, {
     checkedAt,
     models,
     updateRequiredModels,
@@ -926,14 +939,14 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
   ): Effect.fn.Return<ServerProviderDraft> {
     const checkedAt = yield* nowIso;
     const models = claudeProviderModels(
-      modelCatalog.models.map((entry) => entry.model),
+      claudeSettings.skipVersionCheck || !claudeSettings.enabled
+        ? modelCatalog.models.map((entry) => entry.model)
+        : resolveClaudeModelsForVersion(modelCatalog, null),
       claudeSettings.customModels,
     );
 
     if (!claudeSettings.enabled) {
-      return buildServerProvider({
-        presentation: CLAUDE_PRESENTATION,
-        enabled: false,
+      return buildClaudeProvider(claudeSettings, {
         checkedAt,
         models,
         probe: {
@@ -946,9 +959,7 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
       });
     }
 
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: true,
+    return buildClaudeProvider(claudeSettings, {
       checkedAt,
       models,
       probe: {

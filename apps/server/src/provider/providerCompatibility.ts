@@ -128,7 +128,7 @@ export function applyProviderCompatibility(
   fallback: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
 ): ServerProvider {
   const { compatibilityAdvisory: _previous, ...base } = snapshot;
-  if (!snapshot.enabled || !snapshot.installed) return base;
+  if (!snapshot.enabled || !snapshot.installed || snapshot.versionCompatibilitySkipped) return base;
   const resolve = (version: string | null) =>
     resolveProviderCompatibility(policies, snapshot.driver, version) ??
     resolveProviderCompatibility(fallback, snapshot.driver, version);

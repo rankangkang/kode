@@ -145,6 +145,26 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
     );
   });
 
+  it("does not hydrate models or compatibility messages after changing the version check setting", () => {
+    const driver = ProviderDriverKind.make("claudeAgent");
+    for (const skipped of [true, false]) {
+      const cachedProvider = makeProvider(driver, {
+        versionCompatibilitySkipped: skipped,
+        message: "Cached status",
+      });
+      const fallbackProvider = makeProvider(driver, {
+        versionCompatibilitySkipped: !skipped,
+        installed: false,
+        status: "warning",
+        version: null,
+      });
+      assert.deepStrictEqual(
+        hydrateCachedProvider({ cachedProvider, fallbackProvider }),
+        fallbackProvider,
+      );
+    }
+  });
+
   it("rejects cached snapshots that are not correlated to the fallback instance", () => {
     const fallbackCodex = makeProvider(CODEX_DRIVER, {
       models: [

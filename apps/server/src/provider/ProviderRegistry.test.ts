@@ -55,7 +55,7 @@ import {
   type CodexAppServerProviderSnapshot,
 } from "./CodexProvider.ts";
 import { BUNDLED_CLAUDE_MODEL_CATALOG } from "./ClaudeModelCatalog.ts";
-import { checkClaudeProviderStatus } from "./ClaudeProvider.ts";
+import { checkClaudeProviderStatus, makePendingClaudeProvider } from "./ClaudeProvider.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -1335,6 +1335,26 @@ it.layer(
       assert.deepStrictEqual(
         ProviderRegistry.mergeProviderSnapshot(pendingProvider, probedProvider).models,
         [...probedProvider.models],
+      );
+      const skippedProvider = {
+        ...probedProvider,
+        versionCompatibilitySkipped: true,
+        models: pendingProvider.models,
+        updateRequiredModels: [],
+      } satisfies ServerProvider;
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(probedProvider, skippedProvider),
+        skippedProvider,
+      );
+      const restoredProvider = {
+        ...probedProvider,
+        version: null,
+        modelsIncomplete: true,
+        updateRequiredModels: [],
+      } satisfies ServerProvider;
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(skippedProvider, restoredProvider),
+        restoredProvider,
       );
     });
 
@@ -4801,6 +4821,114 @@ it.layer(
   });
 
   describe("checkClaudeProviderStatus", () => {
+    it.effect.each([
+      {
+        name: "Claude Code's usual output",
+        output: "2.1.303 (Claude Code)\n",
+        version: "2.1.303",
+        available: true,
+      },
+      {
+        name: "a bare version",
+        output: "v2.1.303\n",
+        version: "2.1.303",
+        available: true,
+      },
+      {
+        name: "a wrapper reporting both package versions",
+        output: "@tencent/tclaude 0.1.10\n  commit: abcdef0\n@anthropic-ai/claude-code 2.1.303\n",
+        version: "2.1.303",
+        available: true,
+      },
+      {
+        name: "a wrapper with an older upstream CLI",
+        output: "@tencent/tclaude 3.0.0\n@anthropic-ai/claude-code 2.1.100\n",
+        version: "2.1.100",
+        available: false,
+      },
+      {
+        name: "a wrapper forwarding Claude Code's usual output",
+        output: "Wrapper 1.0.0\r\n2.1.303 (Claude Code)\r\n",
+        version: "2.1.303",
+        available: true,
+      },
+      {
+        name: "an opted-in wrapper reporting only its own version",
+        output: "klaude 1.0.0\n",
+        version: "1.0.0",
+        available: true,
+        skipVersionCheck: true,
+      },
+      {
+        name: "an opted-in wrapper whose version is unknown",
+        output: "klaude\n",
+        version: null,
+        available: true,
+        skipVersionCheck: true,
+      },
+      {
+        name: "a wrapper whose version is unknown with checks enabled",
+        output: "klaude\n",
+        version: null,
+        available: false,
+      },
+    ])(
+      "uses the upstream version for model requirements: $name",
+      ({ output, version, available, skipVersionCheck = false }) =>
+        Effect.gen(function* () {
+          const model = {
+            slug: "claude-versioned",
+            name: "Versioned",
+            isCustom: false,
+            capabilities: null,
+          };
+          const minVersion = "2.1.280";
+          const settings = { ...defaultClaudeSettings, skipVersionCheck };
+          const catalog = { models: [{ model, runtime: {}, compatibility: { minVersion } }] };
+          const status = yield* checkClaudeProviderStatus(
+            settings,
+            claudeCapabilities(),
+            { ANTHROPIC_BASE_URL: "" },
+            undefined,
+            catalog,
+          );
+          assert.strictEqual(status.version, version);
+          assert.strictEqual(status.versionCompatibilitySkipped === true, skipVersionCheck);
+          assert.strictEqual(status.status, "ready");
+          if (skipVersionCheck) assert.isUndefined(status.message);
+          assert.deepStrictEqual(
+            status.models.map((entry) => entry.slug),
+            available ? [model.slug] : [],
+          );
+          assert.deepStrictEqual(
+            status.updateRequiredModels ?? [],
+            available || version === null
+              ? []
+              : [{ slug: model.slug, name: model.name, minVersion }],
+          );
+          const identity = {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            driver: ProviderDriverKind.make("claudeAgent"),
+          };
+          const pending = yield* makePendingClaudeProvider(settings, catalog);
+          const visible = ProviderRegistry.mergeProviderSnapshot(
+            { ...pending, ...identity },
+            { ...status, ...identity },
+          );
+          assert.deepStrictEqual(
+            visible.models.map((entry) => entry.slug),
+            available ? [model.slug] : [],
+          );
+        }).pipe(
+          Effect.provide(
+            layerMockSpawner((args) => {
+              if (args.join(" ") === "--version") return { stdout: output, stderr: "", code: 0 };
+              throw new Error(`Unexpected args: ${args.join(" ")}`);
+            }),
+          ),
+        ),
+    );
+
     it.effect("drops a retired gateway model when the surviving model is configured manually", () =>
       Effect.gen(function* () {
         const surviving = { value: "gateway/current", displayName: "Current", description: "" };
@@ -4848,6 +4976,21 @@ it.layer(
           }),
         ),
       ),
+    );
+
+    it.effect(
+      "does not treat a failed version command as a healthy wrapper when checks are skipped",
+      () =>
+        Effect.gen(function* () {
+          const status = yield* checkClaudeProviderStatus(
+            { ...defaultClaudeSettings, skipVersionCheck: true },
+            () => Effect.die("a failed executable should not be probed for capabilities"),
+          );
+          assert.strictEqual(status.status, "error");
+          assert.isNull(status.version);
+        }).pipe(
+          Effect.provide(layerMockSpawner(() => ({ stdout: "klaude 1.0.0", stderr: "", code: 1 }))),
+        ),
     );
 
     it.effect("adds models Claude Code reports that the catalog does not know", () =>
@@ -4960,28 +5103,30 @@ it.layer(
       }),
     );
 
-    it.effect("reports a logged-out CLI as unauthenticated", () =>
-      Effect.gen(function* () {
-        const status = yield* checkClaudeProviderStatus(
-          defaultClaudeSettings,
-          claudeCapabilities({
-            tokenSource: "none",
-            apiKeySource: "none",
-            apiProvider: "firstParty",
-          }),
-          { ANTHROPIC_BASE_URL: "" },
-        );
-        assert.strictEqual(status.status, "error");
-        assert.strictEqual(status.auth.status, "unauthenticated");
-      }).pipe(
-        Effect.provide(
-          layerMockSpawner((args) => {
-            const joined = args.join(" ");
-            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
-            throw new Error(`Unexpected args: ${joined}`);
-          }),
+    it.effect.each([false, true])(
+      "reports a logged-out CLI as unauthenticated (skip version check: %s)",
+      (skipVersionCheck) =>
+        Effect.gen(function* () {
+          const status = yield* checkClaudeProviderStatus(
+            { ...defaultClaudeSettings, skipVersionCheck },
+            claudeCapabilities({
+              tokenSource: "none",
+              apiKeySource: "none",
+              apiProvider: "firstParty",
+            }),
+            { ANTHROPIC_BASE_URL: "" },
+          );
+          assert.strictEqual(status.status, "error");
+          assert.strictEqual(status.auth.status, "unauthenticated");
+        }).pipe(
+          Effect.provide(
+            layerMockSpawner((args) => {
+              const joined = args.join(" ");
+              if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+              throw new Error(`Unexpected args: ${joined}`);
+            }),
+          ),
         ),
-      ),
     );
 
     it.effect.each([

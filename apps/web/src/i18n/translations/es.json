@@ -9666,6 +9666,8 @@
   "f6c671c8758ce40e": "Directorio personalizado de inicio y configuración de Codex.",
   "32291b7f403cd38d": "Directorio de inicio de Codex específico de la cuenta. Mantiene auth.json separado y comparte el estado de CODEX_HOME.",
   "bf7f3d2fd910233f": "Argumentos de CLI adicionales que se pasan a codex app-server al iniciar la sesión.",
+  "d0837a37beff0424": "Omitir comprobaciones de compatibilidad de versiones",
+  "4fbe8359f806efbd": "Para envoltorios compatibles con Claude Code. Ignora los requisitos de versión de la CLI y los modelos para esta instancia; se siguen comprobando el inicio y la autenticación.",
   "0247d5883487d39a": "Ruta al binario de Claude que usa esta instancia.",
   "3d23609d27f213d7": "Directorio personalizado de inicio y configuración de Claude. Mantiene .claude.json y .claude separados.",
   "33fbce50a4ea67e6": "Argumentos de CLI adicionales que se pasan al iniciar la sesión.",
