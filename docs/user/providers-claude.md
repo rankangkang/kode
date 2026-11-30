@@ -17,6 +17,12 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 - Put API keys and endpoint overrides in **Environment variables** (not **Launch arguments**).
 - Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace.
 
+## Claude Code wrappers
+
+Set **Binary path** on a Claude instance to a compatible wrapper such as `tclaude` (use a native executable on Windows). The wrapper must forward Claude Code's non-interactive arguments and preserve its stdin/stdout protocol. Sign in and update using the wrapper's own commands. If `--version` reports both the wrapper version and a version labeled `@anthropic-ai/claude-code` or `(Claude Code)`, T3 Code checks the underlying Claude Code version for compatibility.
+
+If a compatible wrapper reports an unrelated or unrecognized version, turn on **Skip version compatibility checks** for that Claude instance. T3 Code still displays the reported version and checks that the CLI starts and authenticates, but no longer restricts models or suggests updates based on that version. The CLI or gateway can still reject unavailable models. Turn the switch off to restore the normal version checks.
+
 ## Compact long conversations
 
 - **Auto-compact threshold**: Set **Auto-compact after** (`100000`–`1000000` tokens) in the Claude instance settings to trigger summarization earlier without changing the model's context window.

@@ -20,10 +20,11 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Menu } from "../../components/ui/Menu";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
-  claudeConfigDir,
+  claudeAccountDraft,
   DEFAULT_CLAUDE_INSTANCE_ID,
   planClaudeAccountSave,
   type ClaudeAccountDraft,
@@ -75,7 +76,8 @@ export function ClaudeAccount({
   const [editing, setEditing] = useState(false);
   const { run, pending, error } = useProviderInstanceMutation(environment);
   const instance = environment.serverConfig.settings.providerInstances[provider.instanceId];
-  const configDir = claudeConfigDir(instance);
+  const accountDraft = claudeAccountDraft(instance);
+  const configDir = accountDraft.configDir;
   const name = provider.displayName ?? "Claude";
   const status = !provider.enabled
     ? gt("Turned off")
@@ -160,7 +162,7 @@ export function ClaudeAccount({
         <ClaudeAccountForm
           environment={environment}
           instanceId={provider.instanceId}
-          initial={{ name: instance?.displayName ?? "", configDir }}
+          initial={accountDraft}
           onDone={() => setEditing(false)}
         />
       ) : error ? (
@@ -181,7 +183,7 @@ export function AddClaudeAccount({ environment }: { readonly environment: Settin
         <ClaudeAccountForm
           environment={environment}
           instanceId={null}
-          initial={{ name: "", configDir: "" }}
+          initial={claudeAccountDraft(undefined)}
           onDone={() => setAdding(false)}
         />
       ) : (
@@ -228,7 +230,7 @@ function ClaudeAccountForm({
       if (saved) onDone();
     });
   }
-  function field(key: keyof ClaudeAccountDraft, label: string, placeholder: string) {
+  function field(key: "name" | "configDir", label: string, placeholder: string) {
     return (
       <TextInput
         accessibilityLabel={label}
@@ -262,6 +264,26 @@ function ClaudeAccountForm({
         gt("{provider} config folder", { provider: "Claude" }),
         gt("Config folder, e.g. {path}", { path: "~/.claude-work" }),
       )}
+      <View className="flex-row items-center gap-3 py-2">
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text textRole="body" className="text-foreground">
+            {gt("Skip version compatibility checks")}
+          </Text>
+          <Text textRole="footnote" className="text-foreground-muted">
+            {gt(
+              "For compatible Claude Code wrappers. Ignore CLI and model version requirements for this instance; startup and sign-in checks still run.",
+            )}
+          </Text>
+        </View>
+        <ThemedSwitch
+          accessibilityLabel={gt("Skip version compatibility checks")}
+          disabled={pending}
+          value={draft.skipVersionCheck}
+          onValueChange={(skipVersionCheck) =>
+            setDraft((current) => ({ ...current, skipVersionCheck }))
+          }
+        />
+      </View>
       {error ? (
         <Text accessibilityRole="alert" className="text-danger-foreground">
           {error}

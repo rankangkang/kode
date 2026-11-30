@@ -22,6 +22,7 @@ export const DEFAULT_CLAUDE_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_DRIV
 export interface ClaudeAccountDraft {
   readonly name: string;
   readonly configDir: string;
+  readonly skipVersionCheck: boolean;
 }
 
 function configRecord(instance: ProviderInstanceConfig | undefined): Record<string, unknown> {
@@ -29,9 +30,15 @@ function configRecord(instance: ProviderInstanceConfig | undefined): Record<stri
   return config !== null && typeof config === "object" ? (config as Record<string, unknown>) : {};
 }
 
-export function claudeConfigDir(instance: ProviderInstanceConfig | undefined): string {
-  const homePath = configRecord(instance).homePath;
-  return typeof homePath === "string" ? homePath : "";
+export function claudeAccountDraft(
+  instance: ProviderInstanceConfig | undefined,
+): ClaudeAccountDraft {
+  const config = configRecord(instance);
+  return {
+    name: instance?.displayName ?? "",
+    configDir: typeof config.homePath === "string" ? config.homePath : "",
+    skipVersionCheck: config.skipVersionCheck === true,
+  };
 }
 
 /** Adds a Claude instance (`instanceId` null) or edits one, keeping every field the form doesn't show. */
@@ -72,8 +79,16 @@ export function planClaudeAccountSave(input: {
     ? input.providerInstances[instanceId]!
     : { driver: CLAUDE_DRIVER };
   const { displayName: _displayName, config: _config, ...rest } = current;
-  const { homePath: _homePath, ...config } = configRecord(current);
-  const nextConfig = configDir ? { ...config, homePath: configDir } : config;
+  const {
+    homePath: _homePath,
+    skipVersionCheck: _skipVersionCheck,
+    ...config
+  } = configRecord(current);
+  const nextConfig = {
+    ...config,
+    ...(configDir ? { homePath: configDir } : {}),
+    ...(input.draft.skipVersionCheck ? { skipVersionCheck: true } : {}),
+  };
   const instance: ProviderInstanceConfig = {
     ...rest,
     ...(adding ? { enabled: true } : {}),

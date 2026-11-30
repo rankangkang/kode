@@ -9674,6 +9674,8 @@
   "f6c671c8758ce40e": "Anpassad hem- och konfigurationskatalog för Codex.",
   "32291b7f403cd38d": "Kontospecifik Codex-hemkatalog. Håller auth.json separat men delar tillstånd från CODEX_HOME.",
   "bf7f3d2fd910233f": "Extra CLI-argument som skickas till codex app-server när sessionen startar.",
+  "d0837a37beff0424": "Hoppa över versionskompatibilitetskontroller",
+  "4fbe8359f806efbd": "För kompatibla Claude Code-wrappers. Ignorera versionskrav för CLI och modeller för den här instansen; start och inloggning kontrolleras fortfarande.",
   "0247d5883487d39a": "Sökväg till Claude-binären som den här instansen använder.",
   "3d23609d27f213d7": "Anpassad hem- och konfigurationskatalog för Claude. Håller .claude.json och .claude separata.",
   "33fbce50a4ea67e6": "Extra CLI-argument som skickas när sessionen startar.",

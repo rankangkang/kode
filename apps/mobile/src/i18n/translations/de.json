@@ -3288,6 +3288,8 @@
   "0d1ce708baadceec": "Kontoname",
   "36e0fb3ace20aa56": "Name, z. B. Arbeit",
   "d0175cb5f97c9735": "{provider}-Konfigurationsordner",
+  "d0837a37beff0424": "Versionskompatibilitätsprüfungen überspringen",
+  "4fbe8359f806efbd": "Für kompatible Claude-Code-Wrapper. Versionsanforderungen für CLI und Modelle dieser Instanz ignorieren; Start und Anmeldung werden weiterhin geprüft.",
   "5dda2f0feace2e23": "Konfigurationsordner, z. B. {path}",
   "dbc4887cf9155158": "Hinzufügen",
   "6ade4492236ee0c0": "Cloud-Anbieter",

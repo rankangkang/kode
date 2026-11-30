@@ -3290,6 +3290,8 @@
   "0d1ce708baadceec": "Account name",
   "36e0fb3ace20aa56": "Name, e.g. Work",
   "d0175cb5f97c9735": "{provider} config folder",
+  "d0837a37beff0424": "Skip version compatibility checks",
+  "4fbe8359f806efbd": "For compatible Claude Code wrappers. Ignore CLI and model version requirements for this instance; startup and sign-in checks still run.",
   "5dda2f0feace2e23": "Config folder, e.g. {path}",
   "dbc4887cf9155158": "Add",
   "6ade4492236ee0c0": "Cloud provider",

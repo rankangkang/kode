@@ -120,6 +120,20 @@ describe("ProviderSettingsForm helpers", () => {
 
     expect(next).toEqual({ experimental: false });
   });
+
+  it("lets Claude instances opt out of version checks and restores the default when switched off", () => {
+    const claude = providerClients.get(ProviderDriverKind.make("claudeAgent"))!;
+    const field = deriveProviderSettingsFields(claude).find(
+      (field) => field.key === "skipVersionCheck",
+    )!;
+    expect(field.control).toBe("switch");
+    expect(field.defaultBooleanValue).toBe(false);
+    const enabled = nextProviderConfigWithFieldValue({ binaryPath: "klaude" }, field, true);
+    expect(enabled).toEqual({ binaryPath: "klaude", skipVersionCheck: true });
+    expect(nextProviderConfigWithFieldValue(enabled, field, false)).toEqual({
+      binaryPath: "klaude",
+    });
+  });
 });
 
 describe("reconcileRowsDraft", () => {

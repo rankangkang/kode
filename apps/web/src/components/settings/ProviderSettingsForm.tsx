@@ -108,6 +108,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
   ["Shadow home path", msg("Shadow home path")],
   ["Launch arguments", msg("Launch arguments")],
   ["CLAUDE_CONFIG_DIR path", msg("CLAUDE_CONFIG_DIR path")],
+  ["Skip version compatibility checks", msg("Skip version compatibility checks")],
   ["Auto-compact after", msg("Auto-compact after")],
   ["Compact idle threads", msg("Compact idle threads")],
   ["Sign-in method", msg("Sign-in method")],
@@ -142,6 +143,12 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
   [
     "Path to the Claude binary used by this instance.",
     msg("Path to the Claude binary used by this instance."),
+  ],
+  [
+    "For compatible Claude Code wrappers. Ignore CLI and model version requirements for this instance; startup and sign-in checks still run.",
+    msg(
+      "For compatible Claude Code wrappers. Ignore CLI and model version requirements for this instance; startup and sign-in checks still run.",
+    ),
   ],
   [
     "Custom Claude home and config directory. Keeps .claude.json and .claude separate.",

@@ -185,6 +185,20 @@ describe("provider compatibility", () => {
   it("relaxes remote policy without losing probe errors, and falls back when a policy is omitted", () => {
     const broken = applyProviderCompatibility(provider, [], [policy]);
     assert.strictEqual(broken.compatibilityAdvisory?.status, "broken");
+    const skipped = applyProviderCompatibility(
+      { ...broken, versionCompatibilitySkipped: true },
+      [],
+      [policy],
+    );
+    assert.isUndefined(skipped.compatibilityAdvisory);
+    assert.strictEqual(skipped.version, provider.version);
+    assert.strictEqual(skipped.status, "error");
+    assert.strictEqual(skipped.message, "Authentication failed");
+    assert.strictEqual(
+      applyProviderCompatibility({ ...skipped, versionCompatibilitySkipped: false }, [], [policy])
+        .compatibilityAdvisory?.status,
+      "broken",
+    );
     const relaxed = { ...policy, ranges: [{ range: ">=0.0.0", status: "supported" as const }] };
     const supported = applyProviderCompatibility(broken, [relaxed], [policy]);
     assert.strictEqual(supported.compatibilityAdvisory?.status, "supported");

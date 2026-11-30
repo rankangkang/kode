@@ -80,7 +80,7 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
             const adapter = instance.orchestrationAdapter;
             const auth = instance.auth;
             const refuseBroken = Effect.fnUntraced(function* (snapshot: ServerProvider) {
-              return snapshot.version
+              return snapshot.version && !snapshot.versionCompatibilitySkipped
                 ? brokenRuntimeError({
                     instanceId,
                     name: snapshot.displayName ?? instance.displayName ?? adapter.driver,

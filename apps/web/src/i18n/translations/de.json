@@ -9668,6 +9668,8 @@
   "f6c671c8758ce40e": "Eigenes Codex-Home- und Konfigurationsverzeichnis.",
   "32291b7f403cd38d": "Kontospezifisches Codex-Home. Hält auth.json getrennt und teilt den Zustand aus CODEX_HOME.",
   "bf7f3d2fd910233f": "Zusätzliche CLI-Argumente, die beim Sitzungsstart an codex app-server übergeben werden.",
+  "d0837a37beff0424": "Versionskompatibilitätsprüfungen überspringen",
+  "4fbe8359f806efbd": "Für kompatible Claude-Code-Wrapper. Versionsanforderungen für CLI und Modelle dieser Instanz ignorieren; Start und Anmeldung werden weiterhin geprüft.",
   "0247d5883487d39a": "Pfad zur Claude-Binärdatei dieser Instanz.",
   "3d23609d27f213d7": "Eigenes Claude-Home- und Konfigurationsverzeichnis. Hält .claude.json und .claude getrennt.",
   "33fbce50a4ea67e6": "Zusätzliche CLI-Argumente, die beim Sitzungsstart übergeben werden.",

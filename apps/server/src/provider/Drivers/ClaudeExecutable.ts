@@ -58,6 +58,15 @@ export const resolveClaudeSdkExecutablePath = Effect.fn("resolveClaudeSdkExecuta
       return resolved;
     }
 
+    // Only the known Claude launchers use these package layouts, not arbitrary wrappers.
+    if (NodePath.win32.parse(resolved).name.toLowerCase() !== "claude") {
+      yield* Effect.logWarning(
+        "The Claude Agent SDK cannot spawn a custom Windows launcher script directly. Configure its native executable instead.",
+        { binaryPath, resolvedShimPath: resolved },
+      );
+      return resolved;
+    }
+
     const shimDirectory = NodePath.win32.dirname(resolved);
     for (const entrySegments of PACKAGE_ENTRY_CANDIDATES) {
       const candidate = NodePath.win32.join(shimDirectory, ...entrySegments);

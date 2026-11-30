@@ -3289,6 +3289,8 @@
   "0d1ce708baadceec": "Kontonamn",
   "36e0fb3ace20aa56": "Namn, t.ex. Jobb",
   "d0175cb5f97c9735": "{provider}-konfigurationsmapp",
+  "d0837a37beff0424": "Hoppa över versionskompatibilitetskontroller",
+  "4fbe8359f806efbd": "För kompatibla Claude Code-wrappers. Ignorera versionskrav för CLI och modeller för den här instansen; start och inloggning kontrolleras fortfarande.",
   "5dda2f0feace2e23": "Konfigurationsmapp, t.ex. {path}",
   "dbc4887cf9155158": "Lägg till",
   "6ade4492236ee0c0": "Molnleverantör",

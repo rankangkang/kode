@@ -3283,6 +3283,8 @@
   "0d1ce708baadceec": "Nome da conta",
   "36e0fb3ace20aa56": "Nome, ex.: Trabalho",
   "d0175cb5f97c9735": "Pasta de configuração do {provider}",
+  "d0837a37beff0424": "Ignorar verificações de compatibilidade de versões",
+  "4fbe8359f806efbd": "Para wrappers compatíveis com o Claude Code. Ignora os requisitos de versão da CLI e dos modelos desta instância; as verificações de inicialização e autenticação continuam ativas.",
   "5dda2f0feace2e23": "Pasta de configuração, ex.: {path}",
   "dbc4887cf9155158": "Adicionar",
   "6ade4492236ee0c0": "Provedor na nuvem",

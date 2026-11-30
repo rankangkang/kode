@@ -44,7 +44,7 @@ const snapshot: ServerProvider = {
 };
 
 const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
-  install: "native" | "xdgNative" | "npm" | "wrapper" = "native",
+  install: "native" | "xdgNative" | "npm" | "wrapper" | "customWrapper" = "native",
   platform: NodeJS.Platform = "linux",
   programFiles?: string,
 ) {
@@ -54,7 +54,9 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
   const binaryPath =
     install === "npm"
       ? path.join(directory, "lib/node_modules/@anthropic-ai/claude-code/cli.js")
-      : path.join(directory, ".local/bin", platform === "win32" ? "claude.exe" : "claude");
+      : install === "customWrapper"
+        ? path.join(directory, ".bun/bin/klaude")
+        : path.join(directory, ".local/bin", platform === "win32" ? "claude.exe" : "claude");
   // Unix native installs link the launcher to a versioned binary; Windows places a real .exe.
   const realBinaryPath =
     install === "native" && platform !== "win32"
@@ -343,6 +345,11 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
   it.effect.each([
     { name: "a wrapper script", install: "wrapper", lockKey: undefined },
     {
+      name: "a custom wrapper installed in a package-manager bin directory",
+      install: "customWrapper",
+      lockKey: undefined,
+    },
+    {
       name: "a native install under XDG_DATA_HOME",
       install: "xdgNative",
       lockKey: "claudeAgent-native",
@@ -356,7 +363,9 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
           HttpClient.make(() => Effect.die("resolution must not look up a version")),
         ),
       );
-      expect((yield* resolve()).update?.lockKey).toBe(row.lockKey);
+      const maintenance = yield* resolve();
+      expect(maintenance.update?.lockKey).toBe(row.lockKey);
+      if (row.install === "customWrapper") expect(maintenance.packageName).toBeNull();
     }),
   );
 
