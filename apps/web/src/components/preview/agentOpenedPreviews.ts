@@ -25,7 +25,7 @@ import {
   type ThreadPreviewState,
 } from "../../previewStateStore";
 import { useRightPanelStore } from "../../rightPanelStore";
-import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
+import { chatPanelSheetMediaQuery } from "../chat/kodeChatPanelLayout";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
@@ -253,9 +253,11 @@ function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
     (result) => {
       const state = AsyncResult.getOrElse(result, () => null);
       if (state === null) return;
+      const settings = getClientSettings();
       applyDeviceSnapshot(environmentId, state, {
-        sheetLayout: window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches,
-        autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
+        sheetLayout: window.matchMedia(chatPanelSheetMediaQuery(settings.chatPanelPosition))
+          .matches,
+        autoShowFloatingPreview: settings.browserAutoShowFloatingPreview,
       });
     },
     { immediate: true },

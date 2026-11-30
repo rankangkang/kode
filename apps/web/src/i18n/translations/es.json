@@ -13043,5 +13043,19 @@
   "25c7a254015a8a0e": "Escanea para abrir el repositorio de código fuente de Kode.",
   "7ce73fc8a2d35487": "Repositorio de código fuente de Kode",
   "a8d0fffc9dbcb03a": "Aplicaciones oficiales del proyecto original T3 Code, no distribuciones de Kode.",
-  "ee49fe63e44b70e7": "Fork no oficial de T3 Code. No está afiliado, respaldado ni mantenido por T3 Tools, Inc."
+  "ee49fe63e44b70e7": "Fork no oficial de T3 Code. No está afiliado, respaldado ni mantenido por T3 Tools, Inc.",
+  "720fcaf1b1fe0f1e": "Derecha",
+  "bc5e6649b5832c8a": "Abajo",
+  "4e8e79f2c89c51b3": "Arriba",
+  "2916deed49fb84b6": "Posición del panel de chat",
+  "cb5eb55a8e4e7b5e": "Barra lateral de hilos solo en el chat",
+  "df4b28f3d96f9104": "Mostrar u ocultar el panel del espacio de trabajo",
+  "15412367206c510b": "Mostrar u ocultar el panel del espacio de trabajo ({shortcut})",
+  "e40c121094fc37b1": "Cambiar el tamaño del panel del espacio de trabajo",
+  "2f34958defa4f1c7": "Acopla las pestañas de navegador, archivos, diferencias y otras del panel de chat al lado, encima o debajo de la conversación.",
+  "ed815881b98cfa79": "Restablecer la posición predeterminada del panel de chat",
+  "2df093979cf38bec": "En una división superior o inferior, mantén la barra lateral de hilos junto al chat y permite que el panel ocupe todo el ancho de la ventana.",
+  "f1d8d999e3f4f421": "Restablecer el alcance predeterminado de la barra lateral de hilos",
+  "f67b4630f69ba91a": "panel derecho barra lateral horizontal vertical división arriba abajo pantalla vertical monitor diseño",
+  "f00fca207da17414": "división vertical lista de hilos barra lateral solo chat ventana completa ancho panel pantalla vertical"
 }

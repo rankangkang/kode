@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import type { ChatPanelPosition } from "@t3tools/contracts/settings";
 import {
   type CSSProperties,
   type FocusEvent,
@@ -25,6 +26,7 @@ interface PreviewPanelShellProps {
   workspaceFocusKey?: string;
   workspaceLabel?: string;
   mode: PreviewPanelMode;
+  position?: ChatPanelPosition;
   maximized?: boolean;
   inlineSize?: PreviewPanelInlineSize;
   open?: boolean;
@@ -47,6 +49,7 @@ export function PreviewPanelShell(props: PreviewPanelShellProps) {
 function ResizablePreviewPanelShell(props: PreviewPanelShellProps) {
   const inlineSize = usePreviewPanelInlineSize({
     enabled: props.mode === "inline" && !props.maximized,
+    position: props.position,
     widthStorageKey: props.widthStorageKey,
     defaultWidth: props.defaultWidth,
   });
@@ -72,6 +75,9 @@ function PreviewPanelShellFrame(
   const gt = useGT();
   const panelArea = workspaceAreaProps("panel", 4, props.workspaceLabel ?? gt("Workspace panel"));
   const isInline = props.mode === "inline";
+  const position = isInline ? (props.position ?? "right") : "right";
+  const stacked = position !== "right";
+  const dimension = stacked ? "height" : "width";
   const collapsible = isInline && props.open !== undefined;
   const open = props.open ?? true;
   const maximized = props.maximized ?? false;
@@ -79,36 +85,36 @@ function PreviewPanelShellFrame(
   const returnedFocus = useRef(false);
   const focusOrigin = useRef<HTMLElement | null>(null);
   const lastBlurred = useRef<EventTarget | null>(null);
-  const { width, handlers, observeRow } = props.inlineSize;
-  // Width animates only for an open or close. Any other width change disables
-  // the transition in the same commit that changes the width, so the browser
-  // never starts one; the next open or close re-enables it in its own commit,
-  // so nothing waits for a paint.
-  const [widthTransition, setWidthTransition] = useState(() => ({
+  const { size, minSize, maxSize, setSize, handlers, edge, observeContainer } = props.inlineSize;
+  // Animate only opening and closing, not resizing or moving the panel.
+  const [sizeTransition, setSizeTransition] = useState(() => ({
     open,
-    width,
+    size,
+    position,
     maximized,
     enabled: true,
   }));
   if (
-    widthTransition.open !== open ||
-    widthTransition.width !== width ||
-    widthTransition.maximized !== maximized
+    sizeTransition.open !== open ||
+    sizeTransition.size !== size ||
+    sizeTransition.position !== position ||
+    sizeTransition.maximized !== maximized
   ) {
-    setWidthTransition({
+    setSizeTransition({
       open,
-      width,
+      size,
+      position,
       maximized,
-      enabled: widthTransition.open !== open,
+      enabled: sizeTransition.open !== open && sizeTransition.position === position,
     });
   }
-  const suppressWidthTransition = collapsible && !widthTransition.enabled;
+  const suppressSizeTransition = collapsible && !sizeTransition.enabled;
   const attachHost = (host: HTMLDivElement) => {
     hostRef.current = host;
-    const stopObservingRow = observeRow(host);
+    const stopObservingContainer = observeContainer(host);
     return () => {
       hostRef.current = null;
-      stopObservingRow();
+      stopObservingContainer();
     };
   };
   // React focus events, unlike a listener added in attachHost, also see content that focuses
@@ -161,52 +167,101 @@ function PreviewPanelShellFrame(
       onMouseDown={props.onMouseDown}
       onMouseUp={props.onMouseUp}
       className={cn(
-        "relative flex h-full min-h-0 min-w-0 max-w-full flex-col self-stretch bg-background",
+        "relative flex min-h-0 min-w-0 max-w-full flex-col self-stretch bg-background",
+        stacked ? "w-full" : "h-full",
         isInline
           ? maximized
             ? // Maximizing meets the sidebar border or window edge; omit the duplicate border.
               "flex-1"
-            : "shrink-0 border-l border-border"
+            : cn(
+                "shrink-0 border-border",
+                position === "bottom" ? "border-t" : position === "top" ? "border-b" : "border-l",
+              )
           : "w-full",
         collapsible &&
-          "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
-        collapsible && open && "[[data-panel-animations=true]_&]:starting:w-0!",
+          "[[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+        collapsible &&
+          (stacked
+            ? "[[data-panel-animations=true]_&]:transition-[height]"
+            : "[[data-panel-animations=true]_&]:transition-[width]"),
+        collapsible &&
+          open &&
+          (stacked
+            ? "[[data-panel-animations=true]_&]:starting:h-0!"
+            : "[[data-panel-animations=true]_&]:starting:w-0!"),
         collapsible && !open && "pointer-events-none",
       )}
       style={
         isInline
           ? ({
-              [RESIZABLE_WIDTH_PROPERTY]: `${width}px`,
-              width: maximized
+              [RESIZABLE_WIDTH_PROPERTY]: `${size}px`,
+              [dimension]: maximized
                 ? "100%"
                 : collapsible && !open
                   ? "0px"
                   : `var(${RESIZABLE_WIDTH_PROPERTY})`,
-              transitionDuration: suppressWidthTransition ? "0ms" : undefined,
+              transitionDuration: suppressSizeTransition ? "0ms" : undefined,
             } as CSSProperties)
           : undefined
       }
       data-preview-panel-mode={props.mode}
+      data-preview-panel-position={position}
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
-      {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}
-      {/* Content stays pinned to the right edge, so closing uncovers the chat
-          instead of sliding the tab bar under the title bar controls. */}
+      {isInline && !maximized ? (
+        <RightPanelResizeHandle
+          key={position}
+          handlers={handlers}
+          label={gt("Resize workspace panel")}
+          edge={edge}
+          tabIndex={0}
+          aria-valuenow={size}
+          aria-valuemin={minSize}
+          aria-valuemax={maxSize}
+          onKeyDown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey) return;
+            const growKey =
+              edge === "left" ? "ArrowLeft" : edge === "top" ? "ArrowUp" : "ArrowDown";
+            const shrinkKey =
+              edge === "left" ? "ArrowRight" : edge === "top" ? "ArrowDown" : "ArrowUp";
+            const next =
+              event.key === growKey
+                ? size + 16
+                : event.key === shrinkKey
+                  ? size - 16
+                  : event.key === "Home"
+                    ? minSize
+                    : event.key === "End"
+                      ? maxSize
+                      : null;
+            if (next === null) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setSize(next);
+          }}
+        />
+      ) : null}
+      {/* Keep the content pinned to the outer edge while the panel closes. */}
       <div
         className={cn(
           "h-full min-h-0 w-full",
           collapsible && "overflow-clip",
-          collapsible && !maximized && "flex justify-end",
+          collapsible &&
+            !maximized &&
+            (stacked
+              ? cn("flex flex-col", position === "bottom" && "justify-end")
+              : "flex justify-end"),
         )}
       >
         <div
           className={cn(
-            "flex h-full min-h-0 min-w-0 flex-col",
+            "flex min-h-0 min-w-0 flex-col",
+            stacked && collapsible && !maximized ? "w-full" : "h-full",
             collapsible && !maximized && "shrink-0",
           )}
           style={
             collapsible && !maximized
-              ? { width: `calc(var(${RESIZABLE_WIDTH_PROPERTY}) - 1px)` }
+              ? { [dimension]: `calc(var(${RESIZABLE_WIDTH_PROPERTY}) - 1px)` }
               : undefined
           }
         >

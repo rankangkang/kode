@@ -13055,5 +13055,19 @@
   "25c7a254015a8a0e": "Skanna för att öppna Kodes källkodsrepo.",
   "7ce73fc8a2d35487": "Kodes källkodsrepo",
   "a8d0fffc9dbcb03a": "Officiella appar från ursprungsprojektet T3 Code, inte Kode-distributioner.",
-  "ee49fe63e44b70e7": "Inofficiell fork av T3 Code. Inte knuten till, godkänd av eller underhållen av T3 Tools, Inc."
+  "ee49fe63e44b70e7": "Inofficiell fork av T3 Code. Inte knuten till, godkänd av eller underhållen av T3 Tools, Inc.",
+  "720fcaf1b1fe0f1e": "Höger",
+  "bc5e6649b5832c8a": "Nederkant",
+  "4e8e79f2c89c51b3": "Överkant",
+  "2916deed49fb84b6": "Chattpanelens position",
+  "cb5eb55a8e4e7b5e": "Trådsidopanel endast i chatten",
+  "df4b28f3d96f9104": "Visa eller dölj arbetsytepanelen",
+  "15412367206c510b": "Visa eller dölj arbetsytepanelen ({shortcut})",
+  "e40c121094fc37b1": "Ändra storlek på arbetsytepanelen",
+  "2f34958defa4f1c7": "Docka flikar för webbläsare, filer, diffar och andra chattpanelflikar bredvid, ovanför eller nedanför konversationen.",
+  "ed815881b98cfa79": "Återställ chattpanelens standardposition",
+  "2df093979cf38bec": "Vid delning upptill eller nedtill behålls trådsidopanelen bredvid chatten, så att panelen får hela fönstrets bredd.",
+  "f1d8d999e3f4f421": "Återställ trådsidopanelens standardomfattning",
+  "f67b4630f69ba91a": "höger panel sidopanel horisontell vertikal delad vy upptill nedtill stående bildskärm layout",
+  "f00fca207da17414": "vertikal delning trådlista sidopanel endast chatt hela fönstret panelbredd stående"
 }

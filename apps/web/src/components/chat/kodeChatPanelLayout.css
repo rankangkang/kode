@@ -1,0 +1,95 @@
+/* The thread sidebar and chat route are siblings. Sharing their grid tracks
+   keeps both resize dividers live while the workspace panel spans both columns. */
+@media (min-width: 768px) {
+  [data-slot="sidebar-wrapper"]:has(
+    > [data-slot="sidebar-inset"]:not([inert]) > [data-chat-sidebar-scope]
+  ) {
+    --chat-row: 1;
+    --panel-row: 2;
+    --chat-track: minmax(0, 1fr);
+    --panel-track: auto;
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: var(--chat-track) var(--panel-track);
+
+    &:has(> [data-slot="sidebar-inset"]:not([inert]) > [data-chat-sidebar-scope="top"]) {
+      --chat-row: 2;
+      --panel-row: 1;
+      grid-template-rows: var(--panel-track) var(--chat-track);
+
+      > [data-sidebar-control] {
+        top: 0;
+        left: calc(env(safe-area-inset-left) + 0.75rem);
+      }
+
+      > [data-slot="sidebar"] > [data-slot="sidebar-container"],
+      > [data-slot="sidebar-inset"] > [data-chat-sidebar-scope] > [data-chat-column] {
+        --workspace-titlebar-content-left: calc(
+          env(safe-area-inset-left) + 0.75rem + var(--workspace-titlebar-control-size) +
+            var(--workspace-titlebar-control-gap)
+        );
+      }
+
+      [data-sidebar-chrome-header] {
+        -webkit-app-region: no-drag;
+      }
+    }
+
+    > [data-slot="sidebar"] {
+      position: relative;
+      grid-area: var(--chat-row) / 1;
+      min-height: 0;
+    }
+
+    > [data-slot="sidebar"] > [data-slot="sidebar-container"] {
+      position: absolute;
+      height: 100%;
+    }
+
+    > [data-slot="sidebar-inset"]:not([inert]),
+    > [data-slot="sidebar-inset"]:not([inert]) > [data-chat-sidebar-scope] {
+      display: grid;
+      grid-area: 1 / 1 / -1 / -1;
+      grid-template-rows: subgrid;
+      grid-template-columns: subgrid;
+    }
+
+    > [data-slot="sidebar-inset"]:not([inert]) > [data-chat-sidebar-scope] {
+      > [data-chat-column] {
+        grid-area: var(--chat-row) / 2;
+      }
+
+      > [data-preview-panel-mode="inline"] {
+        grid-area: var(--panel-row) / 1 / span 1 / -1;
+      }
+    }
+
+    > [data-sidebar-control],
+    > [data-slot="sidebar-restore-edge"] {
+      position: absolute;
+      grid-area: var(--chat-row) / 1 / span 1 / -1;
+    }
+
+    &:has(> [data-slot="sidebar-inset"]:not([inert]) > [data-chat-sidebar-maximized="true"]) {
+      --chat-track: 0px;
+      --panel-track: minmax(0, 1fr);
+
+      > [data-slot="sidebar"],
+      > [data-sidebar-control],
+      > [data-slot="sidebar-restore-edge"] {
+        visibility: hidden;
+      }
+    }
+
+    &:has(> [data-slot="sidebar-inset"]:not([inert]) > [data-chat-sidebar-scope="top"]),
+    &:has(> [data-slot="sidebar-inset"]:not([inert]) > [data-chat-sidebar-maximized="true"]) {
+      > [data-slot="sidebar-inset"]
+        > [data-chat-sidebar-scope]
+        > [data-preview-panel-mode="inline"]
+        [data-right-panel-tabbar] {
+        padding-left: var(--workspace-controls-left);
+      }
+    }
+  }
+}

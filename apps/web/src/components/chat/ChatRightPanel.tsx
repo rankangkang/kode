@@ -1,26 +1,33 @@
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
+import type { ChatPanelPosition } from "@t3tools/contracts/settings";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
-type ChatRightPanelProps = Omit<RightPanelTabsProps, "mode" | "inlineSize" | "maximized"> & {
+type ChatRightPanelProps = Omit<
+  RightPanelTabsProps,
+  "mode" | "inlineSize" | "maximized" | "position"
+> & {
   readonly sheet: boolean;
+  readonly position: ChatPanelPosition;
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
   readonly widthStorageKey: string;
+  readonly heightStorageKey: string;
   readonly sheetAnimationDurationMs: number;
   readonly onCloseSheet: () => void;
 };
 
 /**
- * The right panel, inline beside the chat column or as a sheet on narrow
- * layouts. Its width follows a resize drag every frame, so the width state
- * lives here rather than in ChatView.
+ * The panel's size state lives here rather than in ChatView, so resizing
+ * does not rerender the conversation.
  */
 export function ChatRightPanel(props: ChatRightPanelProps) {
   const {
     sheet,
+    position,
     workspaceLayoutElement,
     widthStorageKey,
+    heightStorageKey,
     sheetAnimationDurationMs,
     onCloseSheet,
     maximized,
@@ -28,11 +35,21 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     ...tabs
   } = props;
   const inlineSize = usePreviewPanelInlineSize({
+    position,
     container: workspaceLayoutElement,
     widthStorageKey,
+    heightStorageKey,
   });
   if (!sheet) {
-    return <RightPanelTabs {...tabs} mode="inline" maximized={maximized} inlineSize={inlineSize} />;
+    return (
+      <RightPanelTabs
+        {...tabs}
+        mode="inline"
+        position={position}
+        maximized={maximized}
+        inlineSize={inlineSize}
+      />
+    );
   }
   return (
     <RightPanelSheet

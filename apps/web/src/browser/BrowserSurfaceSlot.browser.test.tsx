@@ -2,8 +2,14 @@ import "~/index.css";
 
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
+import {
+  __setClientSettingsForTests,
+  updateClientSettings,
+  useClientSettings,
+} from "../hooks/useSettings";
 import { RightPanelSheet } from "../components/RightPanelSheet";
 import { BrowserSurfaceSlot } from "./BrowserSurfaceSlot";
 import { useBrowserSurfaceStore } from "./browserSurfaceStore";
@@ -49,4 +55,31 @@ it("keeps overlays in place for an inline slot", async () => {
   await expect.element(find).toBeVisible();
   expect(find.element().closest('[data-testid="panel"]')).not.toBeNull();
   expect(useBrowserSurfaceStore.getState().byTabId["inline-tab"]?.zIndex).toBe(30);
+});
+
+function StackedWorkspace() {
+  const position = useClientSettings((settings) => settings.chatPanelPosition);
+  return (
+    <div className={position === "top" ? "flex flex-col-reverse" : "flex flex-col"}>
+      <div className="h-40">Conversation</div>
+      <BrowserSurfaceSlot tabId="stacked-tab" visible className="h-40 w-40" />
+    </div>
+  );
+}
+
+it("repositions a browser surface when its panel moves without resizing", async () => {
+  const key = "t3code:client-settings:v1";
+  const previous = localStorage.getItem(key);
+  using _storage = {
+    [Symbol.dispose]: () => {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    },
+  };
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatPanelPosition: "bottom" });
+  await using _screen = await render(<StackedWorkspace />);
+  const rect = () => useBrowserSurfaceStore.getState().byTabId["stacked-tab"]?.rect;
+  const before = rect()!;
+  await act(() => updateClientSettings({ chatPanelPosition: "top" }));
+  await vi.waitFor(() => expect(rect()).toEqual({ ...before, y: before.y - 160 }));
 });
