@@ -135,6 +135,30 @@ describe("ClientSettings terminal close confirmation", () => {
   });
 });
 
+describe("ClientSettings chat panel position", () => {
+  it("defaults existing clients to the right and preserves a chosen dock position", () => {
+    expect(decodeClientSettings({}).chatPanelPosition).toBe("right");
+    expect(decodeClientSettings({}).stackedThreadSidebarChatOnly).toBe(false);
+    expect(
+      encodeClientSettings(decodeClientSettings({ stackedThreadSidebarChatOnly: true }))
+        .stackedThreadSidebarChatOnly,
+    ).toBe(true);
+    expect(decodeClientSettingsPatch({ stackedThreadSidebarChatOnly: true })).toEqual({
+      stackedThreadSidebarChatOnly: true,
+    });
+    for (const position of ["top", "bottom"] as const) {
+      expect(
+        encodeClientSettings(decodeClientSettings({ chatPanelPosition: position }))
+          .chatPanelPosition,
+      ).toBe(position);
+      expect(decodeClientSettingsPatch({ chatPanelPosition: position })).toEqual({
+        chatPanelPosition: position,
+      });
+    }
+    expect(() => decodeClientSettingsPatch({ chatPanelPosition: "left" })).toThrow();
+  });
+});
+
 describe("ServerSettings usage price overrides", () => {
   const prices = { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 };
 

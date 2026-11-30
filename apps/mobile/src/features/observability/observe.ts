@@ -25,6 +25,13 @@ if (!__DEV__) {
 
 let latestConfiguration = 0;
 
+function configureObserve(dispatchingEnabled: boolean) {
+  Observe.configure({
+    dispatchingEnabled,
+    ...(typeof appVariant === "string" ? { environment: appVariant } : {}),
+  });
+}
+
 // While sending is off, a dispatch pass drops what it finds, so one runs before turning it back on.
 // Best effort: Observe skips the pass while it is backing off from a failed send.
 export async function setCrashReportsEnabled(enabled: boolean) {
@@ -34,27 +41,25 @@ export async function setCrashReportsEnabled(enabled: boolean) {
     await Observe.dispatchEvents();
     if (configuration !== latestConfiguration) return;
   }
-  Observe.configure({
-    dispatchingEnabled,
-    ...(typeof appVariant === "string" ? { environment: appVariant } : {}),
-  });
+  configureObserve(dispatchingEnabled);
 }
 
-if (!crashReportingAvailable) {
-  void setCrashReportsEnabled(false);
-} else {
-  // Observe keeps its last configuration across launches; configuring it off while the setting
-  // loads would drop the last session's native crash. Imported lazily so the persistence graph
-  // never runs ahead of the imports `index.ts` orders first.
+// Native expo-observe defaults dispatchingEnabled to true before the first configure() call,
+// so disable it immediately on boot until the saved preference confirms opt-in.
+configureObserve(false);
+
+if (crashReportingAvailable) {
+  // Imported lazily so the persistence graph never runs ahead of the imports `index.ts` orders first.
   const changedSinceLoad = () => latestConfiguration !== 0;
   void import("../../persistence/imperative")
     .then(({ loadPreferences }) => loadPreferences())
     .then(
-      (preferences) =>
-        changedSinceLoad()
-          ? undefined
-          : setCrashReportsEnabled(preferences.crashReportsEnabled !== false),
-      // Observe keeps the last choice it was given, which stands in for the unreadable one.
+      (preferences) => {
+        if (changedSinceLoad()) return;
+        if (preferences.crashReportsEnabled === true) {
+          configureObserve(true);
+        }
+      },
       (error: unknown) => console.warn("[observe] could not read the crash report setting", error),
     )
     .catch((error: unknown) => {

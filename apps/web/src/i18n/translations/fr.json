@@ -13129,5 +13129,19 @@
   "a708d8d44263e84d": "Ne pas enregistrer",
   "97d82edfabe53fe0": "Impossible de fermer {file}. Vos modifications sont toujours disponibles.",
   "6926875914b22d5b": "L’éditeur traite encore les modifications. Réessayez de le fermer.",
-  "99e09596f85addaa": "Impossible de sauvegarder les fichiers non enregistrés. Enregistrez vos modifications avant de fermer."
+  "99e09596f85addaa": "Impossible de sauvegarder les fichiers non enregistrés. Enregistrez vos modifications avant de fermer.",
+  "720fcaf1b1fe0f1e": "À droite",
+  "bc5e6649b5832c8a": "En bas",
+  "4e8e79f2c89c51b3": "En haut",
+  "2916deed49fb84b6": "Position du panneau de discussion",
+  "cb5eb55a8e4e7b5e": "Barre latérale des fils uniquement dans la discussion",
+  "df4b28f3d96f9104": "Afficher/masquer le panneau de l’espace de travail",
+  "15412367206c510b": "Afficher/masquer le panneau de l’espace de travail ({shortcut})",
+  "e40c121094fc37b1": "Redimensionner le panneau de l’espace de travail",
+  "2f34958defa4f1c7": "Ancrez les onglets du navigateur, des fichiers, des différences et les autres onglets du panneau à côté, au-dessus ou au-dessous de la discussion.",
+  "ed815881b98cfa79": "Rétablir la position par défaut du panneau de discussion",
+  "2df093979cf38bec": "Dans une disposition avec le panneau en haut ou en bas, conservez la barre latérale des fils à côté de la discussion et donnez au panneau toute la largeur de la fenêtre.",
+  "f1d8d999e3f4f421": "Rétablir la portée par défaut de la barre latérale des fils",
+  "f67b4630f69ba91a": "panneau droit barre latérale horizontal vertical écran partagé haut bas portrait moniteur disposition",
+  "f00fca207da17414": "division verticale liste des fils barre latérale discussion uniquement fenêtre entière largeur panneau portrait"
 }

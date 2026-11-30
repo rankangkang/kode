@@ -376,6 +376,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "chat-panel-position",
+    title: msg("Chat panel position"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("right panel sidebar horizontal vertical split top bottom portrait monitor layout"),
+    ],
+  },
+  {
+    id: "stacked-thread-sidebar-chat-only",
+    title: msg("Thread sidebar in chat only"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("vertical split thread list sidebar chat only full window panel width portrait"),
+    ],
+  },
+  {
     id: "chat-width",
     title: msg("Chat width"),
     to: "/settings/appearance",

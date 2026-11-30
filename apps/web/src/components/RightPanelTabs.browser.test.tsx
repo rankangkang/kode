@@ -10,6 +10,7 @@ import type { RightPanelSurface } from "~/rightPanelStore";
 import { act, render, stubGlobal } from "../../test/render";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
+import { PanelLayoutControls, WorkspaceTitlebarControls } from "./chat/PanelLayoutControls";
 import { subscribePreviewAction } from "./preview/previewActionBus";
 
 const navigateHistory = vi.hoisted(() => vi.fn());
@@ -207,6 +208,58 @@ function panel(activeSurface: RightPanelSurface) {
   };
   return <RightPanelTabs {...props} />;
 }
+
+it("keeps overflowed chat panel tabs clear of the native window controls and layout toolbar", async () => {
+  await page.viewport(1080, 960);
+  const container = document.createElement("div");
+  container.className = "wco flex";
+  container.style.cssText =
+    "width:100vw;height:960px;--workspace-native-controls-inset:132px;--workspace-controls-right:132px";
+  const noop = () => {};
+  await using screen = await render(
+    <>
+      <WorkspaceTitlebarControls
+        showMaximizeControl
+        rightPanelOpen
+        animationsActive={false}
+        maximized={false}
+        onToggleMaximized={noop}
+      >
+        <PanelLayoutControls
+          showThreadPanelControl={false}
+          terminalAvailable
+          terminalOpen={false}
+          terminalShortcutLabel={null}
+          threadPanelOpen={false}
+          threadPanelPresentation="inline"
+          threadPanelShortcutLabel={null}
+          rightPanelAvailable
+          rightPanelOpen
+          rightPanelShortcutLabel={null}
+          chatPanelPosition="top"
+          onToggleTerminal={noop}
+          onToggleThreadPanel={noop}
+          onToggleRightPanel={noop}
+        />
+      </WorkspaceTitlebarControls>
+      <RightPanelTabs
+        {...(panel(surfaces[0]!).props as RightPanelTabsProps)}
+        position="top"
+        surfaces={surfaces}
+        terminalLabelsById={
+          new Map(surfaces.map((_, index) => [String(index), "Terminal with a long title"]))
+        }
+      />
+    </>,
+    { container },
+  );
+  await expect.element(screen.getByRole("group", { name: "Scroll panel tabs" })).toBeVisible();
+  const toolbar = container.querySelector<HTMLElement>("[data-workspace-titlebar-controls]")!;
+  const scrollControls = screen.getByRole("group", { name: "Scroll panel tabs" }).element();
+  expect(scrollControls.getBoundingClientRect().right).toBeLessThanOrEqual(
+    toolbar.getBoundingClientRect().left,
+  );
+});
 
 it("drags a Shift-clicked range and closes it from a selected tab's menu", async () => {
   const files: RightPanelSurface = { id: "files", kind: "files" };

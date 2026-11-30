@@ -13137,5 +13137,19 @@
   "a708d8d44263e84d": "Don't Save",
   "97d82edfabe53fe0": "Could not close {file}. Your edits are still available.",
   "6926875914b22d5b": "The editor is still processing changes. Try closing again.",
-  "99e09596f85addaa": "Could not back up unsaved files. Save your changes before closing."
+  "99e09596f85addaa": "Could not back up unsaved files. Save your changes before closing.",
+  "720fcaf1b1fe0f1e": "Right",
+  "bc5e6649b5832c8a": "Bottom",
+  "4e8e79f2c89c51b3": "Top",
+  "2916deed49fb84b6": "Chat panel position",
+  "cb5eb55a8e4e7b5e": "Thread sidebar in chat only",
+  "df4b28f3d96f9104": "Toggle workspace panel",
+  "15412367206c510b": "Toggle workspace panel ({shortcut})",
+  "e40c121094fc37b1": "Resize workspace panel",
+  "2f34958defa4f1c7": "Dock browser, files, diffs, and other chat panel tabs beside or above/below the conversation.",
+  "ed815881b98cfa79": "Reset chat panel position to default",
+  "2df093979cf38bec": "In a top or bottom split, keep the thread sidebar beside the chat and give the panel the full window width.",
+  "f1d8d999e3f4f421": "Reset thread sidebar scope to default",
+  "f67b4630f69ba91a": "right panel sidebar horizontal vertical split top bottom portrait monitor layout",
+  "f00fca207da17414": "vertical split thread list sidebar chat only full window panel width portrait"
 }

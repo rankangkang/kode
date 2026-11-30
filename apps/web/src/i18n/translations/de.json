@@ -13129,5 +13129,19 @@
   "a708d8d44263e84d": "Nicht speichern",
   "97d82edfabe53fe0": "{file} konnte nicht geschlossen werden. Deine Änderungen sind noch vorhanden.",
   "6926875914b22d5b": "Der Editor verarbeitet noch Änderungen. Versuche erneut, ihn zu schließen.",
-  "99e09596f85addaa": "Nicht gespeicherte Dateien konnten nicht gesichert werden. Speichere deine Änderungen vor dem Schließen."
+  "99e09596f85addaa": "Nicht gespeicherte Dateien konnten nicht gesichert werden. Speichere deine Änderungen vor dem Schließen.",
+  "720fcaf1b1fe0f1e": "Rechts",
+  "bc5e6649b5832c8a": "Unten",
+  "4e8e79f2c89c51b3": "Oben",
+  "2916deed49fb84b6": "Position des Chatpanels",
+  "cb5eb55a8e4e7b5e": "Thread-Seitenleiste nur im Chat",
+  "df4b28f3d96f9104": "Arbeitsbereichspanel umschalten",
+  "15412367206c510b": "Arbeitsbereichspanel umschalten ({shortcut})",
+  "e40c121094fc37b1": "Größe des Arbeitsbereichspanels ändern",
+  "2f34958defa4f1c7": "Browser, Dateien, Diffs und weitere Chatpanel-Tabs neben, oberhalb oder unterhalb der Unterhaltung andocken.",
+  "ed815881b98cfa79": "Position des Chatpanels zurücksetzen",
+  "2df093979cf38bec": "Bei einer oberen oder unteren Teilung bleibt die Thread-Seitenleiste neben dem Chat, und das Panel nutzt die gesamte Fensterbreite.",
+  "f1d8d999e3f4f421": "Standardbereich der Thread-Seitenleiste wiederherstellen",
+  "f67b4630f69ba91a": "rechtes Panel Seitenleiste horizontal vertikal geteilte Ansicht oben unten Hochformat Monitor Layout",
+  "f00fca207da17414": "vertikale Teilung Threadliste Seitenleiste nur Chat gesamtes Fenster Panelbreite Hochformat"
 }
