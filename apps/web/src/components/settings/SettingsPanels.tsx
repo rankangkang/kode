@@ -512,6 +512,13 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt("Diff colors")]
       : []),
     ...(settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? [gt("Chat width")] : []),
+    ...(settings.chatPanelPosition !== DEFAULT_UNIFIED_SETTINGS.chatPanelPosition
+      ? [gt("Chat panel position")]
+      : []),
+    ...(settings.stackedThreadSidebarChatOnly !==
+    DEFAULT_UNIFIED_SETTINGS.stackedThreadSidebarChatOnly
+      ? [gt("Thread sidebar in chat only")]
+      : []),
     ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth
       ? [gt("HTML preview width")]
       : []),
@@ -712,6 +719,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
+      chatPanelPosition: DEFAULT_UNIFIED_SETTINGS.chatPanelPosition,
+      stackedThreadSidebarChatOnly: DEFAULT_UNIFIED_SETTINGS.stackedThreadSidebarChatOnly,
       htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
       effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,

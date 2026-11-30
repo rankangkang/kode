@@ -106,6 +106,7 @@ import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 import { useTheme } from "~/hooks/useTheme";
 import { useDeviceState } from "~/state/device";
 import type { PreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
+import type { ChatPanelPosition } from "@t3tools/contracts/settings";
 import {
   newestPullRequestSummary,
   pullRequestEnvironment,
@@ -133,6 +134,7 @@ export interface RightPanelTabsHandle {
 export interface RightPanelTabsProps {
   ref?: Ref<RightPanelTabsHandle>;
   mode: PreviewPanelMode;
+  position?: ChatPanelPosition;
   maximized?: boolean;
   open?: boolean;
   keybindings: ResolvedKeybindingsConfig;
@@ -1195,7 +1197,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const gt = useGT();
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
-  const ownsDesktopTitleBar = isElectron && props.mode === "inline";
+  const ownsTitleBar =
+    props.mode === "inline" && (props.position !== "bottom" || props.maximized === true);
+  const ownsDesktopTitleBar = isElectron && ownsTitleBar;
   const browserProfiles = useBrowserDefaults().profiles;
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
@@ -1589,6 +1593,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           : gt("Workspace panel")
       }
       mode={props.mode}
+      {...(props.position !== undefined ? { position: props.position } : {})}
       {...(props.maximized !== undefined ? { maximized: props.maximized } : {})}
       {...(props.open !== undefined ? { open: props.open } : {})}
       {...(props.widthStorageKey !== undefined ? { widthStorageKey: props.widthStorageKey } : {})}
@@ -1605,10 +1610,16 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       <div
         className={cn(
           "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
-          props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-3",
+          ownsTitleBar && !props.layoutControls
+            ? props.position !== undefined
+              ? "pr-36"
+              : "pr-28"
+            : "pr-3",
           ownsDesktopTitleBar && "drag-region",
-          ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
-          props.mode === "inline" && props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+          ownsTitleBar && "wco:pr-(--workspace-native-controls-inset)",
+          ownsTitleBar &&
+            (props.maximized || props.position === "top") &&
+            COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
         )}
         data-right-panel-tabbar
       >
@@ -1807,13 +1818,22 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           </div>
         ) : null}
         {props.layoutControls}
-        {ownsDesktopTitleBar && !props.layoutControls ? (
-          <span aria-hidden className="hidden w-24 shrink-0 wco:block" />
+        {ownsTitleBar && !props.layoutControls ? (
+          <span
+            aria-hidden
+            className={cn(
+              "hidden shrink-0 wco:block",
+              props.position !== undefined ? "w-36" : "w-24",
+            )}
+          />
         ) : null}
         {ownsDesktopTitleBar ? (
           <span
             aria-hidden
-            className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+            className={cn(
+              "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] [-webkit-app-region:no-drag]",
+              props.position !== undefined ? "w-36" : "w-28",
+            )}
           />
         ) : null}
       </div>

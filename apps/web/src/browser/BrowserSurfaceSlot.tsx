@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { acquireBrowserSurface, useBrowserSurfaceStore } from "./browserSurfaceStore";
 import { observeResize } from "../lib/observeResize";
+import { useClientSettings } from "../hooks/useSettings";
 
 export function BrowserSurfaceSlot(props: {
   readonly tabId: string;
@@ -26,6 +27,7 @@ export function BrowserSurfaceSlot(props: {
     children,
   } = props;
   const presentationRef = useRef({ visible, cornerRadius, zIndex });
+  const chatPanelPosition = useClientSettings((settings) => settings.chatPanelPosition);
   const updateRef = useRef<(() => void) | null>(null);
   const [lifted, setLifted] = useState<{ zIndex: number; container: Element } | null>(null);
   const liftedRect = useBrowserSurfaceStore((state) =>
@@ -79,6 +81,8 @@ export function BrowserSurfaceSlot(props: {
     // Inline shells animate without resizing the slot, so observe the shell too.
     const panel = element.closest('[data-preview-panel-mode="inline"]');
     if (panel) observed.push(panel);
+    const chatColumn = element.closest("[data-chat-column]");
+    if (chatColumn) observed.push(chatColumn);
     // Sidebar width changes move the slot without changing its size or column offset.
     observed.push(...document.querySelectorAll('[data-slot="sidebar-gap"]'));
     const stopObserving = observeResize(observed, update);
@@ -101,6 +105,7 @@ export function BrowserSurfaceSlot(props: {
     cornerRadius,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A layoutVersion bump means the slot moved without resizing, so it re-presents at the new position.
     layoutVersion,
+    chatPanelPosition,
     visible,
     zIndex,
   ]);

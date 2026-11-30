@@ -1,16 +1,18 @@
 import {
   PanelBottomIcon,
-  PanelRightIcon,
+  SquareTerminalIcon,
   SquareMenuIcon,
   Maximize2Icon,
   Minimize2Icon,
 } from "lucide-react";
 import { useGT } from "gt-react";
+import type { ChatPanelPosition } from "@t3tools/contracts/settings";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { cn } from "~/lib/utils";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
+import { ChatPanelPositionMenu, PANEL_POSITION_ICONS } from "./KodeChatPanelLayoutMenu";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
@@ -33,6 +35,7 @@ export interface PanelLayoutControlsProps {
   rightPanelAvailable: boolean;
   rightPanelOpen: boolean;
   rightPanelShortcutLabel: string | null;
+  chatPanelPosition?: ChatPanelPosition;
   rightPanelUnavailableLabel?: string;
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
@@ -53,12 +56,16 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   rightPanelAvailable,
   rightPanelOpen,
   rightPanelShortcutLabel,
+  chatPanelPosition,
   rightPanelUnavailableLabel,
   onToggleTerminal,
   onToggleThreadPanel,
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
+  const PanelIcon = PANEL_POSITION_ICONS[chatPanelPosition ?? "right"];
+  const stacked = chatPanelPosition !== undefined && chatPanelPosition !== "right";
+  const panelToggleLabel = stacked ? gt("Toggle workspace panel") : gt("Toggle right panel");
   const threadPanelToggle = (
     <Toggle
       className="relative shrink-0 [-webkit-app-region:no-drag]"
@@ -116,7 +123,11 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             size="sm"
             disabled={!terminalAvailable}
           >
-            <PanelBottomIcon className="size-4" />
+            {chatPanelPosition === "bottom" ? (
+              <SquareTerminalIcon className="size-4" />
+            ) : (
+              <PanelBottomIcon className="size-4" />
+            )}
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
@@ -126,8 +137,12 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           label={
             rightPanelAvailable
               ? rightPanelShortcutLabel
-                ? gt("Toggle right panel ({shortcut})", { shortcut: rightPanelShortcutLabel })
-                : gt("Toggle right panel")
+                ? stacked
+                  ? gt("Toggle workspace panel ({shortcut})", {
+                      shortcut: rightPanelShortcutLabel,
+                    })
+                  : gt("Toggle right panel ({shortcut})", { shortcut: rightPanelShortcutLabel })
+                : panelToggleLabel
               : (rightPanelUnavailableLabel ?? gt("Right panel is unavailable"))
           }
           side="bottom"
@@ -136,15 +151,18 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             className="shrink-0 [-webkit-app-region:no-drag]"
             pressed={rightPanelOpen}
             onPressedChange={onToggleRightPanel}
-            aria-label={gt("Toggle right panel")}
+            aria-label={panelToggleLabel}
             data-right-panel-toggle
             variant="ghost"
             size="sm"
             disabled={!rightPanelAvailable}
           >
-            <PanelRightIcon className="size-4" />
+            <PanelIcon className="size-4" />
           </Toggle>
         </SharedTooltipTrigger>
+      ) : null}
+      {showRightPanelControl && chatPanelPosition !== undefined ? (
+        <ChatPanelPositionMenu position={chatPanelPosition} />
       ) : null}
     </div>
   );
@@ -215,7 +233,13 @@ export function WorkspaceTitlebarControls(props: {
     const toggle = controlsRef.current?.querySelector("[data-thread-panel-toggle]");
     const panel = toggle?.ownerDocument.querySelector("[data-preview-panel-mode='inline']");
     const timing = panel?.getAnimations()[0]?.effect?.getTiming();
-    if (!toggle || !panel || !timing) return;
+    if (
+      !toggle ||
+      !panel ||
+      !timing ||
+      panel.getAttribute("data-preview-panel-position") !== "right"
+    )
+      return;
     // The header's toggle was just removed, so slide this one in from where it sat.
     const headerRight = panel.getBoundingClientRect().left - THREAD_PANEL_HEADER_INSET_PX;
     const offset = headerRight - toggle.getBoundingClientRect().right;

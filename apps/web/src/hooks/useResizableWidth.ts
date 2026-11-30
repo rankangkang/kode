@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { type PointerEvent as ReactPointerEvent, useLayoutEffect, useState } from "react";
 
 import { getLocalStorageItem, setLocalStorageItem } from "./useLocalStorage";
-import { useResizeDrag } from "./useResizeDrag";
+import { type ResizeEdge, useResizeDrag } from "./useResizeDrag";
 import { useStableCallback } from "./useStableCallback";
 
 const WidthSchema = Schema.Finite;
@@ -15,7 +15,7 @@ export interface UseResizableWidthOptions {
   readonly defaultWidth: number;
   readonly minWidth: number;
   readonly maxWidth: number;
-  readonly edge: "left" | "right";
+  readonly edge: ResizeEdge;
 }
 
 export interface ResizableWidthHandlers {
@@ -27,7 +27,7 @@ export interface ResizableWidthHandlers {
   readonly onLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => void;
 }
 
-/** Uses the current default until a width is chosen; persists on drag end, not every frame. */
+/** Uses the current default until a size is chosen; persists on drag end, not every frame. */
 export function useResizableWidth(options: UseResizableWidthOptions): {
   readonly width: number;
   readonly setWidth: (width: number) => void;
@@ -43,8 +43,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
   const readWidth = (): number | null => {
     if (typeof window === "undefined") return null;
     try {
-      const stored = getLocalStorageItem(storageKey, WidthSchema);
-      return stored === null ? null : clamp(stored);
+      return getLocalStorageItem(storageKey, WidthSchema);
     } catch (error) {
       console.error("Could not read persisted panel width.", error);
       return null;

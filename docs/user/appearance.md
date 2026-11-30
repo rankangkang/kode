@@ -14,6 +14,12 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 
 Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.
 
+## Chat panel position
+
+On desktop and web, use the arrow next to the chat panel toggle or **Settings → Appearance → Chat panel position** to dock the workspace panel on the right (default), bottom, or top. Top and bottom layouts are useful on portrait monitors. Drag the divider to resize the panel; the app remembers its width and height separately. The panel still opens as a sheet if the window is too short for a vertical split.
+
+With a top or bottom split, enable **Thread sidebar in chat only** in the same arrow menu or in Appearance settings to keep the thread list alongside the conversation. The other panel then spans the full window width. Narrow windows continue to use the thread sidebar as a sheet.
+
 ## Math
 
 Turn on **Settings → Appearance → Render math** (per device) to render LaTeX in messages and Markdown previews on web, desktop, and mobile.
