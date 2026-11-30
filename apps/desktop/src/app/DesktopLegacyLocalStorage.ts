@@ -1,3 +1,5 @@
+import { T3SettingsImportDesktopAppearance } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,8 +22,10 @@ export class DesktopLegacyLocalStorage extends Context.Service<
   }
 >()("@t3tools/desktop/app/DesktopLegacyLocalStorage") {}
 
+const decodeImportedAppearance = Schema.decodeOption(T3SettingsImportDesktopAppearance);
+
 const MARKER_FILE_NAME = "v1-local-storage-imported";
-const V1_PROFILE_NAMES = ["T3 Code (Alpha)", "t3code"];
+const V1_PROFILE_NAMES = ["Kode (Alpha)", "kode"];
 
 const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -103,3 +107,44 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(DesktopLegacyLocalStorage, make);
+
+export function selectT3CodeAppearance(values: ReadonlyMap<string, string>) {
+  const theme = values.get("t3code:theme");
+  const appearance = values.get("t3code:theme-appearance-mode");
+  const followSystem = values.get("t3code:theme-follow-system");
+  const halves = values.get("t3code:theme-halves:v1");
+  const customThemes = values.get("t3code:themes:v1");
+  const decoded = Option.getOrNull(
+    decodeImportedAppearance({
+      ...(theme !== undefined && theme.length <= 128 ? { theme } : {}),
+      ...(appearance === "light" || appearance === "dark" || appearance === "system"
+        ? { appearance }
+        : followSystem === "true"
+          ? { appearance: "system" }
+          : {}),
+      ...(halves !== undefined && halves.length <= 1024 ? { halves } : {}),
+      ...(customThemes !== undefined && customThemes.length <= 2 * 1024 * 1024
+        ? { customThemes }
+        : {}),
+    }),
+  );
+  return decoded === null || Object.keys(decoded).length === 0 ? null : decoded;
+}
+
+export const readT3CodeAppearance = Effect.fn("desktop.legacyLocalStorage.readT3CodeAppearance")(
+  function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    for (const name of ["t3code-v2", "T3 Code (Alpha)", "t3code"]) {
+      const source = path.join(environment.appDataDirectory, name, "Local Storage", "leveldb");
+      if (!(yield* fs.exists(path.join(source, "CURRENT")))) continue;
+      const values = yield* readChromiumLocalStorage(
+        source,
+        ElectronProtocol.getDesktopUrl(false).replace(/\/$/, ""),
+      );
+      return selectT3CodeAppearance(values);
+    }
+    return null;
+  },
+);

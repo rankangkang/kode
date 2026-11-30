@@ -180,6 +180,11 @@ export class EnvironmentThemeService extends Context.Service<
         | { readonly appearance: Exclude<DefaultAppearancePreference, ""> },
     ) => Effect.Effect<void, EnvironmentThemeRefusedError | EnvironmentThemeNotSelectedError>;
 
+    readonly importTheme: (
+      themeId: string,
+      theme: EnvironmentThemeFile,
+    ) => Effect.Effect<void, EnvironmentThemeRefusedError>;
+
     /** Subscribes before reading to retain changes during connection. */
     readonly streamChanges: Stream.Stream<ReadonlyArray<EnvironmentTheme>>;
   }
@@ -417,7 +422,7 @@ const make = Effect.gen(function* () {
   /** Callers hold `publishSemaphore`. Succeeds with the effect that undoes this publish. */
 
   const publish = Effect.fnUntraced(function* (themeId: string, file: EnvironmentThemeFile) {
-    if (UNPUBLISHABLE_THEME_IDS.has(themeId)) {
+    if (!isEnvironmentThemeId(themeId) || UNPUBLISHABLE_THEME_IDS.has(themeId)) {
       return yield* new EnvironmentThemeRefusedError({ themeId, problem: INVALID_ID });
     }
     if (!environmentThemeFileHasColors(file)) {
@@ -553,6 +558,13 @@ const make = Effect.gen(function* () {
   });
 
   return {
+    importTheme: Effect.fn("EnvironmentThemeService.importTheme")(function* (themeId, theme) {
+      yield* publish(themeId, theme).pipe(
+        Effect.asVoid,
+        publishSemaphore.withPermits(1),
+        Effect.scoped,
+      );
+    }),
     current: Effect.map(refresh, (state) => state.themes),
     read,
     apply,

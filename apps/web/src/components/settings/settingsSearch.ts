@@ -68,6 +68,7 @@ export interface SettingsSearchItem {
   readonly localBackendManagementOnly?: boolean;
   readonly localEnvironmentOnly?: boolean;
   readonly primaryEnvironmentOnly?: boolean;
+  readonly t3SettingsImportOnly?: boolean;
   readonly wslAvailableOnly?: boolean;
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
@@ -93,6 +94,7 @@ export interface SettingsSearchAvailability {
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
+  readonly hasT3SettingsImport?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
 }
 
@@ -781,6 +783,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Thread notifications"),
     to: "/settings/general",
     searchTerms: [msg("notification sound alert completion input approval desktop")],
+  },
+  {
+    id: "import-t3-code-settings",
+    title: msg("Import from T3 Code"),
+    to: "/settings/general",
+    searchTerms: [msg("migration transfer migrate configuration preferences")],
+    primaryEnvironmentOnly: true,
+    t3SettingsImportOnly: true,
   },
   {
     id: "in-app-notifications",
@@ -1706,6 +1716,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.localBackendManagementOnly || availability.canManageLocalBackend) &&
       (!item.localEnvironmentOnly || !availability.localEnvironmentDisabled) &&
       (!item.primaryEnvironmentOnly || availability.hasPrimaryEnvironment === true) &&
+      (!item.t3SettingsImportOnly || availability.hasT3SettingsImport === true) &&
       (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&

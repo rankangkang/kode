@@ -17,6 +17,7 @@ import {
   getStoredCustomThemeCollection,
   invalidateCustomThemes,
   installCustomTheme,
+  importStoredCustomThemes,
   parseThemeFile,
   parseThemeHalves,
   publishedThemeDefinitions,
@@ -437,6 +438,50 @@ describe("theme files", () => {
     expect(setItem).toHaveBeenCalledTimes(1);
     expect(JSON.parse(stored.get(CUSTOM_THEMES_STORAGE_KEY) ?? "[]")[0]).toEqual(personalTheme);
 
+    vi.unstubAllGlobals();
+    invalidateCustomThemes();
+  });
+
+  it("imports valid stored themes by ID without changing other local themes", () => {
+    const personal = {
+      id: "personal",
+      label: "Personal",
+      appearance: "dark",
+      colors: { canvas: "#0d1117" },
+      futureMetadata: true,
+    };
+    const old = { id: "from-t3", label: "Old", appearance: "light", colors: { canvas: "#fff" } };
+    let stored = JSON.stringify([personal, old]);
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: () => stored,
+        setItem: (_key: string, value: string) => {
+          stored = value;
+        },
+      },
+    });
+    invalidateCustomThemes();
+    const result = importStoredCustomThemes(
+      JSON.stringify([
+        { ...old, label: "Imported" },
+        { id: "new-theme", label: "New", appearance: "dark", colors: { canvas: "#123456" } },
+        { id: "light", label: "Reserved", appearance: "light", colors: {} },
+        {
+          id: "remote-css",
+          label: "Remote",
+          appearance: "dark",
+          colors: {},
+          css: '@import "https://invalid.example/style.css";',
+        },
+      ]),
+    );
+    expect(result).toEqual({ count: 2, skipped: 2 });
+    expect(JSON.parse(stored)[0]).toEqual(personal);
+    expect(getCustomThemes().map(({ id, label }) => [id, label])).toEqual([
+      ["personal", "Personal"],
+      ["from-t3", "Imported"],
+      ["new-theme", "New"],
+    ]);
     vi.unstubAllGlobals();
     invalidateCustomThemes();
   });

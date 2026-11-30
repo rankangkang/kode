@@ -440,6 +440,13 @@ import {
   TextGeneratorError,
 } from "./settings.ts";
 import {
+  T3SettingsImportError,
+  T3SettingsImportPreview,
+  T3SettingsImportResult,
+  T3SettingsImportSelection,
+  T3SettingsImportSource,
+} from "./settingsImport.ts";
+import {
   WorkflowAnswerInput,
   WorkflowRequestError,
   WorkflowDefinitionChangeResult,
@@ -636,6 +643,8 @@ export const WS_METHODS = {
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  serverInspectT3Settings: "server.inspectT3Settings",
+  serverImportT3Settings: "server.importT3Settings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
@@ -1074,6 +1083,18 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   }),
   success: ServerSettings,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsServerInspectT3SettingsRpc = Rpc.make(WS_METHODS.serverInspectT3Settings, {
+  payload: T3SettingsImportSource,
+  success: Schema.NullOr(T3SettingsImportPreview),
+  error: Schema.Union([T3SettingsImportError, EnvironmentAuthorizationError]),
+});
+
+const WsServerImportT3SettingsRpc = Rpc.make(WS_METHODS.serverImportT3Settings, {
+  payload: T3SettingsImportSelection,
+  success: T3SettingsImportResult,
+  error: Schema.Union([T3SettingsImportError, EnvironmentAuthorizationError]),
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2598,6 +2619,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsServerInspectT3SettingsRpc,
+  WsServerImportT3SettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsPeerLinksLinkRpc,

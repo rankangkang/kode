@@ -34,6 +34,7 @@ import { m } from "./i18n/messages";
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
+import { themeCssLoadsRemoteFiles } from "@t3tools/shared/themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
 export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
@@ -1367,6 +1368,26 @@ function storedThemeHasCollectionId(storedTheme: unknown, collectionId: string):
     isRecord(storedTheme.collection) &&
     storedTheme.collection.id === collectionId
   );
+}
+
+export function importStoredCustomThemes(raw: string): { count: number; skipped: number } {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error("Invalid theme library");
+  const imported = parseStoredThemes(parsed).filter(
+    (theme) => !theme.css || !themeCssLoadsRemoteFiles(theme.css),
+  );
+  if (imported.length > 0) {
+    const ids = new Set(imported.map(({ id }) => id));
+    const library = readWritableCustomThemeLibrary();
+    const next = [
+      ...library.storedThemes.filter(
+        (theme) => !isRecord(theme) || typeof theme.id !== "string" || !ids.has(theme.id),
+      ),
+      ...imported,
+    ];
+    saveCustomThemes(next, parseStoredThemes(next));
+  }
+  return { count: imported.length, skipped: parsed.length - imported.length };
 }
 
 export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {

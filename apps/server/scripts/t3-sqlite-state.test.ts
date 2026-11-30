@@ -45,6 +45,24 @@ it.layer(NodeServices.layer)("t3-sqlite-state", (it) => {
     }),
   );
 
+  it.effect("protects both default application homes from fixture mutations", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "kode-sqlite-state-homes-" });
+      for (const name of [".t3", ".kode"]) {
+        const baseDir = path.join(home, name);
+        yield* createFixtureDatabase(baseDir);
+        const error = yield* runSqliteState({
+          operation: "exec",
+          baseDir,
+          sql: "DELETE FROM fixtures",
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.equal(error._tag, "SqliteStateSharedHomeMutationError");
+      }
+    }),
+  );
+
   it.effect.skipIf(!symlinksSupported)(
     "backs up isolated state before writes and refuses the shared home",
     () =>
