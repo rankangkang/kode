@@ -458,7 +458,9 @@ export const make = Effect.gen(function* () {
             const isListable = (resolved: string) =>
               isSameOrInside(root, resolved)
                 ? !path.relative(root, resolved).split(path.sep).includes(".git")
-                : !isNetworkPath(resolved) && !resolved.split(path.sep).includes(".git");
+                : input.workspaceOnly !== true &&
+                  !isNetworkPath(resolved) &&
+                  !resolved.split(path.sep).includes(".git");
             const directory = await NodeFSP.realpath(target.absolutePath);
             const relative = path.relative(root, directory);
             if (!isListable(directory) || target.relativePath.split("/").includes(".git")) {

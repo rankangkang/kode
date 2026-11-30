@@ -51,6 +51,7 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
+import { requestWorkspaceClose } from "./WorkspaceClose.ts";
 
 const TITLEBAR_HEIGHT = 40;
 
@@ -880,8 +881,26 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    window.on("close", () => {
+    let closeApproved = false;
+    let preparingClose = false;
+    window.on("close", (event) => {
       runFork(flushBoundsPersist);
+      if (!closeApproved) {
+        event.preventDefault();
+        if (preparingClose) return;
+        preparingClose = true;
+        void requestWorkspaceClose(
+          window,
+          environment.platform === "darwin" ? "window" : "quit",
+        ).then((allowed) => {
+          preparingClose = false;
+          if (!allowed || window.isDestroyed()) return;
+          closeApproved = true;
+          window.close();
+          closeApproved = false;
+        });
+        return;
+      }
     });
 
     if (environment.platform === "darwin") {

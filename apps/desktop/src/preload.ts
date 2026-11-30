@@ -103,7 +103,27 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
   return result as Awaited<ReturnType<DesktopBridge["ensureSshEnvironment"]>>;
 }
 
+let workspaceCloseHandler: ((reason: "window" | "quit") => Promise<boolean>) | undefined;
+ipcRenderer.on(IpcChannels.PREPARE_WORKSPACE_CLOSE_CHANNEL, (event, reason: unknown) => {
+  const port = event.ports[0];
+  if (!port || (reason !== "window" && reason !== "quit")) return;
+  port.postMessage("ready");
+  void Promise.resolve()
+    .then(() => workspaceCloseHandler?.(reason) ?? true)
+    .then(
+      (allowed) => port.postMessage(allowed),
+      () => port.postMessage(false),
+    )
+    .finally(() => port.close());
+});
+
 contextBridge.exposeInMainWorld("desktopBridge", {
+  onPrepareWorkspaceClose: (listener) => {
+    workspaceCloseHandler = listener;
+    return () => {
+      if (workspaceCloseHandler === listener) workspaceCloseHandler = undefined;
+    };
+  },
   getDatabaseMigrationProgress: () =>
     ipcRenderer.invoke(IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL),
   getAppBranding: () => {

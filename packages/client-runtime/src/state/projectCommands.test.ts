@@ -184,44 +184,52 @@ describe("readFile", () => {
 });
 
 describe("writeFile metadata", () => {
-  it.effect("retires a saved overlay after an equal read succeeds, preserving newer drafts", () =>
-    Effect.gen(function* () {
-      const h = yield* makeHarness();
-      const target = { environmentId: ENVIRONMENT_ID, cwd: "/repo", relativePath: "foo" };
-      const query = h.commands.readFile({
-        environmentId: ENVIRONMENT_ID,
-        input: { cwd: target.cwd, relativePath: target.relativePath },
-      });
-      h.registry.mount(query);
-      const read = () => AtomRegistry.getResult(h.registry, query, { suspendOnWaiting: true });
-      const original = yield* read();
-      const overlay = h.commands.optimisticFile(target);
-      h.registry.mount(overlay);
-      const saved = { ...original, contents: "saved" };
-      h.registry.set(overlay, { data: saved, saved: true, confirmingQuery: query });
-      h.readResponse.wait = Effect.fail(
-        new ProjectReadFileError({
-          cwd: "/repo",
-          relativePath: "foo",
-          failure: "operation_failed",
-        }),
-      );
-      h.registry.refresh(query);
-      yield* Effect.exit(read());
-      expect(h.registry.get(overlay)?.data.contents).toBe("saved");
+  it.effect.each([false, true])(
+    "retires a saved overlay after a successful read, preserving newer drafts (guarded: %s)",
+    (guarded) =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const target = { environmentId: ENVIRONMENT_ID, cwd: "/repo", relativePath: "foo" };
+        const query = h.commands.readFile({
+          environmentId: ENVIRONMENT_ID,
+          input: {
+            cwd: target.cwd,
+            relativePath: target.relativePath,
+            ...(guarded ? { allowMissing: true, includeRevision: true } : {}),
+          },
+        });
+        h.registry.mount(query);
+        const read = () => AtomRegistry.getResult(h.registry, query, { suspendOnWaiting: true });
+        const original = yield* read();
+        const overlay = h.commands.optimisticFile(target);
+        h.registry.mount(overlay);
+        const saved = { ...original, contents: "saved" };
+        h.registry.set(overlay, { data: saved, saved: true, confirmingQuery: query });
+        h.readResponse.wait = Effect.fail(
+          new ProjectReadFileError({
+            cwd: "/repo",
+            relativePath: "foo",
+            failure: "operation_failed",
+          }),
+        );
+        h.registry.refresh(query);
+        yield* Effect.exit(read());
+        expect(h.registry.get(overlay)?.data.contents).toBe("saved");
 
-      h.readResponse.wait = Effect.void;
-      h.registry.refresh(query);
-      const refreshed = yield* read();
-      // The production query shares equal file values across this failed confirmation.
-      expect(refreshed).toBe(original);
-      expect(h.registry.get(overlay)).toBeNull();
+        h.readResponse.wait = Effect.void;
+        if (guarded) h.readResponse.contents = "changed on disk after save";
+        h.registry.refresh(query);
+        const refreshed = yield* read();
+        // The production query shares equal file values across this failed confirmation.
+        if (guarded) expect(refreshed.contents).toBe("changed on disk after save");
+        else expect(refreshed).toBe(original);
+        expect(h.registry.get(overlay)).toBeNull();
 
-      h.registry.set(overlay, { data: { ...saved, contents: "newer draft" }, saved: false });
-      h.registry.refresh(query);
-      yield* read();
-      expect(h.registry.get(overlay)?.data.contents).toBe("newer draft");
-    }),
+        h.registry.set(overlay, { data: { ...saved, contents: "newer draft" }, saved: false });
+        h.registry.refresh(query);
+        yield* read();
+        expect(h.registry.get(overlay)?.data.contents).toBe("newer draft");
+      }),
   );
 
   it.effect.each([true, false])(

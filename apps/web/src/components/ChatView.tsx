@@ -158,6 +158,10 @@ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection
 import { useStore } from "zustand";
 import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
+import { resolveFilePreviewPath } from "./files/filePreviewMode";
+import { workspaceFileSaves } from "./files/workspaceFileDisk";
+import { workspaceFileSaveKey } from "./files/workspaceFileSaves";
+import { confirmWorkspaceFileClose } from "./files/workspaceFileClose";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -1281,7 +1285,7 @@ export default function ChatView(props: ChatViewProps) {
   const [pendingFileSurfaceIdsByProject, setPendingFileSurfaceIdsByProject] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());
-  const pendingFileSurfaceIds = activeProjectKey
+  const legacyPendingFileSurfaceIds = activeProjectKey
     ? (pendingFileSurfaceIdsByProject.get(activeProjectKey) ?? EMPTY_PENDING_FILE_SURFACE_IDS)
     : EMPTY_PENDING_FILE_SURFACE_IDS;
   const handleFilePendingChange = (relativePath: string, pending: boolean) => {
@@ -1902,6 +1906,30 @@ export default function ChatView(props: ChatViewProps) {
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadWorktreePath = activeThread?.worktreePath ?? null;
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
+  const pendingFileSurfaceIds = useStore(
+    workspaceFileSaves.store,
+    useShallow((entries) => {
+      if (!activeThreadRef || !activeWorkspaceRoot) return legacyPendingFileSurfaceIds;
+      const ids = new Set(legacyPendingFileSurfaceIds);
+      for (const surface of renderedRightPanelSurfaces) {
+        if (surface.kind !== "file" || surface.attachment) continue;
+        const relativePath = resolveFilePreviewPath(surface.relativePath, activeWorkspaceRoot);
+        if (
+          relativePath &&
+          entries.get(
+            workspaceFileSaveKey({
+              environmentId: activeThreadRef.environmentId,
+              cwd: activeWorkspaceRoot,
+              relativePath,
+            }),
+          )?.draft != null
+        ) {
+          ids.add(surface.id);
+        }
+      }
+      return ids;
+    }),
+  );
   const activeTerminalLaunchContext =
     terminalUiLaunchContext?.threadId === activeThreadId ? terminalUiLaunchContext : null;
   const liveIsGitRepo = gitStatusQuery.data?.isRepo;
@@ -2223,6 +2251,23 @@ export default function ChatView(props: ChatViewProps) {
   } = useRightPanelSurfaceClose({
     threadRef: activeThreadRef,
     terminalLabelsById: activeTerminalLabelsById,
+    confirmFiles: (surfaces) => {
+      if (!activeThreadRef || !activeWorkspaceRoot) return undefined;
+      const targets = surfaces.flatMap((surface) => {
+        if (surface.kind !== "file" || surface.attachment) return [];
+        const relativePath = resolveFilePreviewPath(surface.relativePath, activeWorkspaceRoot);
+        if (!relativePath) return [];
+        const target = {
+          environmentId: activeThreadRef.environmentId,
+          cwd: activeWorkspaceRoot,
+          relativePath,
+        };
+        return workspaceFileSaves.store.getState().get(workspaceFileSaveKey(target))?.draft != null
+          ? [target]
+          : [];
+      });
+      return targets.length > 0 ? confirmWorkspaceFileClose(targets) : undefined;
+    },
   });
   const closeRightPanelSurfaceStable = closeRightPanelSurface;
   const persistThreadSettingsForNextTurn = async (input: {
@@ -2567,6 +2612,7 @@ export default function ChatView(props: ChatViewProps) {
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
     addFilesSurfaceStable,
+    addCodeEditorSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     closePreviewPanelStable,
@@ -3480,6 +3526,7 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelContent = activeThreadRef ? (
     <RightPanelSurfaceContent
       surface={renderedRightPanelSurface}
+      surfaces={renderedRightPanelSurfaces}
       activeSurfaceId={activeRightPanelSurface?.id ?? null}
       threadRef={activeThreadRef}
       environmentId={activeThread.environmentId}
@@ -4332,6 +4379,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddTerminal={addTerminalSurfaceStable}
           onAddDiff={addDiffSurfaceStable}
           onAddFiles={addFilesSurfaceStable}
+          onAddCodeEditor={addCodeEditorSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
@@ -4340,6 +4388,7 @@ export default function ChatView(props: ChatViewProps) {
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}
           filesAvailable={activeProject !== null}
+          codeEditorAvailable={activeProject !== null}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}

@@ -29,7 +29,14 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { runStream, subscribe, subscribeDynamicWithSession, refreshVcsBranch } from "./client.ts";
+import {
+  requestGuardedProjectWrite,
+  RpcPermissionGuard,
+  runStream,
+  subscribe,
+  subscribeDynamicWithSession,
+  refreshVcsBranch,
+} from "./client.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -581,6 +588,56 @@ it.effect.each([true, false])(
         ),
       ).toBeUndefined();
       expect(inputs).toEqual(supported ? [{ cwd: "/repo" }] : []);
+    }),
+);
+
+it.effect.each([true, false])(
+  "only sends guarded project writes to hosts advertising the capability (%s)",
+  (supported) =>
+    Effect.gen(function* () {
+      const { activeSession, supervisor } = yield* makeHarness();
+      let calls = 0;
+      const client = {
+        [WS_METHODS.projectsWriteFile]: () =>
+          Effect.sync(() => {
+            calls += 1;
+            return { relativePath: "foo", revision: "b".repeat(64) };
+          }),
+      } as unknown as WsRpcProtocolClient;
+      yield* SubscriptionRef.set(
+        activeSession,
+        Option.some({
+          ...session(client),
+          initialConfig: Effect.succeed({
+            environment: { capabilities: supported ? { guardedProjectWrites: true } : {} },
+          } as ServerConfig),
+        }),
+      );
+
+      const result = yield* requestGuardedProjectWrite({
+        cwd: "/repo",
+        relativePath: "foo",
+        contents: "new",
+        expectedRevision: "a".repeat(64),
+      }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+        Effect.exit,
+      );
+
+      if (supported) {
+        expect(result._tag).toBe("Success");
+        expect(calls).toBe(1);
+      } else {
+        expect(result._tag).toBe("Failure");
+        if (result._tag === "Failure") {
+          expect(Cause.squash(result.cause)).toMatchObject({
+            _tag: "EnvironmentRpcUnavailableError",
+            message: "The connected host does not support guarded project writes.",
+          });
+        }
+        expect(calls).toBe(0);
+      }
     }),
 );
 

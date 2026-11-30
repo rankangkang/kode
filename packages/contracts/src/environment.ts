@@ -111,6 +111,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   storageCleanup: Schema.optionalKey(Schema.Boolean),
   storageCleanupRun: Schema.optionalKey(Schema.Boolean),
   databaseStorage: Schema.optionalKey(Schema.Boolean),
+  editorTools: Schema.optionalKey(Schema.Boolean),
+  /** Older Kode servers advertised the editor tools under this name. */
+  editorPlugins: Schema.optionalKey(Schema.Boolean),
+  guardedProjectWrites: Schema.optionalKey(Schema.Boolean),
+  workspaceFileChanges: Schema.optionalKey(Schema.Boolean),
+  workspaceEntryMutations: Schema.optionalKey(Schema.Boolean),
   otlpEndpointCheck: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.checkSecretSource`; hide the secret check where it is absent. */
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),

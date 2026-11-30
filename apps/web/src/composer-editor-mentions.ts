@@ -8,6 +8,7 @@ import {
   type ComposerInlineToken,
 } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "~/markdown/wordsHast";
+import { collectEditorSelections, type EditorSelection } from "~/editor/editorSelection";
 
 export type ComposerPromptSegment =
   | {
@@ -17,6 +18,7 @@ export type ComposerPromptSegment =
   | {
       type: "mention";
       path: string;
+      selection?: EditorSelection;
       source: string;
     }
   | {
@@ -107,18 +109,30 @@ export function collectComposerPromptInlineTokens(text: string) {
       : [...inlineTokens, ...models].sort((left, right) => left.start - right.start);
   const citations = collectAssistantCitations(text);
   const references = collectComposerContextReferences(text);
-  if (citations.length === 0 && references.length === 0) return tokens;
+  const selections = collectEditorSelections(text);
+  if (citations.length === 0 && references.length === 0 && selections.length === 0) return tokens;
 
   // An unfinished @ mention can otherwise consume the start of a link label.
   const links = [
     ...citations.map((match) => ({ ...match, type: "citation" as const })),
     ...references.map((match) => ({ ...match, type: "context-reference" as const })),
   ];
-  return [
+  const nonSelectionTokens = [
     ...tokens.filter(
       (token) => !links.some((link) => token.start < link.end && token.end > link.start),
     ),
     ...links,
+  ];
+  return [
+    ...nonSelectionTokens.filter(
+      (token) =>
+        !selections.some((selection) => token.start < selection.end && token.end > selection.start),
+    ),
+    ...selections.map((match) => ({
+      ...match,
+      value: match.selection.path,
+      type: "editor-selection" as const,
+    })),
   ].sort((left, right) => left.start - right.start);
 }
 
@@ -149,11 +163,12 @@ function splitPromptTextIntoComposerSegments(text: string): ComposerPromptSegmen
         label: match.label,
         source: match.source,
       });
-    } else if (match.type === "mention") {
+    } else if (match.type === "mention" || match.type === "editor-selection") {
       segments.push({
         type: "mention",
         path: match.value,
         source: match.source,
+        ...(match.type === "editor-selection" ? { selection: match.selection } : {}),
       });
     } else if (match.type === "model") {
       segments.push({

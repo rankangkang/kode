@@ -10,6 +10,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import { makeFakeWslHost } from "../testUtils/fakeWsl.ts";
@@ -615,6 +617,41 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
     );
   });
 
+  describe("watchFile", () => {
+    it.effect("observes in-place writes, atomic replacements, deletion, and recreation", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const service = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const cwd = yield* makeTempDir;
+        const file = path.join(cwd, "entry.txt");
+        const input = { cwd, relativePath: "entry.txt" };
+        yield* fs.writeFileString(file, "initial");
+
+        const changes = yield* service.watchFile(input).pipe(Stream.toQueue({ capacity: 1 }));
+        yield* Queue.take(changes);
+
+        yield* fs.writeFileString(file, "updated");
+        yield* Queue.take(changes);
+        expect((yield* service.readFile(input)).contents).toBe("updated");
+
+        const replacement = path.join(cwd, ".entry.txt.new");
+        yield* fs.writeFileString(replacement, "replaced");
+        yield* fs.rename(replacement, file);
+        yield* Queue.take(changes);
+        expect((yield* service.readFile(input)).contents).toBe("replaced");
+
+        yield* fs.remove(file);
+        yield* Queue.take(changes);
+        expect((yield* service.readFile({ ...input, allowMissing: true })).exists).toBe(false);
+
+        yield* fs.writeFileString(file, "restored");
+        yield* Queue.take(changes);
+        expect((yield* service.readFile(input)).contents).toBe("restored");
+      }),
+    );
+  });
+
   describe("writeFile", () => {
     it.effect("rejects writes outside a known workspace", () =>
       Effect.gen(function* () {
@@ -646,6 +683,81 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           .pipe(Effect.flip);
 
         expect(error).toBeInstanceOf(WorkspacePaths.WorkspacePathOutsideRootError);
+      }),
+    );
+
+    it.effect("rejects a guarded write after the file changes", () =>
+      Effect.gen(function* () {
+        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "src/main.ts", "export const before = true;\n");
+
+        const initial = yield* workspaceFileSystem.readFile({
+          cwd,
+          relativePath: "src/main.ts",
+          includeRevision: true,
+        });
+        expect(initial.revision).toMatch(/^[0-9a-f]{64}$/);
+
+        const written = yield* workspaceFileSystem.writeFile({
+          cwd,
+          relativePath: "src/main.ts",
+          contents: "export const editor = true;\n",
+          expectedRevision: initial.revision!,
+        });
+        expect(written.revision).toMatch(/^[0-9a-f]{64}$/);
+
+        const conflict = yield* workspaceFileSystem
+          .writeFile({
+            cwd,
+            relativePath: "src/main.ts",
+            contents: "export const stale = true;\n",
+            expectedRevision: initial.revision!,
+          })
+          .pipe(Effect.flip);
+        expect(conflict).toMatchObject({
+          relativePath: "src/main.ts",
+          expectedRevision: initial.revision,
+        });
+        expect(yield* fileSystem.readFileString(cwd + "/src/main.ts")).toBe(
+          "export const editor = true;\n",
+        );
+      }),
+    );
+
+    it.effect("does not recreate a file after a guarded read is deleted", () =>
+      Effect.gen(function* () {
+        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "src/main.ts", "export const before = true;\n");
+
+        const initial = yield* workspaceFileSystem.readFile({
+          cwd,
+          relativePath: "src/main.ts",
+          includeRevision: true,
+        });
+        yield* fileSystem.remove(`${cwd}/src/main.ts`);
+
+        const conflict = yield* workspaceFileSystem
+          .writeFile({
+            cwd,
+            relativePath: "src/main.ts",
+            contents: "export const recreated = true;\n",
+            expectedRevision: initial.revision!,
+          })
+          .pipe(Effect.flip);
+        expect(conflict).toMatchObject({
+          relativePath: "src/main.ts",
+          expectedRevision: initial.revision,
+        });
+        if (conflict._tag === "WorkspaceFileRevisionConflictError") {
+          expect(conflict.actualRevision).toBeUndefined();
+        } else {
+          throw new Error(`Expected a revision conflict, got ${conflict._tag}`);
+        }
+        expect(yield* fileSystem.exists(`${cwd}/src/main.ts`)).toBe(false);
       }),
     );
 
@@ -954,6 +1066,113 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           yield* workspaceFileSystem.writeFile({ cwd, relativePath, contents: "ok\n" });
           expect(yield* fileSystem.readFileString(path.join(cwd, relativePath))).toBe("ok\n");
         }
+      }),
+    );
+  });
+
+  describe("mutateEntry", () => {
+    it.effect("creates, renames, copies, moves, and deletes workspace entries", () =>
+      Effect.gen(function* () {
+        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+
+        expect(
+          yield* workspaceFileSystem.mutateEntry({
+            cwd,
+            operation: "create-directory",
+            relativePath: "src",
+          }),
+        ).toEqual({ operation: "create-directory", relativePath: "src", kind: "directory" });
+        expect(
+          yield* workspaceFileSystem.mutateEntry({
+            cwd,
+            operation: "create-file",
+            relativePath: "src/index.ts",
+            contents: "export {}\n",
+          }),
+        ).toEqual({ operation: "create-file", relativePath: "src/index.ts", kind: "file" });
+
+        expect(
+          yield* workspaceFileSystem.mutateEntry({
+            cwd,
+            operation: "rename",
+            relativePath: "src/index.ts",
+            targetPath: "src/main.ts",
+          }),
+        ).toEqual({
+          operation: "rename",
+          relativePath: "src/index.ts",
+          targetPath: "src/main.ts",
+          kind: "file",
+        });
+        expect(
+          yield* workspaceFileSystem.mutateEntry({
+            cwd,
+            operation: "copy",
+            relativePath: "src/main.ts",
+            targetPath: "copy.ts",
+          }),
+        ).toEqual({
+          operation: "copy",
+          relativePath: "src/main.ts",
+          targetPath: "copy.ts",
+          kind: "file",
+        });
+        expect(yield* fileSystem.readFileString(path.join(cwd, "copy.ts"))).toBe("export {}\n");
+        expect(
+          yield* workspaceFileSystem.mutateEntry({
+            cwd,
+            operation: "copy",
+            relativePath: "src",
+            targetPath: "src-copy",
+          }),
+        ).toMatchObject({ operation: "copy", targetPath: "src-copy", kind: "directory" });
+        expect(yield* fileSystem.readFileString(path.join(cwd, "src-copy", "main.ts"))).toBe(
+          "export {}\n",
+        );
+
+        expect(
+          yield* workspaceFileSystem.mutateEntry({
+            cwd,
+            operation: "move",
+            relativePath: "copy.ts",
+            targetPath: "moved.ts",
+          }),
+        ).toMatchObject({ operation: "move", targetPath: "moved.ts", kind: "file" });
+        expect(yield* fileSystem.exists(path.join(cwd, "copy.ts"))).toBe(false);
+
+        expect(
+          yield* workspaceFileSystem.mutateEntry({
+            cwd,
+            operation: "delete",
+            relativePath: "moved.ts",
+          }),
+        ).toEqual({ operation: "delete", relativePath: "moved.ts", kind: "file" });
+        expect(yield* fileSystem.exists(path.join(cwd, "moved.ts"))).toBe(false);
+      }),
+    );
+
+    it.effect("does not overwrite an existing copy target", () =>
+      Effect.gen(function* () {
+        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "source.txt", "source\n");
+        yield* writeTextFile(cwd, "target.txt", "target\n");
+
+        const error = yield* workspaceFileSystem
+          .mutateEntry({
+            cwd,
+            operation: "copy",
+            relativePath: "source.txt",
+            targetPath: "target.txt",
+          })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({ failure: "already_exists" });
+        expect(yield* fileSystem.readFileString(path.join(cwd, "target.txt"))).toBe("target\n");
       }),
     );
   });

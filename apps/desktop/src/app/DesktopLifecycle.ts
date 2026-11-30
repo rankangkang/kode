@@ -22,6 +22,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { requestWorkspaceClose } from "../window/WorkspaceClose.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
   "DesktopLifecycleRelaunchError",
@@ -105,7 +106,7 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 );
 
 interface QuitState {
-  phase: "running" | "waiting" | "allowed";
+  phase: "running" | "preparing" | "waiting" | "allowed";
   waitingSinceNanos: bigint;
 }
 
@@ -163,10 +164,20 @@ function handleBeforeQuit(
     void runEffect(exitIfShutdownStalled(quit, "before-quit"));
     return;
   }
+  if (quit.phase === "preparing") return;
+  quit.phase = "preparing";
   void runEffect(
     Effect.gen(function* () {
       const state = yield* DesktopState.DesktopState;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
+      const main = yield* electronWindow.main;
+      if (
+        Option.isSome(main) &&
+        !(yield* Effect.promise(() => requestWorkspaceClose(main.value, "quit")))
+      ) {
+        yield* electronWindow.reveal(main.value);
+        return;
+      }
       yield* startWaitingForShutdown(quit);
       yield* Ref.set(state.quitting, true);
       yield* logLifecycleInfo("before-quit received");
@@ -179,6 +190,10 @@ function handleBeforeQuit(
       );
     }).pipe(Effect.withSpan("desktop.lifecycle.beforeQuit")),
   ).finally(() => {
+    if (quit.phase === "preparing") {
+      quit.phase = "running";
+      return;
+    }
     quit.phase = "allowed";
     void runEffect(
       Effect.gen(function* () {

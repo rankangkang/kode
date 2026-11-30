@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { ReactElement } from "react";
 
+import { editorSelectionLabel } from "~/editor/editorSelection";
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {
@@ -89,7 +90,11 @@ export function CollapsedComposerPromptPreview(props: {
             key={key}
             kind="mention"
             icon={<PierreEntryIcon pathValue={segment.path} kind="file" theme={props.theme} />}
-            label={fileDisplayName(segment.path)}
+            label={
+              segment.selection
+                ? editorSelectionLabel(segment.selection)
+                : fileDisplayName(segment.path)
+            }
           />
         );
       case "context-reference": {

@@ -11,11 +11,21 @@ import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
+import {
+  restoreWorkspaceFileDrafts,
+  workspaceFileDraftBackups,
+} from "./components/files/workspaceFileDisk";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
 const router = startAppServices();
+
+window.addEventListener("beforeunload", (event) => {
+  if (!workspaceFileDraftBackups.hasPendingChanges()) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
 
@@ -33,6 +43,7 @@ export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
   // Chained so settings have usually hydrated; English resolves without a chunk load.
   router.load().then(whenLocaleReady),
+  restoreWorkspaceFileDrafts(),
 ])
   .then(([ManagedAuthShell]) => {
     // Route chunk failures resolve router.load() and surface later through the error boundary.

@@ -1523,6 +1523,18 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    readerDocument: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:editor:revision",
+      tag: WS_METHODS.editorReadRevision,
+    }),
+    readerBlame: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:editor:blame",
+      tag: WS_METHODS.editorBlame,
+    }),
+    queryReaderLanguage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:editor:language-query",
+      tag: WS_METHODS.editorQueryLanguage,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

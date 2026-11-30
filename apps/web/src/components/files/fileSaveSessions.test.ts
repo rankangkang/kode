@@ -3,11 +3,8 @@ import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  createFileSaveSessions,
-  type FileSaveSessionDeps,
-  type FileSaveTarget,
-} from "./fileSaveSessions";
+import { createFileSaveSessions, type FileSaveSessionDeps } from "./fileSaveSessions";
+import type { FileSaveTarget } from "./workspaceFileSaves";
 
 const target: FileSaveTarget = {
   environmentId: EnvironmentId.make("file-save-sessions"),

@@ -19,7 +19,8 @@ import {
   type EnvironmentRpcInput,
   type EnvironmentRpcSuccess,
   request,
-  requestGuarded,
+  requestGuardedEntryMutation,
+  requestGuardedProjectWrite,
 } from "../rpc/client.ts";
 import type { EnvironmentProject } from "./models.ts";
 import {
@@ -27,6 +28,7 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -69,6 +71,16 @@ function writtenFilePaths(
       resolveWorkspaceFilePath(path, input.cwd),
     ),
   );
+}
+
+function mutatedEntryPaths(
+  input: EnvironmentRpcInput<typeof WS_METHODS.projectsMutateEntry>,
+  result: EnvironmentRpcSuccess<typeof WS_METHODS.projectsMutateEntry>,
+) {
+  const paths = [result.relativePath, input.relativePath];
+  if ("targetPath" in input) paths.push(input.targetPath);
+  if (result.targetPath !== undefined) paths.push(result.targetPath);
+  return new Set(paths.map((path) => resolveWorkspaceFilePath(path, input.cwd)));
 }
 
 export class ScratchProjectNotLoadedError extends Schema.TaggedError<ScratchProjectNotLoadedError>()(
@@ -171,6 +183,16 @@ export function createProjectEnvironmentAtoms<R, E>(
       staleTimeMs: 15_000,
     }),
     readFile,
+    watchFile: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:projects:watch-file",
+      tag: WS_METHODS.projectsWatchFile,
+      idleTtlMs: 0,
+      transform: (stream) =>
+        stream.pipe(
+          Stream.zipWithIndex,
+          Stream.map(([, generation]) => generation),
+        ),
+    }),
     optimisticFile: (target: OptimisticProjectFileTarget) =>
       optimisticFileFamily(optimisticProjectFileKey(target)),
     create: createEnvironmentCommand(runtime, {
@@ -241,7 +263,7 @@ export function createProjectEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.cwd, input.relativePath]),
       },
       execute: (input) =>
-        requestGuarded(WS_METHODS.projectsWriteFile, input).pipe(
+        requestGuardedProjectWrite(input).pipe(
           Effect.tap((result) =>
             Effect.forEach(writtenFilePaths(input, result), fileMetadata.invalidate),
           ),
@@ -249,6 +271,32 @@ export function createProjectEnvironmentAtoms<R, E>(
       onSuccess: ({ environmentId, input }, registry, result) =>
         Effect.sync(() => {
           for (const path of writtenFilePaths(input, result))
+            fileMetadata.refreshPath(environmentId, path, registry);
+        }),
+    }),
+    mutateEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:mutate-entry",
+      tag: WS_METHODS.projectsMutateEntry,
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([
+            environmentId,
+            input.cwd,
+            input.relativePath,
+            "targetPath" in input ? input.targetPath : null,
+          ]),
+      },
+      execute: (input) =>
+        requestGuardedEntryMutation(input).pipe(
+          Effect.tap((result) =>
+            Effect.forEach(mutatedEntryPaths(input, result), fileMetadata.invalidate),
+          ),
+        ),
+      onSuccess: ({ environmentId, input }, registry, result) =>
+        Effect.sync(() => {
+          for (const path of mutatedEntryPaths(input, result))
             fileMetadata.refreshPath(environmentId, path, registry);
         }),
     }),

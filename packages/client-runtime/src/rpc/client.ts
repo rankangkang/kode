@@ -74,6 +74,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts
   | typeof WS_METHODS.serverGetStorageCleanupReport
+  | typeof WS_METHODS.projectsWatchFile
   | typeof WS_METHODS.serverGetDatabaseStorage
   | typeof WS_METHODS.subscribeTerminalMetadata
   | typeof WS_METHODS.subscribePreviewEvents
@@ -247,6 +248,70 @@ export const requestGuarded = Effect.fnUntraced(function* <TTag extends Environm
   input: EnvironmentRpcInput<TTag>,
 ) {
   return yield* requestInSession(yield* currentSession(), tag, input);
+});
+
+const requestProjectWriteInSession = Effect.fn("EnvironmentRpc.requestProjectWriteInSession")(
+  function* (session: RpcSession, input: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile>) {
+    if (input.expectedRevision === undefined) {
+      return yield* requestInSession(session, WS_METHODS.projectsWriteFile, input);
+    }
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const config = yield* session.initialConfig.pipe(
+      Effect.mapError(
+        (error) =>
+          new EnvironmentRpcUnavailableError({
+            environmentId: supervisor.target.environmentId,
+            ...messageFromError(error),
+          }),
+      ),
+    );
+    if (config.environment.capabilities.guardedProjectWrites !== true) {
+      return yield* new EnvironmentRpcUnavailableError({
+        environmentId: supervisor.target.environmentId,
+        message: "The connected host does not support guarded project writes.",
+      });
+    }
+    return yield* requestInSession(session, WS_METHODS.projectsWriteFile, input);
+  },
+);
+
+/** Sends conditional project writes only on a session that explicitly supports them. */
+export const requestGuardedProjectWrite = Effect.fnUntraced(function* (
+  input: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile>,
+) {
+  return yield* requestProjectWriteInSession(yield* currentSession(), input);
+});
+
+const requestEntryMutationInSession = Effect.fn("EnvironmentRpc.requestEntryMutationInSession")(
+  function* (
+    session: RpcSession,
+    input: EnvironmentRpcInput<typeof WS_METHODS.projectsMutateEntry>,
+  ) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const config = yield* session.initialConfig.pipe(
+      Effect.mapError(
+        (error) =>
+          new EnvironmentRpcUnavailableError({
+            environmentId: supervisor.target.environmentId,
+            ...messageFromError(error),
+          }),
+      ),
+    );
+    if (config.environment.capabilities.workspaceEntryMutations !== true) {
+      return yield* new EnvironmentRpcUnavailableError({
+        environmentId: supervisor.target.environmentId,
+        message: "The connected host does not support workspace entry mutations.",
+      });
+    }
+    return yield* requestInSession(session, WS_METHODS.projectsMutateEntry, input);
+  },
+);
+
+/** Sends workspace entry mutations only to hosts advertising the capability. */
+export const requestGuardedEntryMutation = Effect.fnUntraced(function* (
+  input: EnvironmentRpcInput<typeof WS_METHODS.projectsMutateEntry>,
+) {
+  return yield* requestEntryMutationInSession(yield* currentSession(), input);
 });
 
 export function runStreamGuarded<TTag extends EnvironmentStreamCommandRpcTag>(

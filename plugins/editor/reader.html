@@ -1,0 +1,167 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  html,
+  body {
+    margin: 0;
+    width: 100vw;
+    min-width: 100vw;
+    height: 100vh;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  #editor,
+  #comparison {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    color-scheme: light dark;
+    background: var(--kode-background, Canvas);
+    color: var(--kode-foreground, CanvasText);
+    font: 13px system-ui;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  #comparison {
+    display: flex;
+    flex-direction: column;
+  }
+  #comparison header {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 10px;
+    background: var(--kode-popover, Canvas);
+    border-bottom: 1px solid var(--kode-border, GrayText);
+  }
+  #comparison header #baseline {
+    overflow: hidden;
+    color: var(--kode-muted-foreground, GrayText);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #comparison header #baseline {
+    margin-inline-end: auto;
+  }
+  #comparison header button {
+    padding: 3px 7px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--kode-foreground, CanvasText);
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+    background: transparent;
+    cursor: pointer;
+  }
+  #comparison header button:hover {
+    background: var(--kode-accent, ButtonFace);
+    border-color: var(--kode-border, GrayText);
+  }
+  #comparison header button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  #diff {
+    flex: 1;
+    min-height: 0;
+  }
+  #notice {
+    position: absolute;
+    z-index: 30;
+    left: 8px;
+    bottom: 8px;
+    right: 8px;
+    width: fit-content;
+    padding: 6px 10px;
+    background: var(--kode-popover, Canvas);
+    color: var(--kode-foreground, CanvasText);
+    border: 1px solid var(--kode-border, GrayText);
+    border-radius: 6px;
+  }
+  body .monaco-menu-container {
+    --vscode-cornerRadius-large: 9px;
+    --vscode-cornerRadius-medium: 4px;
+    font-family: system-ui, sans-serif;
+  }
+  body .monaco-menu .monaco-action-bar.vertical .action-menu-item {
+    height: 24px;
+  }
+  body .monaco-menu .monaco-action-bar.vertical .action-label:not(.separator) {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+  body .monaco-menu .monaco-action-bar.vertical .keybinding {
+    color: var(--kode-muted-foreground, GrayText);
+    font-size: 11px;
+  }
+  .kode-added {
+    border-left: 3px solid #29964a;
+    margin-left: 4px;
+  }
+  .kode-modified {
+    border-left: 3px solid #3984bc;
+    margin-left: 4px;
+  }
+  .kode-deleted {
+    border-bottom: 3px solid #d55755;
+    width: 9px !important;
+  }
+</style>
+<div id="editor"></div>
+<section id="comparison" hidden>
+  <header>
+    <span id="baseline">HEAD</span>
+    <button id="previous-change" type="button">↑</button>
+    <button id="next-change" type="button">↓</button>
+    <button id="diff-layout" type="button"></button>
+    <button id="back" type="button"></button>
+  </header>
+  <div id="diff"></div>
+</section>
+<div id="notice" role="status" hidden></div>
+<script type="application/octet-stream" id="assets">
+  __READER_ASSETS__
+</script>
+<script>
+  (async () => {
+    const compressed = Uint8Array.from(atob(document.querySelector("#assets").textContent), (c) =>
+      c.charCodeAt(0),
+    );
+    const data = JSON.parse(
+      await new Response(
+        new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")),
+      ).text(),
+    );
+    const style = document.createElement("style");
+    style.textContent = data.css;
+    document.head.append(style);
+    const workerURL = URL.createObjectURL(
+      new Blob([data.worker], { type: "application/javascript" }),
+    );
+    const tsWorkerURL = URL.createObjectURL(
+      new Blob([data.tsWorker], { type: "application/javascript" }),
+    );
+    window.MonacoEnvironment = {
+      getWorker: (_moduleId, label) =>
+        new Worker(label === "typescript" || label === "javascript" ? tsWorkerURL : workerURL),
+    };
+    function execute(code) {
+      const script = document.createElement("script");
+      script.textContent = code;
+      document.body.append(script);
+      script.remove();
+    }
+    if ((window.kodeReaderLocale || navigator.language).toLowerCase().startsWith("zh"))
+      execute(data.zh);
+    execute(data.editor);
+  })().catch(() => window.kodeReader.postMessage({ type: "activationFailed" }));
+</script>

@@ -1,4 +1,13 @@
 import {
+  EditorRequestError,
+  ReaderDocumentInput,
+  ReaderDocument,
+  ReaderBlameInput,
+  ReaderBlame,
+  ReaderQuery,
+  ReaderLocation,
+} from "./editorWorkspace.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -306,6 +315,10 @@ import {
   ProjectReadFileError,
   ProjectReadFileInput,
   ProjectReadFileResult,
+  ProjectWatchFileInput,
+  ProjectEntryMutationError,
+  ProjectEntryMutationInput,
+  ProjectEntryMutationResult,
   ProjectSearchContentsError,
   ProjectSearchContentsInput,
   ProjectSearchContentsResult,
@@ -492,12 +505,18 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  // Retain the existing wire tags for already paired Kode servers.
+  editorReadRevision: "editorPlugins.readRevision",
+  editorBlame: "editorPlugins.blame",
+  editorQueryLanguage: "editorPlugins.query",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
+  projectsWatchFile: "projects.watchFile",
   projectsSearchContents: "projects.searchContents",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsMutateEntry: "projects.mutateEntry",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -1662,6 +1681,22 @@ const WsProjectsSearchContentsRpc = Rpc.make(WS_METHODS.projectsSearchContents, 
   error: Schema.Union([ProjectSearchContentsError, EnvironmentAuthorizationError]),
 });
 
+const WsEditorReadRevisionRpc = Rpc.make(WS_METHODS.editorReadRevision, {
+  payload: ReaderDocumentInput,
+  success: ReaderDocument,
+  error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
+});
+const WsEditorBlameRpc = Rpc.make(WS_METHODS.editorBlame, {
+  payload: ReaderBlameInput,
+  success: Schema.NullOr(ReaderBlame),
+  error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
+});
+const WsEditorQueryLanguageRpc = Rpc.make(WS_METHODS.editorQueryLanguage, {
+  payload: ReaderQuery,
+  success: Schema.Array(ReaderLocation),
+  error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsListEntriesRpc = Rpc.make(WS_METHODS.projectsListEntries, {
   payload: ProjectListEntriesInput,
   success: ProjectListEntriesResult,
@@ -1680,10 +1715,23 @@ const WsProjectsReadFileRpc = Rpc.make(WS_METHODS.projectsReadFile, {
   error: Schema.Union([ProjectReadFileError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsWatchFileRpc = Rpc.make(WS_METHODS.projectsWatchFile, {
+  payload: ProjectWatchFileInput,
+  stream: true,
+  success: Schema.Null,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   payload: ProjectWriteFileInput,
   success: ProjectWriteFileResult,
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsMutateEntryRpc = Rpc.make(WS_METHODS.projectsMutateEntry, {
+  payload: ProjectEntryMutationInput,
+  success: ProjectEntryMutationResult,
+  error: Schema.Union([ProjectEntryMutationError, EnvironmentAuthorizationError]),
 });
 
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
@@ -2657,15 +2705,20 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectCloneCancelRpc,
   WsProjectCloneRetryRpc,
   WsSubscribeProjectClonesRpc,
+  WsEditorReadRevisionRpc,
+  WsEditorBlameRpc,
+  WsEditorQueryLanguageRpc,
   WsProjectsListEntriesRpc,
   WsProjectsListIgnoredFilesRpc,
   WsProjectsReadFileRpc,
+  WsProjectsWatchFileRpc,
   WsProjectsSearchContentsRpc,
   WsProjectsSearchEntriesRpc,
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
   WsProjectsWriteFileRpc,
+  WsProjectsMutateEntryRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,
