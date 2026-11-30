@@ -478,6 +478,7 @@ function restore(view, editor = code) {
     view.column,
   );
   editor.setSelection(selection);
+  if (view.scrollLeft === undefined) editor.setScrollLeft(0);
   if (view.scrollTop === undefined) editor.revealRangeInCenterIfOutsideViewport(selection);
   else
     editor.setScrollTop(
@@ -1510,25 +1511,4 @@ port.onmessage = ({ data }) => {
   } else if (data.type === "results") callbacks.get(data.queryId)?.(data);
   else if (data.type === "response") callbacks.get(data.id)?.(data.value);
 };
-port.postMessage({ type: "ready", apiVersion: 2 });
-port.postMessage({
-  type: "features",
-  apiVersion: 2,
-  version: "2.5.3",
-  languages: ["typescript", "javascript", "json", "css", "html"],
-  capabilities: {
-    completion: true,
-    definition: true,
-    references: true,
-    implementation: true,
-    typeDefinition: true,
-    rename: true,
-    format: true,
-    refactor: true,
-    quoteNew: true,
-    quoteRule: true,
-    comparison: true,
-    stickyScroll: true,
-    tabCompletion: true,
-  },
-});
+port.postMessage({ type: "ready" });

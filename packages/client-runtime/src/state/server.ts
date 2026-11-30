@@ -1523,34 +1523,17 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
-    editorPlugins: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:editor-plugins:list",
-      tag: WS_METHODS.editorPluginsList,
-    }),
-    editorPluginPackage: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:editor-plugins:read",
-      tag: WS_METHODS.editorPluginsRead,
-      idleTtlMs: 0,
-    }),
     readerDocument: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:editor-plugins:revision",
-      tag: WS_METHODS.editorPluginsReadRevision,
+      label: "environment-data:editor:revision",
+      tag: WS_METHODS.editorReadRevision,
     }),
     readerBlame: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:editor-plugins:blame",
-      tag: WS_METHODS.editorPluginsBlame,
+      label: "environment-data:editor:blame",
+      tag: WS_METHODS.editorBlame,
     }),
     queryReaderLanguage: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:editor-plugins:language-query",
-      tag: WS_METHODS.editorPluginsQuery,
-    }),
-    installEditorPlugin: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:editor-plugins:install",
-      tag: WS_METHODS.editorPluginsInstall,
-    }),
-    uninstallEditorPlugin: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:editor-plugins:uninstall",
-      tag: WS_METHODS.editorPluginsUninstall,
+      label: "environment-data:editor:language-query",
+      tag: WS_METHODS.editorQueryLanguage,
     }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",

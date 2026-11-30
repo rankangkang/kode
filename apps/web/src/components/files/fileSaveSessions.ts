@@ -1,22 +1,22 @@
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthFilesystemWriteScope } from "@t3tools/contracts";
 import { type AtomCommandResult, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useEffect } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { projectEnvironment } from "~/state/projects";
-import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/state/session";
+import { readEnvironmentScope } from "~/state/session";
 
 import { FileSaveCoordinator } from "./fileSaveCoordinator";
+import { subscribeFileWriteAccess, workspaceFileSaves } from "./workspaceFileDisk";
+import {
+  workspaceFileSaveKey,
+  type FileSaveTarget,
+  type WorkspaceFileVersion,
+} from "./workspaceFileSaves";
 import {
   confirmProjectFileQueryData,
   getUnsavedProjectFileQueryData,
 } from "./projectFilesQueryState";
-
-export interface FileSaveTarget {
-  readonly environmentId: EnvironmentId;
-  readonly cwd: string;
-  readonly relativePath: string;
-}
 
 export type FilePendingListener = (relativePath: string, pending: boolean) => void;
 
@@ -94,7 +94,7 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
   };
 
   const acquire = (target: FileSaveTarget, onPendingChange: FilePendingListener): (() => void) => {
-    const key = fileSaveKey(target);
+    const key = workspaceFileSaveKey(target);
     const existing = sessions.get(key);
     const session = existing ?? create(key, target);
     sessions.set(key, session);
@@ -126,30 +126,16 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
     acquire,
     /** Edits for a file nobody holds open are dropped, so retired editors stay inert. */
     change(target: FileSaveTarget, contents: string): void {
-      const session = sessions.get(fileSaveKey(target));
+      const session = sessions.get(workspaceFileSaveKey(target));
       if (session && session.leases > 0) session.coordinator.change(contents);
     },
   };
 }
 
-function fileSaveKey({ environmentId, cwd, relativePath }: FileSaveTarget): string {
-  return `${environmentId}\u0000${cwd}\u0000${relativePath}`;
-}
-
 const fileSaveSessions = createFileSaveSessions({
   debounceMs: 500,
   canPersist: ({ environmentId }) => readEnvironmentScope(environmentId, AuthFilesystemWriteScope),
-  subscribeWritable: ({ environmentId }, onWritable) => {
-    let writable = readEnvironmentScope(environmentId, AuthFilesystemWriteScope);
-    return appAtomRegistry.subscribe(
-      environmentSession.sessionStateAtom(environmentId),
-      (state) => {
-        const next = sessionHasScope(state, AuthFilesystemWriteScope);
-        if (next && !writable) onWritable();
-        writable = next;
-      },
-    );
-  },
+  subscribeWritable: subscribeFileWriteAccess,
   persist: ({ environmentId, cwd, relativePath }, contents) =>
     runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
       environmentId,
@@ -165,14 +151,30 @@ const fileSaveSessions = createFileSaveSessions({
 export function useFileSaveSession(
   { environmentId, cwd, relativePath }: FileSaveTarget,
   onPendingChange: FilePendingListener,
+  guardedWrites = false,
 ): void {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the lease is a mount-scoped external resource; React runs every unmount cleanup before mount setups, so a surface switch flushes before the next surface recovers.
-  useEffect(
-    () => fileSaveSessions.acquire({ environmentId, cwd, relativePath }, onPendingChange),
-    [environmentId, cwd, relativePath, onPendingChange],
-  );
+  useEffect(() => {
+    const target = { environmentId, cwd, relativePath };
+    if (!guardedWrites) return fileSaveSessions.acquire(target, onPendingChange);
+    const key = workspaceFileSaveKey(target);
+    return () => {
+      const state = workspaceFileSaves.store.getState().get(key);
+      if (state?.autoSave && (state.status === "pending" || state.status === "saving")) {
+        workspaceFileSaves.flush(target);
+      }
+    };
+  }, [environmentId, cwd, relativePath, onPendingChange, guardedWrites]);
 }
 
-export function changeFileSaveSession(target: FileSaveTarget, contents: string): void {
-  fileSaveSessions.change(target, contents);
+export function changeFileSaveSession(
+  target: FileSaveTarget,
+  contents: string,
+  baseline?: WorkspaceFileVersion | null,
+): void {
+  if (baseline === undefined) {
+    fileSaveSessions.change(target, contents);
+    return;
+  }
+  workspaceFileSaves.change(target, baseline, contents);
 }

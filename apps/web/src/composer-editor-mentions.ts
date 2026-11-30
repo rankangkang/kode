@@ -8,7 +8,7 @@ import {
   type ComposerInlineToken,
 } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "~/markdown/wordsHast";
-import { collectEditorSelections, type EditorSelection } from "~/editorPlugins/editorSelection";
+import { collectEditorSelections, type EditorSelection } from "~/editor/editorSelection";
 
 export type ComposerPromptSegment =
   | {

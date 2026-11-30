@@ -3,8 +3,8 @@ import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
-import type { EditorSelection } from "~/editorPlugins/editorSelection";
-import { requestCodeEditorSelection } from "~/editorPlugins/editorWorkspace";
+import type { EditorSelection } from "~/editor/editorSelection";
+import { requestCodeEditorSelection } from "~/editor/editorWorkspace";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import {

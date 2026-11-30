@@ -10,37 +10,16 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
-import type { FileSaveTarget } from "~/components/files/fileSaveSessions";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { projectEnvironment } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
-import { readEnvironmentScope } from "~/state/session";
+import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/state/session";
 import { workspaceSaveCount } from "~/state/workspaceSaves";
-import { createEditorSaves } from "./editorSaves";
+import { createWorkspaceFileSaves, type FileSaveTarget } from "./workspaceFileSaves";
 
 const isWriteError = Schema.is(ProjectWriteFileError);
 
-type FormatDocument = (path: string, contents: string) => Promise<string>;
-const formatters = new Map<string, Set<FormatDocument>>();
-const formatterKey = (environmentId: EnvironmentId, cwd: string) =>
-  JSON.stringify([environmentId, cwd]);
-
-export function registerEditorFormatter(
-  environmentId: EnvironmentId,
-  cwd: string,
-  format: FormatDocument,
-) {
-  const key = formatterKey(environmentId, cwd);
-  const registered = formatters.get(key) ?? new Set<FormatDocument>();
-  registered.add(format);
-  formatters.set(key, registered);
-  return () => {
-    registered.delete(format);
-    if (registered.size === 0) formatters.delete(key);
-  };
-}
-
-export function editorDiskQuery(target: FileSaveTarget, includeRevision: boolean) {
+export function workspaceFileDiskQuery(target: FileSaveTarget, includeRevision: boolean) {
   const { environmentId, cwd, relativePath } = target;
   return projectEnvironment.readFile({
     environmentId,
@@ -66,43 +45,67 @@ function canGuardProjectWrites(environmentId: EnvironmentId) {
   );
 }
 
-export const editorSaves = createEditorSaves({
+export function subscribeFileWriteAccess(
+  { environmentId }: FileSaveTarget,
+  onWritable: () => void,
+) {
+  let writable = readEnvironmentScope(environmentId, AuthFilesystemWriteScope);
+  return appAtomRegistry.subscribe(environmentSession.sessionStateAtom(environmentId), (state) => {
+    const next = sessionHasScope(state, AuthFilesystemWriteScope);
+    const regained = next && !writable;
+    writable = next;
+    if (regained) onWritable();
+  });
+}
+
+export const workspaceFileSaves = createWorkspaceFileSaves({
   debounceMs: 500,
   canSave: ({ environmentId }) =>
     canGuardProjectWrites(environmentId) &&
     readEnvironmentScope(environmentId, AuthFilesystemWriteScope),
+  subscribeWritable: subscribeFileWriteAccess,
   write: async ({ environmentId, cwd, relativePath }, contents, expectedRevision) => {
-    const format = Array.from(formatters.get(formatterKey(environmentId, cwd)) ?? []).at(-1);
-    const savedContents = format ? await format(relativePath, contents) : contents;
     const result = await runAtomCommand(
       appAtomRegistry,
       projectEnvironment.writeFile,
       {
         environmentId,
-        input: { cwd, relativePath, contents: savedContents, expectedRevision },
+        input: { cwd, relativePath, contents, expectedRevision },
       },
       { reportFailure: false },
     );
     if (result._tag === "Success")
-      return result.value.revision
-        ? {
-            revision: result.value.revision,
-            ...(savedContents === contents ? {} : { contents: savedContents }),
-          }
-        : "error";
+      return result.value.revision ? { revision: result.value.revision } : "error";
     const error = squashAtomCommandFailure(result);
     return isWriteError(error) && error.failure === "revision_conflict" ? "conflict" : "error";
   },
   read: async (target) => {
-    const result = await executeAtomQuery(appAtomRegistry, editorDiskQuery(target, true), {
-      label: "code-editor:read-disk",
+    const result = await executeAtomQuery(appAtomRegistry, workspaceFileDiskQuery(target, true), {
+      label: "workspace-file:read-disk",
       refresh: true,
       reportFailure: false,
     });
     return result._tag === "Success" ? diskVersion(result.value) : undefined;
   },
-  onSaved: ({ environmentId, cwd }) => {
-    const count = workspaceSaveCount(environmentId, cwd);
+  onSaved: (target, version) => {
+    const query = workspaceFileDiskQuery(target, true);
+    appAtomRegistry.set(projectEnvironment.optimisticFile(target), {
+      saved: true,
+      confirmingQuery: query,
+      data: {
+        relativePath: target.relativePath,
+        contents: version.contents,
+        revision: version.revision,
+        byteLength: new TextEncoder().encode(version.contents).byteLength,
+        truncated: false,
+      },
+    });
+    void executeAtomQuery(appAtomRegistry, query, {
+      label: "workspace-file:confirm-save",
+      refresh: true,
+      reportFailure: false,
+    });
+    const count = workspaceSaveCount(target.environmentId, target.cwd);
     appAtomRegistry.set(count, appAtomRegistry.get(count) + 1);
   },
 });

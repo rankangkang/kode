@@ -49,6 +49,8 @@ import {
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
+import { useStore } from "zustand";
+import { Button } from "~/components/ui/button";
 import {
   lazy,
   Suspense,
@@ -140,6 +142,9 @@ import {
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { changeFileSaveSession, useFileSaveSession } from "./fileSaveSessions";
+import { workspaceFileSaves } from "./workspaceFileDisk";
+import { workspaceFileSaveKey } from "./workspaceFileSaves";
+import { WorkspaceFileSaveConflictDialog } from "./WorkspaceFileSaveConflictDialog";
 import { revisionedQuery } from "~/state/revisionedQuery";
 import {
   getOptimisticProjectFileQueryData,
@@ -888,6 +893,8 @@ interface EditableFileSurfaceProps {
   relativePath: string;
   composerDraftTarget: ScopedThreadRef | DraftId;
   contents: string;
+  revision?: string | undefined;
+  guardedWrites?: boolean;
   resolvedTheme: "light" | "dark";
   revealRequestId: number;
   wordWrap: boolean;
@@ -908,6 +915,8 @@ function EditableFileSurface({
   relativePath,
   composerDraftTarget,
   contents,
+  revision,
+  guardedWrites = false,
   resolvedTheme,
   revealRequestId,
   wordWrap,
@@ -934,7 +943,7 @@ function EditableFileSurface({
   const surfaceRef = useRef<HTMLDivElement>(null);
   const selectionFrameRef = useRef<number | null>(null);
   const saveTarget = { environmentId, cwd, relativePath };
-  useFileSaveSession(saveTarget, onPendingChange);
+  useFileSaveSession(saveTarget, onPendingChange, guardedWrites);
   // Retain file identity for echoed editor changes; only external changes replace the editor's draft.
   const [externalFile, setExternalFile] = useState(() =>
     editableFileContents(environmentId, cwd, relativePath, contents),
@@ -962,10 +971,25 @@ function EditableFileSurface({
     file,
     lineAnnotations: nextLineAnnotations,
   }: EditorChangeEvent<"file", FileCommentAnnotationGroup, undefined>) => {
-    if (file.contents === getProjectFileContents(environmentId, cwd, relativePath)) return;
+    const current = guardedWrites
+      ? workspaceFileSaves.store.getState().get(workspaceFileSaveKey(saveTarget))
+      : undefined;
+    if (
+      file.contents ===
+      (guardedWrites
+        ? (current?.draft ??
+          getOptimisticProjectFileQueryData(environmentId, cwd, relativePath)?.contents ??
+          contents)
+        : getProjectFileContents(environmentId, cwd, relativePath))
+    )
+      return;
     setEditedContents(file.contents);
-    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
-    changeFileSaveSession(saveTarget, file.contents);
+    if (!guardedWrites) setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
+    changeFileSaveSession(
+      saveTarget,
+      file.contents,
+      guardedWrites ? (revision ? { revision, contents } : null) : undefined,
+    );
     if (!nextLineAnnotations) return;
     const remapped = remapFileCommentAnnotations(nextLineAnnotations);
     // The editor hands back the array it was given until an edit moves an annotation.
@@ -1201,6 +1225,8 @@ function RenderedMarkdownSurface({
   cwd,
   relativePath,
   contents,
+  revision,
+  guardedWrites = false,
   threadRef,
   workspaceMutationId,
   readOnly,
@@ -1220,16 +1246,25 @@ function RenderedMarkdownSurface({
   workspaceMutationId: string | null;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
-  useFileSaveSession(saveTarget, onPendingChange);
+  useFileSaveSession(saveTarget, onPendingChange, guardedWrites);
   const onTaskListChange = readOnly
     ? undefined
     : ({ markerOffset, checked }: { readonly markerOffset: number; readonly checked: boolean }) => {
+        const current = guardedWrites
+          ? workspaceFileSaves.store.getState().get(workspaceFileSaveKey(saveTarget))
+          : undefined;
         const currentContents =
-          getOptimisticProjectFileQueryData(environmentId, cwd, relativePath)?.contents ?? contents;
+          current?.draft ??
+          getOptimisticProjectFileQueryData(environmentId, cwd, relativePath)?.contents ??
+          contents;
         const nextContents = setMarkdownTaskChecked(currentContents, markerOffset, checked);
         if (nextContents === currentContents) return;
-        setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
-        changeFileSaveSession(saveTarget, nextContents);
+        if (!guardedWrites) setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
+        changeFileSaveSession(
+          saveTarget,
+          nextContents,
+          guardedWrites ? (revision ? { revision, contents } : null) : undefined,
+        );
       };
 
   return (
@@ -1343,13 +1378,43 @@ function FilePreviewPanelContent({
   const fileAccess = useFilesystemReadAccess(environmentId, m);
   const { canReadFiles } = fileAccess;
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
-  const file = useProjectFileQuery(
+  const guardedWrites =
+    !isHostFile && serverConfig?.environment.capabilities.guardedProjectWrites === true;
+  const sourceFile = useProjectFileQuery(
     environmentId,
     cwd,
     relativePath,
     attachment === undefined && relativePath !== null,
     m,
+    guardedWrites,
   );
+  const saveTarget = { environmentId, cwd, relativePath: relativePath ?? "" };
+  const saveState = useStore(workspaceFileSaves.store, (entries) =>
+    guardedWrites && relativePath !== null
+      ? entries.get(workspaceFileSaveKey(saveTarget))
+      : undefined,
+  );
+  const sharedContents = saveState?.draft;
+  const reviewedVersion = saveState?.reviewed;
+  const file =
+    canReadFiles && relativePath && sharedContents != null
+      ? {
+          ...sourceFile,
+          isNotFile: false,
+          isFile: true,
+          data: {
+            ...sourceFile.data,
+            relativePath,
+            contents: sharedContents,
+            byteLength: new TextEncoder().encode(sharedContents).byteLength,
+            truncated: false,
+            exists: true,
+          },
+        }
+      : sourceFile;
+  const canEditFile =
+    canWriteFiles &&
+    (!guardedWrites || file.data?.revision !== undefined || saveState?.draft != null);
   const [fileRefreshRevision, setFileRefreshRevision] = useState(0);
   const attemptedPath = file.readError?.resolvedPath ?? file.readError?.operationPath;
   // Folder links fail file reads; retain mutation refresh to detect conversion to files. Host folders own
@@ -1558,9 +1623,9 @@ function FilePreviewPanelContent({
       relativePath !== null &&
       // Skip mutation reads for media and documents; folders still detect conversion to files.
       (isFolder || (!isMedia && !isPdf && !isDocument)) &&
-      !selectedFilePending
+      !(guardedWrites ? saveState?.draft != null : selectedFilePending)
       ? revisionedQuery(
-          getProjectFileQueryAtom(environmentId, cwd, relativePath),
+          getProjectFileQueryAtom(environmentId, cwd, relativePath, guardedWrites),
           workspaceMutationId,
         )
       : NO_FILE_REVISION_ATOM,
@@ -1632,6 +1697,46 @@ function FilePreviewPanelContent({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      {openInShortcutEnabled && relativePath && saveState?.promptOpen && (
+        <WorkspaceFileSaveConflictDialog
+          open={true}
+          path={relativePath}
+          checking={saveState.checking}
+          hasDiskVersion={saveState.reviewed !== null}
+          onDiscard={
+            saveState.checking
+              ? undefined
+              : () => workspaceFileSaves.adoptDisk(saveTarget, saveState.reviewed?.revision)
+          }
+          onOverwrite={
+            !saveState.checking && reviewedVersion && canWriteFiles
+              ? () => workspaceFileSaves.keepDraft(saveTarget, reviewedVersion.revision)
+              : undefined
+          }
+          onCancel={() => workspaceFileSaves.cancelConflict(saveTarget)}
+          onClosed={() => {}}
+        />
+      )}
+      {saveState &&
+        (saveState.status === "error" ||
+          (saveState.status === "conflict" && !saveState.promptOpen)) && (
+          <div
+            className="flex flex-wrap items-center gap-2 border-b bg-destructive/5 px-3 py-2 text-xs"
+            role="alert"
+          >
+            <span className="flex-1">
+              <T>Could not save the file. Your edits are still here.</T>
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canWriteFiles}
+              onClick={() => workspaceFileSaves.flush(saveTarget)}
+            >
+              <T>Retry save</T>
+            </Button>
+          </div>
+        )}
       {breadcrumbPath !== null && breadcrumbTrail !== null ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea
@@ -1912,9 +2017,11 @@ function FilePreviewPanelContent({
                 relativePath={relativePath}
                 threadRef={threadRef}
                 contents={file.data.contents}
+                revision={file.data.revision}
+                guardedWrites={guardedWrites}
                 workspaceMutationId={workspaceMutationId}
                 readOnly={
-                  file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
+                  file.data.truncated || file.data.readOnly === true || isHostFile || !canEditFile
                 }
                 onPendingChange={onPendingChange}
               />
@@ -1925,10 +2032,7 @@ function FilePreviewPanelContent({
                 text={file.data.contents}
                 delimiter={tableDelimiter}
               />
-            ) : file.data.truncated ||
-              file.data.readOnly === true ||
-              isHostFile ||
-              !canWriteFiles ? (
+            ) : file.data.truncated || file.data.readOnly === true || isHostFile || !canEditFile ? (
               <SourceFilePreview
                 key={`${threadRef.threadId}:${relativePath}`}
                 name={relativePath}
@@ -1947,6 +2051,8 @@ function FilePreviewPanelContent({
                   relativePath={relativePath}
                   composerDraftTarget={composerDraftTarget}
                   contents={file.data.contents}
+                  revision={file.data.revision}
+                  guardedWrites={guardedWrites}
                   resolvedTheme={resolvedTheme}
                   revealRequestId={revealRequestId}
                   wordWrap={wordWrap}

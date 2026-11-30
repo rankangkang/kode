@@ -3,7 +3,6 @@ import { useStore } from "zustand";
 import {
   AuthFilesystemWriteScope,
   ReaderQueryKind,
-  type EditorPluginPackage,
   type EnvironmentId,
   type ProjectEntry,
   type ReaderLocation,
@@ -43,9 +42,16 @@ import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
-import { diskVersion, editorDiskQuery, editorSaves, registerEditorFormatter } from "./editorDisk";
-import { editorSaveKey, type EditorDiskVersion } from "./editorSaves";
-import { EditorSaveConflictDialog } from "./EditorSaveConflictDialog";
+import {
+  diskVersion,
+  workspaceFileDiskQuery,
+  workspaceFileSaves,
+} from "~/components/files/workspaceFileDisk";
+import {
+  workspaceFileSaveKey,
+  type WorkspaceFileVersion,
+} from "~/components/files/workspaceFileSaves";
+import { WorkspaceFileSaveConflictDialog } from "~/components/files/WorkspaceFileSaveConflictDialog";
 import type { EditorPreferences } from "./editorPreferences";
 import type { EditorSymbolResults } from "./EditorReferences";
 import {
@@ -62,7 +68,7 @@ import {
   type EditorLocation,
 } from "./editorLocation";
 import { formatEditorSelection } from "./editorSelection";
-import { mountReader } from "./runtime";
+import { loadEditorHtml, mountEditor } from "./runtime";
 import { useReaderChanges } from "./workspaceChanges";
 import { useReaderWorkspace } from "./useReaderWorkspace";
 
@@ -111,14 +117,13 @@ interface SentEditorDocument {
   readonly editable: boolean;
   readonly supportsCreateRule: boolean;
   contents: string;
-  base: EditorDiskVersion | null;
+  base: WorkspaceFileVersion | null;
 }
 
 interface EditorFrameProps {
   readonly ref: Ref<EditorFrameHandle>;
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
-  readonly pkg: EditorPluginPackage;
   readonly location: EditorLocation | null;
   readonly requestId: number;
   readonly active: boolean;
@@ -135,7 +140,7 @@ interface EditorFrameProps {
   readonly onQuoteNew: (message: string) => Promise<boolean>;
   readonly onResults: (result: EditorSymbolResults) => void;
   readonly onComparison: (comparing: boolean, available: boolean) => void;
-  readonly onFeatures: (available: boolean) => void;
+  readonly onReady: () => void;
 }
 
 interface EditorRuleCreateDialogProps {
@@ -192,7 +197,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const abortQuery = useRef<AbortController | null>(null);
   const abortResults = useRef<AbortController | null>(null);
   const comparing = useRef(false);
-  const supportsEditorFeatures = useRef(false);
   const formatSequence = useRef(0);
   const formatRequests = useRef(new Map<number, (formatted?: string) => void>());
   const replies = useRef(new Map<number, ReadonlyArray<ReaderLocation>>());
@@ -206,6 +210,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     readonly resolve: (confirmed: boolean) => void;
   } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [engineReady, setEngineReady] = useState(false);
   const [rulePreview, setRulePreview] = useState<{
     readonly path: string;
     readonly contents: string;
@@ -219,7 +224,9 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const guardedWrites = server?.environment.capabilities.guardedProjectWrites === true;
   const access = useFilesystemReadAccess(props.environmentId, messages);
   const file = useEnvironmentQuery(
-    validPath && !revision && access.canReadFiles ? editorDiskQuery(target, guardedWrites) : null,
+    validPath && !revision && access.canReadFiles
+      ? workspaceFileDiskQuery(target, guardedWrites)
+      : null,
     messages,
   );
   const diskChanges =
@@ -234,8 +241,8 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         })
       : null;
   const diskGeneration = useEnvironmentQuery(diskChanges, messages).data;
-  const documentKey = editorSaveKey(target);
-  const saveState = useStore(editorSaves.store, (entries) =>
+  const documentKey = workspaceFileSaveKey(target);
+  const saveState = useStore(workspaceFileSaves.store, (entries) =>
     validPath && !revision ? (entries.get(documentKey) ?? null) : null,
   );
   const conflictOpen = props.active && saveState?.promptOpen === true;
@@ -251,19 +258,16 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const canWrite = useEnvironmentScope(props.environmentId, AuthFilesystemWriteScope);
   const outsideWorkspace = !revision && file.data?.readOnly === true;
   const workingFile = file.data?.exists !== false && !outsideWorkspace ? file.data : null;
-  const baseline = saveState?.saved ?? diskVersion(workingFile);
+  const optimistic = useAtomValue(projectEnvironment.optimisticFile(target));
+  const saved = optimistic?.saved && access.canReadFiles ? diskVersion(optimistic.data) : null;
+  const baseline = saved ?? diskVersion(workingFile);
   const draft = saveState?.draft ?? null;
   const contents = revision
     ? historical.data?.contents
     : (draft ?? baseline?.contents ?? workingFile?.contents);
   const revisionHash = historical.data?.revision;
   const editable =
-    validPath &&
-    guardedWrites &&
-    canWrite &&
-    !revision &&
-    (baseline !== null || draft !== null) &&
-    props.pkg.manifest.capabilities.includes("document.edit");
+    validPath && guardedWrites && canWrite && !revision && (baseline !== null || draft !== null);
   const listEntries = useAtomQueryRunner(projectEnvironment.listEntries, { reportFailure: false });
   const mutateEntry = useAtomCommand(projectEnvironment.mutateEntry, { reportFailure: false });
   const canCreateRule =
@@ -272,15 +276,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     !outsideWorkspace &&
     access.canReadFiles &&
     canWrite &&
-    server?.environment.capabilities.workspaceEntryMutations === true &&
-    props.pkg.manifest.capabilities.includes("document.edit");
-  const applyAutoSave = useStableCallback(() => {
-    if (editable && editorSaves.autoSave(target) !== props.preferences.autoSave) {
-      editorSaves.setAutoSave(target, props.preferences.autoSave);
-    }
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update the save queue for the selected file
-  useEffect(applyAutoSave, [applyAutoSave, documentKey, editable, props.preferences.autoSave]);
+    server?.environment.capabilities.workspaceEntryMutations === true;
   const refreshDisk = useStableCallback(() => {
     if (props.active && validPath && !revision && access.canReadFiles) file.refresh();
   });
@@ -380,17 +376,9 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     props.onQuote();
     requestAnimationFrame(() => composer?.current?.focusAtEnd());
   };
-  const save = useStableCallback(() => {
-    if (editable) editorSaves.flush(target);
-  });
   const formatForSave = useStableCallback((relativePath: string, contents: string) => {
     const port = channel.current;
-    if (
-      !port ||
-      !supportsEditorFeatures.current ||
-      !props.preferences.formatOnSave ||
-      contents.length > 1024 * 1024
-    ) {
+    if (!port || !props.preferences.formatOnSave || contents.length > 1024 * 1024) {
       return Promise.resolve(contents);
     }
     const id = ++formatSequence.current;
@@ -405,6 +393,9 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       port.postMessage({ type: "formatForSave", id, path: relativePath, contents });
     });
   });
+  const save = useStableCallback(() => {
+    if (editable) workspaceFileSaves.flush(target, formatForSave);
+  });
   const language = useStableCallback(
     (
       kind: ReaderQueryKind,
@@ -415,8 +406,9 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     ) => {
       const unsaved = source.revision
         ? null
-        : (editorSaves.store.getState().get(editorSaveKey({ ...target, relativePath: source.path }))
-            ?.draft ?? null);
+        : (workspaceFileSaves.store
+            .getState()
+            .get(workspaceFileSaveKey({ ...target, relativePath: source.path }))?.draft ?? null);
       return query(
         {
           environmentId: props.environmentId,
@@ -477,7 +469,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     if (
       !confirmed ||
       lastDocument.current !== before ||
-      !(await editorSaves.discardChanges(target))
+      !(await workspaceFileSaves.discardChanges(target))
     )
       return;
     if (lastDocument.current?.path !== before.path) return;
@@ -607,11 +599,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     const current = lastDocument.current;
     if (port !== channel.current || !payload || typeof payload !== "object" || !("type" in payload))
       return;
-    if (payload.type === "features") {
-      supportsEditorFeatures.current = true;
-      props.onFeatures(true);
-      return;
-    }
     if (
       payload.type === "formatForSaveResult" &&
       "id" in payload &&
@@ -643,16 +630,18 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         payload.generation === current.generation ? current : refreshedDocument.current;
       if (!source?.editable || source.generation !== payload.generation) return;
       if (payload.type === "save") {
-        editorSaves.flush(target);
+        workspaceFileSaves.flush(target, formatForSave);
       } else if (
         "contents" in payload &&
         typeof payload.contents === "string" &&
         payload.contents !== source.contents
       ) {
         if (source === current) refreshedDocument.current = null;
-        applyAutoSave();
         source.contents = payload.contents;
-        editorSaves.change(target, source.base, payload.contents);
+        workspaceFileSaves.change(target, source.base, payload.contents, {
+          autoSave: props.preferences.autoSave,
+          format: formatForSave,
+        });
       }
       return;
     }
@@ -829,9 +818,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       !("queryId" in payload) ||
       typeof payload.queryId !== "number" ||
       !isEditorPath(sourcePath) ||
-      !props.preferences.languageTools ||
-      !props.pkg.manifest.capabilities.includes("language.query") ||
-      (props.pkg.manifest.commands && !props.pkg.manifest.commands.includes(payload.kind))
+      !props.preferences.languageTools
     )
       return;
     const queryId = payload.queryId;
@@ -949,8 +936,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         previous?.path === location.path &&
         previous.contents !== contents &&
         draft === null &&
-        saveState?.saved?.contents === contents &&
-        saveState?.status === "clean",
+        saved?.contents === contents,
       line: location.viewport?.line ?? null,
       viewport: location.viewport,
       generation: next.generation,
@@ -978,45 +964,50 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     port?.postMessage({ type: "openPaths", openPaths: props.activePaths });
   });
 
-  const pkg = props.pkg;
-  const { environmentId, cwd } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- each installed package owns a sandbox and message channel
+  const onEngineReady = useStableCallback(() => {
+    setEngineReady(true);
+    props.onReady();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editor engine owns an isolated frame and message channel
   useEffect(() => {
     const element = frame.current;
     if (!element) return;
     const resources = new AbortController();
     let dispose: (() => void) | undefined;
-    let unregisterFormatter: (() => void) | undefined;
     const visible = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting || resources.signal.aborted) return;
       visible.disconnect();
-      dispose = mountReader(
-        element,
-        pkg,
-        (port) => {
-          channel.current = port;
-          if (pkg.manifest.capabilities.includes("document.edit")) {
-            unregisterFormatter = registerEditorFormatter(environmentId, cwd, formatForSave);
-          }
-          port.onmessage = ({ data: payload }) => {
-            if (
-              payload?.type === "read" ||
-              payload?.type === "list" ||
-              payload?.type === "search"
-            ) {
-              if (pkg.manifest.capabilities.includes("document.read")) {
-                void read(payload, port, resources.signal);
-              }
-            } else {
-              void receive(payload, port);
-            }
-          };
-          sendDocument();
-          sendPatch();
-          sendPreferences();
-          sendPalette();
+      void loadEditorHtml().then(
+        (html) => {
+          if (resources.signal.aborted) return;
+          dispose = mountEditor(
+            element,
+            html,
+            (port) => {
+              channel.current = port;
+              port.onmessage = ({ data: payload }) => {
+                if (
+                  payload?.type === "read" ||
+                  payload?.type === "list" ||
+                  payload?.type === "search"
+                ) {
+                  void read(payload, port, resources.signal);
+                } else {
+                  void receive(payload, port);
+                }
+              };
+              sendDocument();
+              sendPatch();
+              sendPreferences();
+              sendPalette();
+              onEngineReady();
+            },
+            () => setFailed(true),
+          );
         },
-        () => setFailed(true),
+        () => {
+          if (!resources.signal.aborted) setFailed(true);
+        },
       );
     });
     visible.observe(element);
@@ -1025,7 +1016,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       resources.abort();
       abortQuery.current?.abort();
       abortResults.current?.abort();
-      unregisterFormatter?.();
+      workspaceFileSaves.releaseFormatter(formatForSave);
       for (const complete of formatRequests.current.values()) complete();
       channel.current = null;
       lastDocument.current = null;
@@ -1038,7 +1029,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       dispose?.();
     };
   }, [
-    pkg,
+    onEngineReady,
     read,
     receive,
     sendDocument,
@@ -1046,8 +1037,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     sendPreferences,
     sendPalette,
     formatForSave,
-    environmentId,
-    cwd,
   ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update the retained sandbox without reloading its models
   useEffect(sendDocument, [
@@ -1076,7 +1065,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   }, [props.active, focus]);
 
   const error = failed
-    ? gt("The editor plugin could not start.")
+    ? gt("Editor could not start.")
     : revision
       ? historical.error
       : draft !== null
@@ -1086,11 +1075,11 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
           : file.data?.exists === false
             ? messages(msg("''{path}'' does not exist.", { path: path ?? "" }))
             : (file.error ?? access.error);
-  const ready = validPath && contents !== undefined && !error;
+  const ready = engineReady && validPath && contents !== undefined && !error;
   const reviewed = saveState?.reviewed ?? null;
   const checkedConflict = saveState?.status === "conflict" && !saveState.checking;
   const discardConflict = () => {
-    if (!editorSaves.adoptDisk(target, reviewed?.revision)) return;
+    if (!workspaceFileSaves.adoptDisk(target, reviewed?.revision)) return;
     replacedGeneration.current = lastDocument.current?.generation ?? null;
     refreshedDocument.current = null;
   };
@@ -1105,7 +1094,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         onConfirm={confirmRulePreview}
       />
       {path && (
-        <EditorSaveConflictDialog
+        <WorkspaceFileSaveConflictDialog
           open={conflictOpen}
           path={path}
           checking={saveState?.checking === true}
@@ -1113,10 +1102,10 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
           onDiscard={checkedConflict ? discardConflict : undefined}
           onOverwrite={
             checkedConflict && reviewed && canWrite
-              ? () => editorSaves.keepDraft(target, reviewed.revision)
+              ? () => workspaceFileSaves.keepDraft(target, reviewed.revision, formatForSave)
               : undefined
           }
-          onCancel={() => editorSaves.cancelConflict(target)}
+          onCancel={() => workspaceFileSaves.cancelConflict(target)}
           onClosed={focus}
         />
       )}
@@ -1133,20 +1122,16 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
           </Button>
         </div>
       )}
-      {server &&
-        !guardedWrites &&
-        !revision &&
-        ready &&
-        props.pkg.manifest.capabilities.includes("document.edit") && (
-          <p className="border-b px-3 py-2 text-xs text-muted-foreground" role="status">
-            <T>Update the host to edit files safely.</T>
-          </p>
-        )}
+      {server && !guardedWrites && !revision && ready && (
+        <p className="border-b px-3 py-2 text-xs text-muted-foreground" role="status">
+          <T>Update the host to edit files safely.</T>
+        </p>
+      )}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <iframe
           ref={frame}
           sandbox="allow-scripts"
-          title={gt("Code Editor")}
+          title={gt("Editor", { $context: "noun, workspace code editor" })}
           className="min-h-0 w-full flex-1 border-0"
           aria-hidden={!ready}
           tabIndex={ready ? 0 : -1}

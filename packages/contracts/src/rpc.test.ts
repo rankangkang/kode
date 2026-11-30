@@ -81,7 +81,7 @@ describe("WebSocket RPC contracts", () => {
   });
 
   it("registers the bounded reader blame query", () => {
-    const blame = WsRpcGroup.requests.get(WS_METHODS.editorPluginsBlame);
+    const blame = WsRpcGroup.requests.get(WS_METHODS.editorBlame);
     if (blame === undefined) throw new Error("editorPlugins.blame is not registered");
     const decode = Schema.decodeUnknownExit(blame.payloadSchema);
     expect(Exit.isSuccess(decode({ cwd: "/repo", path: "src/index.ts", line: 4 }))).toBe(true);

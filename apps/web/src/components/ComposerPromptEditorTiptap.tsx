@@ -124,7 +124,7 @@ import {
   markAsClipboardEdit,
   markAsCompositionReplace,
 } from "~/composer-undo-grouping";
-import { editorSelectionLabel, type EditorSelection } from "~/editorPlugins/editorSelection";
+import { editorSelectionLabel, type EditorSelection } from "~/editor/editorSelection";
 import { collectInlineContextIds } from "~/lib/composerContextReferences";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isRichTextFormattingShortcut } from "~/keybindings";

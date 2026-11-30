@@ -1,5 +1,5 @@
 import {
-  EditorPluginError,
+  EditorRequestError,
   type ReaderBlame,
   type ReaderBlameInput,
   type ReaderDocumentInput,
@@ -11,7 +11,7 @@ import { KnownWorkspaces } from "./workspace/KnownWorkspaces.ts";
 import { VcsProcess } from "./vcs/VcsProcess.ts";
 import { makeIsServerInternalPath } from "./auth/serverInternalPaths.ts";
 
-const problem = (message: string) => new EditorPluginError({ message });
+const problem = (message: string) => new EditorRequestError({ message });
 const validPath = (name: string) =>
   !name.includes("\\") &&
   !name.includes(":") &&

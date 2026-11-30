@@ -1,6 +1,6 @@
 import { ReaderRevision, type EnvironmentId } from "@t3tools/contracts";
-import { editorSaves } from "./editorDisk";
-import { editorSaveKey } from "./editorSaves";
+import { workspaceFileSaves } from "~/components/files/workspaceFileDisk";
+import { workspaceFileSaveKey } from "~/components/files/workspaceFileSaves";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { projectContentSearch, projectEnvironment } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
@@ -49,8 +49,8 @@ export function useReaderWorkspace(
           reply(null);
           return;
         }
-        const draft = editorSaves.store.getState().get(
-          editorSaveKey({
+        const draft = workspaceFileSaves.store.getState().get(
+          workspaceFileSaveKey({
             environmentId,
             cwd,
             relativePath: data.path,

@@ -303,7 +303,7 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { requestCodeEditorFile } from "~/editorPlugins/editorWorkspace";
+import { requestCodeEditorFile } from "~/editor/editorWorkspace";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -1681,7 +1681,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:open-code-editor",
       searchTerms: ["code editor", "editor", "source", "monaco", "workspace"],
-      title: gt("Open Code Editor"),
+      title: gt("Open Editor"),
       icon: <Code2 className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(previewPanelThreadRef, "code-editor");
@@ -1692,7 +1692,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:open-current-file-in-code-editor",
         searchTerms: ["current file", "code editor", "editor", "source", "monaco"],
-        title: gt("Open current file in Code Editor"),
+        title: gt("Open current file in Editor"),
         icon: <Code2 className={ITEM_ICON_CLASS} />,
         run: async () => {
           requestCodeEditorFile(

@@ -3,14 +3,12 @@ import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
   AuthFilesystemWriteScope,
-  type EditorPluginPackage,
   type ProjectId,
   type ReaderLocation,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { Link } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { FolderTreeIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
@@ -31,7 +29,6 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
-import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { readProjects } from "~/state/entities";
@@ -62,11 +59,10 @@ import {
   moveEditorHistory,
   useEditorOpenRequest,
 } from "./editorWorkspace";
-import { editorSaves } from "./editorDisk";
-import { editorSaveKey } from "./editorSaves";
-import { useReaderPreference } from "./readerPreference";
+import { workspaceFileSaves } from "~/components/files/workspaceFileDisk";
+import { workspaceFileSaveKey } from "~/components/files/workspaceFileSaves";
 
-interface CodeEditorPanelProps {
+interface EditorPanelProps {
   readonly threadRef: ScopedThreadRef;
   readonly cwd: string;
   readonly projectId?: ProjectId;
@@ -75,66 +71,25 @@ interface CodeEditorPanelProps {
   readonly workspaceMutationId?: string | null;
 }
 
-export function CodeEditorPanel(props: CodeEditorPanelProps) {
+export function EditorPanel(props: EditorPanelProps) {
   const gt = useGT();
-  const messages = useMessages();
-  const { environmentId } = props.threadRef;
-  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const [preferred] = useReaderPreference(environmentId);
-  const available = config?.environment.capabilities.editorPlugins === true;
-  const plugins = useEnvironmentQuery(
-    available ? serverEnvironment.editorPlugins({ environmentId, input: {} }) : null,
-    messages,
-  );
-  const manifest = plugins.data?.find((plugin) => plugin.id === preferred);
-  const pkg = useEnvironmentQuery(
-    manifest
-      ? serverEnvironment.editorPluginPackage({ environmentId, input: { id: manifest.id } })
-      : null,
-    messages,
-  );
-  if (pkg.data && manifest && pkg.data.manifest.version === manifest.version) {
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.threadRef.environmentId));
+  const capabilities = config?.environment.capabilities;
+  if (capabilities?.editorTools ?? capabilities?.editorPlugins) {
     const workspaceKey = editorWorkspaceKey(props.threadRef, props.cwd);
-    return (
-      <EditorWorkspacePanel
-        key={`${workspaceKey}:${manifest.id}:${manifest.version}`}
-        {...props}
-        pkg={pkg.data}
-        workspaceKey={workspaceKey}
-      />
-    );
+    return <EditorWorkspacePanel key={workspaceKey} {...props} workspaceKey={workspaceKey} />;
   }
-  const loading =
-    config === null ||
-    (plugins.data === null && plugins.isPending) ||
-    (manifest !== undefined && pkg.isPending);
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground">
+    <div className="flex flex-1 items-center justify-center p-4 text-center text-sm text-muted-foreground">
       <p role="status">
-        {pkg.error ??
-          plugins.error ??
-          (loading
-            ? gt("Loading editor plugins…")
-            : available
-              ? gt("Install and enable a plugin to open Code Editor.")
-              : gt("This environment does not support Code Editor plugins."))}
+        {config === null ? gt("Loading Editor…") : gt("Update the host to use Editor.")}
       </p>
-      {available && !loading && (
-        <Button
-          variant="outline"
-          size="sm"
-          render={<Link to="/settings/maintenance" hash="code-editor-plugins" />}
-        >
-          <T>Manage editor plugins</T>
-        </Button>
-      )}
     </div>
   );
 }
 
 function EditorWorkspacePanel(
-  props: CodeEditorPanelProps & {
-    readonly pkg: EditorPluginPackage;
+  props: EditorPanelProps & {
     readonly workspaceKey: string;
   },
 ) {
@@ -154,7 +109,7 @@ function EditorWorkspacePanel(
   const [symbolResults, setSymbolResults] = useState<EditorSymbolResults | null>(null);
   const [referencesVisible, setReferencesVisible] = useState(false);
   const [comparison, setComparison] = useState({ active: false, available: false });
-  const [pluginFeatures, setPluginFeatures] = useState(false);
+  const [engineReady, setEngineReady] = useState(false);
   const [reveal, setReveal] = useState<{ path: string; id: number } | null>(null);
   const [cursor, setCursor] = useState<{ path: string; line: number; column: number } | null>(null);
   const selected = workspace.tabs.find((tab) => editorTabKey(tab) === workspace.selected) ?? null;
@@ -193,14 +148,14 @@ function EditorWorkspacePanel(
   const canWrite = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const hostFileMenu = useFileContextMenu(environmentId);
   const pendingPaths = useStore(
-    editorSaves.store,
+    workspaceFileSaves.store,
     useShallow((entries) =>
       workspace.tabs
         .filter(
           (tab) =>
             !tab.revision &&
             entries.get(
-              editorSaveKey({
+              workspaceFileSaveKey({
                 environmentId,
                 cwd: props.cwd,
                 relativePath: tab.path,
@@ -210,10 +165,11 @@ function EditorWorkspacePanel(
         .map((tab) => tab.path),
     ),
   );
-  const saveStatus = useStore(editorSaves.store, (entries) =>
+  const saveStatus = useStore(workspaceFileSaves.store, (entries) =>
     location && !location.revision
-      ? entries.get(editorSaveKey({ environmentId, cwd: props.cwd, relativePath: location.path }))
-          ?.status
+      ? entries.get(
+          workspaceFileSaveKey({ environmentId, cwd: props.cwd, relativePath: location.path }),
+        )?.status
       : undefined,
   );
   const externalRequest = useEditorOpenRequest((state) => state.request);
@@ -421,7 +377,7 @@ function EditorWorkspacePanel(
   };
   const dirty = Boolean(location && !location.revision && pendingPaths.includes(location.path));
   const allowPathMutation = (path: string) => {
-    for (const [key, state] of editorSaves.store.getState()) {
+    for (const [key, state] of workspaceFileSaves.store.getState()) {
       if (state.draft === null) continue;
       const [host, root, file] = JSON.parse(key) as [string, string, string];
       if (
@@ -442,7 +398,7 @@ function EditorWorkspacePanel(
     if (key === "autoSave") {
       for (const tab of workspace.tabs) {
         if (!tab.revision)
-          editorSaves.setAutoSave(
+          workspaceFileSaves.setAutoSave(
             { environmentId, cwd: props.cwd, relativePath: tab.path },
             checked,
           );
@@ -450,7 +406,7 @@ function EditorWorkspacePanel(
     }
     storePreferences((current) => ({ ...current, [key]: checked }));
   };
-  const editable = canWrite && props.pkg.manifest.capabilities.includes("document.edit");
+  const editable = canWrite;
   const canSave = editable && dirty && saveStatus !== "saving";
   const fileTarget = location
     ? { environmentId, filePath: location.path, workspaceRoot: props.cwd }
@@ -508,11 +464,11 @@ function EditorWorkspacePanel(
         dirty={dirty}
         canSave={canSave}
         canDiscard={canSave}
-        canCompare={comparison.available && pluginFeatures}
+        canCompare={comparison.available && engineReady}
         comparing={comparison.active}
-        canFormat={pluginFeatures && editable}
-        canUseLanguageTools={props.pkg.manifest.capabilities.includes("language.query")}
-        canConfigureEditor={pluginFeatures}
+        canFormat={engineReady && editable}
+        canUseLanguageTools
+        canConfigureEditor={engineReady}
         revealLabel={hostFileMenu.capabilities.revealLabel}
         filesVisible={navigatorMode === "files"}
         searchVisible={navigatorMode === "search"}
@@ -596,7 +552,6 @@ function EditorWorkspacePanel(
               ref={frame}
               environmentId={environmentId}
               cwd={props.cwd}
-              pkg={props.pkg}
               location={location}
               requestId={opening?.id ?? 0}
               active={props.active}
@@ -613,7 +568,7 @@ function EditorWorkspacePanel(
               onQuoteNew={openNewChatWithQuote}
               onResults={showResults}
               onComparison={updateComparison}
-              onFeatures={setPluginFeatures}
+              onReady={() => setEngineReady(true)}
             />
           </div>
         )}

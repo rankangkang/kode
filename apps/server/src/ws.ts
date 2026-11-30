@@ -124,7 +124,6 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import { makeReaderLanguageSession } from "./readerLanguage.ts";
-import { EditorPluginStore } from "./editorPlugins.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -1653,7 +1652,6 @@ export const layerWsRpc = (
       const npmRelease = yield* NpmRelease.NpmRelease;
       const config = yield* ServerConfig.ServerConfig;
       const readerQuery = yield* makeReaderLanguageSession();
-      const editorPlugins = yield* EditorPluginStore;
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
@@ -3212,14 +3210,9 @@ export const layerWsRpc = (
                 }),
             ),
           ),
-        [WS_METHODS.editorPluginsReadRevision]: readerQuery.read,
-        [WS_METHODS.editorPluginsBlame]: readerQuery.blame,
-        [WS_METHODS.editorPluginsQuery]: readerQuery.query,
-        [WS_METHODS.editorPluginsList]: () => editorPlugins.manifests,
-        [WS_METHODS.editorPluginsRead]: ({ id }) =>
-          editorPlugins.watch(id).pipe(Stream.ensuring(readerQuery.release)),
-        [WS_METHODS.editorPluginsInstall]: (pkg) => editorPlugins.install(pkg),
-        [WS_METHODS.editorPluginsUninstall]: ({ id }) => editorPlugins.uninstall(id),
+        [WS_METHODS.editorReadRevision]: readerQuery.read,
+        [WS_METHODS.editorBlame]: readerQuery.blame,
+        [WS_METHODS.editorQueryLanguage]: readerQuery.query,
         [WS_METHODS.projectsListEntries]: (input) =>
           workspaceEntries.list(input).pipe(
             Effect.mapError(

@@ -1,11 +1,6 @@
 import * as Schema from "effect/Schema";
 import { IsoDateTime } from "./baseSchemas.ts";
 
-export const EditorPluginId = Schema.String.check(
-  Schema.isMaxLength(64),
-  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
-);
-
 export const ReaderQueryKind = Schema.Literals([
   "definition",
   "typeDefinition",
@@ -15,29 +10,8 @@ export const ReaderQueryKind = Schema.Literals([
 ]);
 export type ReaderQueryKind = typeof ReaderQueryKind.Type;
 
-export const EditorPluginManifest = Schema.Struct({
-  id: EditorPluginId,
-  name: Schema.NonEmptyString.check(Schema.isMaxLength(100)),
-  version: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  apiVersion: Schema.Literals([1, 2]),
-  languages: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(64))).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(128),
-  ),
-  commands: Schema.optionalKey(Schema.Array(ReaderQueryKind).check(Schema.isMaxLength(5))),
-  capabilities: Schema.Array(
-    Schema.Literals(["document.read", "document.edit", "language.query"]),
-  ).check(Schema.isMaxLength(3)),
-});
-
-export type EditorPluginManifest = typeof EditorPluginManifest.Type;
-export const EditorPluginPackage = Schema.Struct({
-  manifest: EditorPluginManifest,
-  html: Schema.NonEmptyString,
-});
-export type EditorPluginPackage = typeof EditorPluginPackage.Type;
-
-export class EditorPluginError extends Schema.TaggedError<EditorPluginError>()(
+// The existing error tag is kept for previously paired Kode servers.
+export class EditorRequestError extends Schema.TaggedError<EditorRequestError>()(
   "EditorPluginError",
   { message: Schema.String },
 ) {}

@@ -6,7 +6,7 @@ import { replaceComposerContextReferences } from "@t3tools/shared/composerContex
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 
 import { RelativeTime } from "../RelativeTime";
-import { editorSelectionsToPlainText } from "~/editorPlugins/editorSelection";
+import { editorSelectionsToPlainText } from "~/editor/editorSelection";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { type PromptStashEntry } from "../../promptStashStore";

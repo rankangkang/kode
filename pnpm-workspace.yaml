@@ -4,6 +4,7 @@ packages:
   - infra/*
   - oxlint-plugin-t3code
   - packages/*
+  - plugins/editor
   - scripts
 
 # Successor to onlyBuiltDependencies/ignoredBuiltDependencies (pnpm 11+).

@@ -1,18 +1,13 @@
 import * as NodeAssert from "node:assert/strict";
-import * as NodeFSP from "node:fs/promises";
 import * as NodeTest from "node:test";
 import { chromium } from "playwright";
-import { mountReader } from "../../apps/web/src/editorPlugins/runtime.ts";
+import { buildEditorHtml } from "./build.ts";
+import { mountEditor } from "../../apps/web/src/editor/runtime.ts";
 
 NodeTest.test(
   "reference navigation distinguishes inline Peek from the results sidebar and restores the source selection",
   async () => {
-    const pkg = JSON.parse(
-      await NodeFSP.readFile(
-        new URL("../../build/editor-plugins/code-reader.json", import.meta.url),
-        "utf8",
-      ),
-    );
+    const html = await buildEditorHtml();
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage({ viewport: { width: 1000, height: 720 } });
@@ -24,8 +19,8 @@ NodeTest.test(
         }),
       );
       await page.goto("http://localhost/reader");
-      await page.addScriptTag({ content: "window.mountReader = " + mountReader.toString() });
-      await page.evaluate((pkg) => {
+      await page.addScriptTag({ content: "window.mountEditor = " + mountEditor.toString() });
+      await page.evaluate((html) => {
         const files = {
           "entry.ts": "\n".repeat(35) + "export function run() { return 3; }",
           "caller.ts": 'import { run } from "./entry";\nexport const output = run();',
@@ -34,9 +29,9 @@ NodeTest.test(
         let path = "entry.ts";
         let origin;
         const first = { line: 36, column: 19, anchorLine: 36, anchorColumn: 17, scrollTop: 160 };
-        window.mountReader(
+        window.mountEditor(
           document.querySelector("iframe"),
-          pkg,
+          html,
           (port) => {
             const send = (viewport) =>
               port.postMessage({
@@ -136,6 +131,17 @@ NodeTest.test(
                 contents: "const untouched={x:1};\nconst formatted={y:2};",
                 viewport: { line: 2, column: 23, anchorLine: 2, anchorColumn: 1 },
               });
+            window.openWideFile = (name) =>
+              port.postMessage({
+                type: "document",
+                path: name,
+                requestId: name === "wide-first.ts" ? 203 : 204,
+                generation: name === "wide-first.ts" ? 203 : 204,
+                editable: true,
+                wordWrap: false,
+                contents: "const " + name.replace(/[^a-z]/g, "") + " = '" + "x".repeat(400) + "';",
+                viewport: { line: 1, column: 1, scrollTop: 0 },
+              });
             window.openComparison = () => {
               port.postMessage({ type: "patch", patch: "diff --git a/entry.ts b/entry.ts" });
               port.postMessage({ type: "editorAction", action: "diff", focus: false });
@@ -162,7 +168,6 @@ NodeTest.test(
                 port.postMessage({ type: "selection" });
               }
               if (data.type === "createRule") window.ruleRequested = true;
-              if (data.type === "features") window.features = data;
               if (data.type === "diffLayout") window.lastDiffLayout = data.layout;
               if (data.type === "formatForSaveResult") window.lastFormat = data;
               if (data.type === "save") window.lastSave = data;
@@ -212,7 +217,10 @@ NodeTest.test(
                 path = "entry.ts";
                 send(origin);
               }
-              if (data.type === "view" && path === "entry.ts") window.lastViewport = data.viewport;
+              if (data.type === "view") {
+                window.lastDocumentView = data;
+                if (path === "entry.ts") window.lastViewport = data.viewport;
+              }
             };
             window.readerReadyWhileHidden =
               getComputedStyle(document.querySelector("iframe")).display === "none";
@@ -223,7 +231,7 @@ NodeTest.test(
             throw Error("Reader activation failed");
           },
         );
-      }, pkg);
+      }, html);
       const frame = page.frameLocator("iframe");
       await frame.locator('[data-uri="kode-workspace:/entry.ts"] .view-lines').waitFor();
       NodeAssert.equal(await page.evaluate(() => window.readerReadyWhileHidden), true);
@@ -232,7 +240,6 @@ NodeTest.test(
         return { width: rect.width, height: rect.height };
       });
       NodeAssert.ok(editorRect.width > 0 && editorRect.height > 0);
-      await page.waitForFunction(() => window.features?.capabilities?.completion === true);
       await page.evaluate(() => window.setPreferences());
       await page.evaluate(() => window.requestFormatForSave());
       await page.waitForFunction(() => window.lastFormat?.id === 7);
@@ -472,6 +479,24 @@ NodeTest.test(
       await menu.getByRole("menuitem", { name: /Format Selection/ }).click();
       await page.waitForFunction(
         () => window.lastEdit?.contents === "const untouched={x:1};\nconst formatted = { y: 2 };",
+      );
+      await page.evaluate(() => window.openWideFile("wide-first.ts"));
+      await frame.locator('[data-uri="kode-workspace:/wide-first.ts"] .view-lines').waitFor();
+      await frame
+        .locator('[data-uri="kode-workspace:/wide-first.ts"] .view-lines')
+        .click({ position: { x: 10, y: 10 } });
+      await page.keyboard.press("End");
+      await page.waitForFunction(
+        () =>
+          window.lastDocumentView?.path === "wide-first.ts" &&
+          window.lastDocumentView.viewport.scrollLeft > 0,
+      );
+      await page.evaluate(() => window.openWideFile("wide-second.ts"));
+      await frame.locator('[data-uri="kode-workspace:/wide-second.ts"] .view-lines').waitFor();
+      await page.waitForFunction(
+        () =>
+          window.lastDocumentView?.path === "wide-second.ts" &&
+          window.lastDocumentView.viewport.scrollLeft === 0,
       );
     } finally {
       await browser.close();

@@ -212,7 +212,7 @@ const SURFACE_DISABLED_REASONS = {
   terminal: msg("Terminal surfaces are only available from a project thread."),
   files: msg("Files are only available when a project is open."),
   diff: msg("Diff is only available for server threads in Git repositories."),
-  codeEditor: msg("Code Editor is only available when a project is open."),
+  codeEditor: msg("Editor is only available when a project is open."),
   pullRequest: msg("This thread's branch has no pull request yet."),
   pullRequests: msg("This thread has no linked items."),
   device: msg("Devices are only available from a thread."),
@@ -405,7 +405,7 @@ function RightPanelEmptyState(props: {
       onClick: props.onAddFiles,
     },
     {
-      label: msg("Code Editor"),
+      label: msg("Editor", { $context: "noun, workspace code editor" }),
       icon: Code2,
       shortcut: "E",
       available: props.codeEditorAvailable === true,
@@ -633,7 +633,7 @@ function surfaceTitle(
     case "files":
       return resolve(msg("Files"));
     case "code-editor":
-      return resolve(msg("Code Editor"));
+      return resolve(msg("Editor", { $context: "noun, workspace code editor" }));
     case "file":
       return surface.relativePath.slice(
         Math.max(surface.relativePath.lastIndexOf("/"), surface.relativePath.lastIndexOf("\\")) + 1,
@@ -1312,7 +1312,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       onClick: props.onAddFiles,
     },
     {
-      label: msg("Code Editor"),
+      label: msg("Editor", { $context: "noun, workspace code editor" }),
       icon: Code2,
       shortcut: "E",
       available: props.codeEditorAvailable === true,

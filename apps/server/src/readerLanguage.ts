@@ -2,7 +2,7 @@ import * as Hash from "effect/Hash";
 import { WorkspaceFileSystem } from "./workspace/WorkspaceFileSystem.ts";
 import { makeReaderSnapshots } from "./readerSnapshot.ts";
 import {
-  EditorPluginError,
+  EditorRequestError,
   type ReaderBlameInput,
   type ReaderQuery,
   type ReaderDocumentInput,
@@ -51,7 +51,7 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
         (yield* internal(file)) ||
         !/\.[cm]?[jt]sx?$/i.test(file)
       ) {
-        return yield* new EditorPluginError({
+        return yield* new EditorRequestError({
           message: "Language navigation is unavailable for this file.",
         });
       }
@@ -59,7 +59,7 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
         env.KODE_TYPESCRIPT_LSP ??
         installedReaderCompiler(yield* HostProcess.Platform, yield* HostProcess.Architecture);
       if (!executable || !path.isAbsolute(executable)) {
-        return yield* new EditorPluginError({
+        return yield* new EditorRequestError({
           message:
             "Configure KODE_TYPESCRIPT_LSP with the absolute path to a TypeScript compiler supporting --lsp --stdio on this environment.",
         });
@@ -78,7 +78,7 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
             return yield* Effect.tryPromise({
               try: (signal) => client.query({ ...input, contents }, target, signal),
               catch: () =>
-                new EditorPluginError({ message: "Snapshot language service unavailable." }),
+                new EditorRequestError({ message: "Snapshot language service unavailable." }),
             }).pipe(Effect.timeout("30 seconds"));
           }),
         );
@@ -94,7 +94,7 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
           current.readOnly ||
           input.contentHash !== Hash.string(current.contents)
         ) {
-          return yield* new EditorPluginError({
+          return yield* new EditorRequestError({
             message: "The workspace file changed. Refresh the file before navigating.",
           });
         }
@@ -110,7 +110,7 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
       const results = yield* Effect.tryPromise({
         try: (signal) => client.query(document, file, signal),
         catch: () =>
-          new EditorPluginError({
+          new EditorRequestError({
             message: "The TypeScript language server could not complete the query.",
           }),
       }).pipe(
@@ -139,30 +139,24 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
           Effect.mapError((error) =>
             error._tag === "EditorPluginError"
               ? error
-              : new EditorPluginError({
+              : new EditorRequestError({
                   message: "The language query could not access this workspace or timed out.",
                 }),
           ),
         ),
   );
   return {
-    release: lock.withPermits(1)(
-      Effect.gen(function* () {
-        if (idle) yield* Fiber.interrupt(idle);
-        close();
-      }),
-    ),
     query,
     read: (
       input: ReaderDocumentInput,
-    ): Effect.Effect<typeof ReaderDocument.Type, EditorPluginError> =>
+    ): Effect.Effect<typeof ReaderDocument.Type, EditorRequestError> =>
       snapshots
         .read(input)
         .pipe(
           Effect.mapError((err) =>
             err._tag === "EditorPluginError"
               ? err
-              : new EditorPluginError({ message: "Could not read the requested Git revision." }),
+              : new EditorRequestError({ message: "Could not read the requested Git revision." }),
           ),
         ),
     blame: (input: ReaderBlameInput) =>
@@ -172,7 +166,7 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
           Effect.mapError((error) =>
             error._tag === "EditorPluginError"
               ? error
-              : new EditorPluginError({ message: "Could not read Git blame." }),
+              : new EditorRequestError({ message: "Could not read Git blame." }),
           ),
         ),
   };

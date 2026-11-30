@@ -43,7 +43,7 @@ import {
 import { ReplaceStep } from "@tiptap/pm/transform";
 
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
-import { collectEditorSelections } from "~/editorPlugins/editorSelection";
+import { collectEditorSelections } from "~/editor/editorSelection";
 import { nextOrderedMarkerText } from "~/composer-list-continuation";
 import {
   MARKDOWN_SOURCE_MARK,

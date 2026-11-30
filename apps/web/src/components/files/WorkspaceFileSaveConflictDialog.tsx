@@ -11,7 +11,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 
-interface EditorSaveConflictDialogProps {
+interface WorkspaceFileSaveConflictDialogProps {
   readonly open: boolean;
   readonly path: string;
   readonly checking: boolean;
@@ -22,7 +22,7 @@ interface EditorSaveConflictDialogProps {
   readonly onClosed: () => void;
 }
 
-export function EditorSaveConflictDialog(props: EditorSaveConflictDialogProps) {
+export function WorkspaceFileSaveConflictDialog(props: WorkspaceFileSaveConflictDialogProps) {
   const gt = useGT();
   const cancelRef = useRef<HTMLButtonElement>(null);
   return (

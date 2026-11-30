@@ -1,15 +1,12 @@
 import {
-  EditorPluginError,
+  EditorRequestError,
   ReaderDocumentInput,
   ReaderDocument,
   ReaderBlameInput,
   ReaderBlame,
   ReaderQuery,
   ReaderLocation,
-  EditorPluginId,
-  EditorPluginManifest,
-  EditorPluginPackage,
-} from "./editorPlugin.ts";
+} from "./editorWorkspace.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -508,13 +505,10 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
-  editorPluginsReadRevision: "editorPlugins.readRevision",
-  editorPluginsBlame: "editorPlugins.blame",
-  editorPluginsQuery: "editorPlugins.query",
-  editorPluginsList: "editorPlugins.list",
-  editorPluginsRead: "editorPlugins.read",
-  editorPluginsInstall: "editorPlugins.install",
-  editorPluginsUninstall: "editorPlugins.uninstall",
+  // Retain the existing wire tags for already paired Kode servers.
+  editorReadRevision: "editorPlugins.readRevision",
+  editorBlame: "editorPlugins.blame",
+  editorQueryLanguage: "editorPlugins.query",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -1687,44 +1681,20 @@ const WsProjectsSearchContentsRpc = Rpc.make(WS_METHODS.projectsSearchContents, 
   error: Schema.Union([ProjectSearchContentsError, EnvironmentAuthorizationError]),
 });
 
-const WsEditorPluginsReadRevisionRpc = Rpc.make(WS_METHODS.editorPluginsReadRevision, {
+const WsEditorReadRevisionRpc = Rpc.make(WS_METHODS.editorReadRevision, {
   payload: ReaderDocumentInput,
   success: ReaderDocument,
-  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+  error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
 });
-const WsEditorPluginsBlameRpc = Rpc.make(WS_METHODS.editorPluginsBlame, {
+const WsEditorBlameRpc = Rpc.make(WS_METHODS.editorBlame, {
   payload: ReaderBlameInput,
   success: Schema.NullOr(ReaderBlame),
-  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+  error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
 });
-const WsEditorPluginsQueryRpc = Rpc.make(WS_METHODS.editorPluginsQuery, {
+const WsEditorQueryLanguageRpc = Rpc.make(WS_METHODS.editorQueryLanguage, {
   payload: ReaderQuery,
   success: Schema.Array(ReaderLocation),
-  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
-});
-
-const WsEditorPluginsListRpc = Rpc.make(WS_METHODS.editorPluginsList, {
-  payload: Schema.Struct({}),
-  stream: true,
-  success: Schema.Array(EditorPluginManifest),
-  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
-});
-
-const WsEditorPluginsReadRpc = Rpc.make(WS_METHODS.editorPluginsRead, {
-  payload: Schema.Struct({ id: EditorPluginId }),
-  stream: true,
-  success: Schema.NullOr(EditorPluginPackage),
-  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
-});
-
-const WsEditorPluginsInstallRpc = Rpc.make(WS_METHODS.editorPluginsInstall, {
-  payload: EditorPluginPackage,
-  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
-});
-
-const WsEditorPluginsUninstallRpc = Rpc.make(WS_METHODS.editorPluginsUninstall, {
-  payload: Schema.Struct({ id: EditorPluginId }),
-  error: Schema.Union([EditorPluginError, EnvironmentAuthorizationError]),
+  error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
 });
 
 const WsProjectsListEntriesRpc = Rpc.make(WS_METHODS.projectsListEntries, {
@@ -2735,13 +2705,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectCloneCancelRpc,
   WsProjectCloneRetryRpc,
   WsSubscribeProjectClonesRpc,
-  WsEditorPluginsReadRevisionRpc,
-  WsEditorPluginsBlameRpc,
-  WsEditorPluginsQueryRpc,
-  WsEditorPluginsListRpc,
-  WsEditorPluginsReadRpc,
-  WsEditorPluginsInstallRpc,
-  WsEditorPluginsUninstallRpc,
+  WsEditorReadRevisionRpc,
+  WsEditorBlameRpc,
+  WsEditorQueryLanguageRpc,
   WsProjectsListEntriesRpc,
   WsProjectsListIgnoredFilesRpc,
   WsProjectsReadFileRpc,

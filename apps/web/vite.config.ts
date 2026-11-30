@@ -16,6 +16,7 @@ import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { builtInEditorPlugin } from "./vite/editor";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
@@ -301,6 +302,7 @@ export default defineConfig(({ command }) => {
     assetsInclude: ["**/*.wasm"],
     plugins: [
       bootstrapTitlePlugin(),
+      builtInEditorPlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),
       builtDev
@@ -310,6 +312,10 @@ export default defineConfig(({ command }) => {
             configFile: new URL("../../third-party-licenses.config.json", import.meta.url),
             packageManifests: [
               { bundle: "web", path: new URL("./package.json", import.meta.url) },
+              {
+                bundle: "web",
+                path: new URL("../../plugins/editor/package.json", import.meta.url),
+              },
               { bundle: "server", path: new URL("../server/package.json", import.meta.url) },
               { bundle: "desktop", path: new URL("../desktop/package.json", import.meta.url) },
             ],

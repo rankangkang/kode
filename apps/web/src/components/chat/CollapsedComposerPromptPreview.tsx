@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { ReactElement } from "react";
 
-import { editorSelectionLabel } from "~/editorPlugins/editorSelection";
+import { editorSelectionLabel } from "~/editor/editorSelection";
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {

@@ -36,8 +36,8 @@ const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
-const CodeEditorPanel = lazy(() =>
-  import("~/editorPlugins/CodeEditorPanel").then((module) => ({ default: module.CodeEditorPanel })),
+const EditorPanel = lazy(() =>
+  import("~/editor/EditorPanel").then((module) => ({ default: module.EditorPanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 
@@ -304,7 +304,7 @@ function ActiveRightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
       if (!cwd) return null;
       return (
         <Suspense fallback={null}>
-          <CodeEditorPanel
+          <EditorPanel
             threadRef={threadRef}
             cwd={cwd}
             {...(props.files.projectId ? { projectId: props.files.projectId } : {})}
