@@ -92,6 +92,11 @@ export function useAvailableSettingsSearchItems() {
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
+    hasT3SettingsImport: environments.some(
+      (environment) =>
+        environment.environmentId === primaryEnvironmentId &&
+        environment.serverConfig?.t3SettingsImport === true,
+    ),
     hasSecretProvidersEnvironment,
   });
 }

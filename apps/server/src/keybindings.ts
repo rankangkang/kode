@@ -245,6 +245,10 @@ export class Keybindings extends Context.Service<
       input: ServerUpsertKeybindingInput,
     ) => Effect.Effect<KeybindingsConfigState, KeybindingsConfigError>;
 
+    readonly importKeybindingRules: (
+      rules: ReadonlyArray<KeybindingRule>,
+    ) => Effect.Effect<void, KeybindingsConfigError>;
+
     readonly removeKeybindingRule: (
       input: ServerRemoveKeybindingInput,
     ) => Effect.Effect<KeybindingsConfigState, KeybindingsConfigError>;
@@ -730,6 +734,28 @@ const make = Effect.gen(function* () {
           return yield* reloadAndEmit;
         }),
       ),
+    importKeybindingRules: Effect.fn("keybindings.importKeybindingRules")(function* (rules) {
+      yield* upsertSemaphore.withPermits(1)(
+        Effect.gen(function* () {
+          const existing = yield* loadWritableCustomKeybindingsConfig();
+          const importedCommands = new Set(rules.map(({ command }) => command));
+          const next = [
+            ...existing
+              .filter(({ rule }) => rule === null || !importedCommands.has(rule.command))
+              .map(({ value }) => value),
+            ...rules,
+          ];
+          if (next.length > MAX_KEYBINDINGS_COUNT) {
+            return yield* new KeybindingsConfigError({
+              configPath: keybindingsConfigPath,
+              detail: "Not enough room to import these shortcuts.",
+            });
+          }
+          yield* writeConfigAtomically(next);
+          yield* reloadAndEmit;
+        }),
+      );
+    }),
     removeKeybindingRule: (input) =>
       upsertSemaphore.withPermits(1)(
         Effect.gen(function* () {

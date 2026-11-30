@@ -480,6 +480,67 @@ it.effect.each([WS_METHODS.subscribeVcsBranch, WS_METHODS.subscribeVcsStatus] as
     }),
 );
 
+describe("T3 Code settings import authorization", () => {
+  const tested = [WS_METHODS.serverInspectT3Settings, WS_METHODS.serverImportT3Settings] as const;
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+        !(tested as ReadonlyArray<string>).includes(tag),
+    ),
+  );
+  const required = [
+    AuthFilesystemReadScope,
+    AuthSettingsWriteScope,
+    AuthProvidersManageScope,
+  ] as const;
+  it.effect("requires every grant before inspecting or applying a source directory", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(WS_METHODS.serverInspectT3Settings, () =>
+          Effect.sync(() => {
+            handled++;
+            return null;
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.serverImportT3Settings, () =>
+          Effect.sync(() => {
+            handled++;
+            return { categories: [], clientSettings: {} };
+          }),
+        ),
+      );
+      for (const scope of required) {
+        const denied = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.merge(
+              handlers,
+              RpcAuthorization.layer(required.filter((value) => value !== scope)),
+            ),
+          ),
+        );
+        const readError = yield* denied[WS_METHODS.serverInspectT3Settings]({}).pipe(Effect.flip);
+        const importError = yield* denied[WS_METHODS.serverImportT3Settings]({
+          directory: "/source",
+          categories: ["providers"],
+        }).pipe(Effect.flip);
+        expect(readError).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+        expect(importError).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+      }
+      expect(handled).toBe(0);
+      const allowed = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(required))),
+      );
+      yield* allowed[WS_METHODS.serverInspectT3Settings]({});
+      yield* allowed[WS_METHODS.serverImportT3Settings]({
+        directory: "/source",
+        categories: ["providers"],
+      });
+      expect(handled).toBe(2);
+    }),
+  );
+});
+
 describe("settings mutation authorization", () => {
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(

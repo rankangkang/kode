@@ -1,3 +1,4 @@
+import { T3SettingsImportAction } from "../settings/T3SettingsImport";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -292,6 +293,7 @@ export function WelcomePage({
               </T>
             </p>
             <div className="mt-10 border-t border-border/60">
+              {isPrimary ? <T3SettingsImportAction firstRun /> : null}
               <AgentsSection
                 environmentId={environmentId}
                 label={label}

@@ -214,6 +214,99 @@ export function applyProviderInstanceMutation(
   return { ...settings, providerInstances };
 }
 
+interface ImportedProviderSettings {
+  readonly patch: ServerSettingsPatch;
+  readonly sourceDrivers: ReadonlyMap<string, string>;
+}
+
+function applyImportedProviderSettings(current: ServerSettings, input: ImportedProviderSettings) {
+  const patch = { ...input.patch };
+  let skipped = 0;
+  const providerInstances = {
+    ...redactServerSettingsForClient(current, {
+      secretReferences: true,
+      httpUsageLimitSources: true,
+    }).providerInstances,
+  };
+  for (const [id, instance] of Object.entries(patch.providerInstances ?? {}) as Array<
+    [ProviderInstanceId, ProviderInstanceConfig]
+  >) {
+    const previous = Object.hasOwn(providerInstances, id) ? providerInstances[id] : undefined;
+    // Keep the driver identity of instances existing threads may already be using.
+    if (previous && previous.driver !== instance.driver) {
+      skipped++;
+      continue;
+    }
+    const variables = new Map(previous?.environment?.map((entry) => [entry.name, entry]));
+    for (const entry of instance.environment ?? []) {
+      if (!variables.get(entry.name)?.sensitive) variables.set(entry.name, entry);
+    }
+    providerInstances[id] = {
+      ...previous,
+      ...instance,
+      config: {
+        ...(previous?.config as object | undefined),
+        ...(instance.config as object | undefined),
+      },
+      ...(variables.size === 0 ? {} : { environment: [...variables.values()] }),
+    };
+  }
+  const matchesSourceDriver = (id: ProviderInstanceId) => {
+    const sourceDriver = input.sourceDrivers.get(id);
+    const targetDriver = Object.hasOwn(providerInstances, id) ? providerInstances[id]?.driver : id;
+    return (
+      sourceDriver === targetDriver &&
+      sourceDriver !== undefined &&
+      !Object.hasOwn(current.textGenerators, id)
+    );
+  };
+  for (const key of [
+    "defaultModelSelection",
+    "fallbackModelSelection",
+    "textGenerationModelSelection",
+    "sourceControlWriterModelSelection",
+    "reviewGuideModelSelection",
+    "speechPostProcessingModelSelection",
+  ] as const) {
+    const selection = patch[key];
+    if (selection?.instanceId !== undefined && !matchesSourceDriver(selection.instanceId)) {
+      delete patch[key];
+      skipped++;
+    }
+  }
+  if (patch.favorites?.some(({ provider }) => !matchesSourceDriver(provider))) {
+    delete patch.favorites;
+    skipped++;
+  }
+  if (
+    Object.keys(patch.providerModelPreferences ?? {}).some(
+      (id) => !matchesSourceDriver(ProviderInstanceId.make(id)),
+    )
+  ) {
+    delete patch.providerModelPreferences;
+    skipped++;
+  }
+  if (patch.providerInstances !== undefined) patch.providerInstances = providerInstances;
+  return { settings: applyServerSettingsPatch(current, patch), skipped };
+}
+
+const importProviderSettings = Effect.fn("serverSettings.importProviderSettings")(function* (
+  input: ImportedProviderSettings,
+  persist: (
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+  ) => Effect.Effect<ServerSettings, ServerSettingsError>,
+) {
+  let skipped = 0;
+  yield* persist((current) =>
+    Effect.sync(() => {
+      const result = applyImportedProviderSettings(current, input);
+      skipped = result.skipped;
+      return result.settings;
+    }),
+  );
+  return skipped;
+});
+
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
     definition.kind as string,
@@ -284,6 +377,10 @@ export class ServerSettingsService extends Context.Service<
       patch: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    readonly importProviderSettings: (
+      input: ImportedProviderSettings,
+    ) => Effect.Effect<number, ServerSettingsError>;
+
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
       patch?: ServerSettingsPatch,
@@ -346,6 +443,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
       ),
+    importProviderSettings: (input) => importProviderSettings(input, updateTestSettings),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
@@ -1454,6 +1552,14 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
           Effect.as(applyServerSettingsPatch(current, patch)),
+        ),
+      ),
+    importProviderSettings: (input) =>
+      importProviderSettings(input, (update) =>
+        updateAndPersistSettings(input.patch, (current) =>
+          ensureSecretProviderWritesAllowed(input.patch, settingsPath).pipe(
+            Effect.andThen(update(current)),
+          ),
         ),
       ),
     updateProviderInstance: (mutation, patch = {}) =>

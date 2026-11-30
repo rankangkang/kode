@@ -1885,6 +1885,16 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
+    inspectT3Settings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:inspect-t3-settings",
+      tag: WS_METHODS.serverInspectT3Settings,
+    }),
+    importT3Settings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:import-t3-settings",
+      tag: WS_METHODS.serverImportT3Settings,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     updateSettings,
     mutateProviderInstance: updateSettings,
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {
