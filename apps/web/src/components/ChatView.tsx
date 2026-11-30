@@ -160,6 +160,7 @@ import { useShallow } from "zustand/react/shallow";
 import { resolveFilePreviewPath } from "./files/filePreviewMode";
 import { workspaceFileSaves } from "./files/workspaceFileDisk";
 import { workspaceFileSaveKey } from "./files/workspaceFileSaves";
+import { confirmWorkspaceFileClose } from "./files/workspaceFileClose";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -2229,6 +2230,23 @@ export default function ChatView(props: ChatViewProps) {
   } = useRightPanelSurfaceClose({
     threadRef: activeThreadRef,
     terminalLabelsById: activeTerminalLabelsById,
+    confirmFiles: (surfaces) => {
+      if (!activeThreadRef || !activeWorkspaceRoot) return undefined;
+      const targets = surfaces.flatMap((surface) => {
+        if (surface.kind !== "file" || surface.attachment) return [];
+        const relativePath = resolveFilePreviewPath(surface.relativePath, activeWorkspaceRoot);
+        if (!relativePath) return [];
+        const target = {
+          environmentId: activeThreadRef.environmentId,
+          cwd: activeWorkspaceRoot,
+          relativePath,
+        };
+        return workspaceFileSaves.store.getState().get(workspaceFileSaveKey(target))?.draft != null
+          ? [target]
+          : [];
+      });
+      return targets.length > 0 ? confirmWorkspaceFileClose(targets) : undefined;
+    },
   });
   const closeRightPanelSurfaceStable = closeRightPanelSurface;
   const persistThreadSettingsForNextTurn = async (input: {

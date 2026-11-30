@@ -36,6 +36,7 @@ import { useStableCallback } from "./useStableCallback";
 export function useRightPanelSurfaceClose(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly terminalLabelsById: ReadonlyMap<string, string>;
+  readonly confirmFiles?: (surfaces: readonly RightPanelSurface[]) => Promise<boolean> | undefined;
 }) {
   const { threadRef, terminalLabelsById } = input;
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
@@ -147,6 +148,16 @@ export function useRightPanelSurfaceClose(input: {
   };
   const labelFor = (terminalId: string) =>
     terminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
+  const closeAfterFileConfirmation = (toClose: readonly RightPanelSurface[]) => {
+    const confirmation = input.confirmFiles?.(toClose);
+    if (!confirmation) {
+      finishClose(toClose);
+      return;
+    }
+    void confirmation.then((confirmed) => {
+      if (confirmed) finishClose(toClose);
+    });
+  };
   const closeSurfaces = (toClose: readonly RightPanelSurface[]) => {
     if (!threadRef) return;
     closeAfterAgentBrowserConfirmation(toClose, () => {
@@ -157,11 +168,11 @@ export function useRightPanelSurfaceClose(input: {
         : [];
       const [first, ...rest] = labels;
       if (first === undefined) {
-        finishClose(toClose);
+        closeAfterFileConfirmation(toClose);
         return;
       }
       void confirmTerminalClose([first, ...rest]).then((confirmed) => {
-        if (confirmed) finishClose(toClose);
+        if (confirmed) closeAfterFileConfirmation(toClose);
       });
     });
   };
@@ -176,7 +187,7 @@ export function useRightPanelSurfaceClose(input: {
       surface.kind !== "terminal" ||
       !readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
     ) {
-      finishClose([surface]);
+      closeAfterFileConfirmation([surface]);
       return;
     }
     const otherLabels = surface.terminalIds

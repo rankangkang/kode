@@ -13122,5 +13122,12 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "cdeb3f2965386dbf": "Enregistrer les modifications de {file} ?",
+  "3a6252ddcb8f9caa": "Enregistrer les modifications des fichiers suivants ?",
+  "ead4a037996af97f": "Vos modifications seront perdues si vous ne les enregistrez pas.",
+  "a708d8d44263e84d": "Ne pas enregistrer",
+  "97d82edfabe53fe0": "Impossible de fermer {file}. Vos modifications sont toujours disponibles.",
+  "6926875914b22d5b": "L’éditeur traite encore les modifications. Réessayez de le fermer.",
+  "99e09596f85addaa": "Impossible de sauvegarder les fichiers non enregistrés. Enregistrez vos modifications avant de fermer."
 }

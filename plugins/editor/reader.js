@@ -1385,6 +1385,12 @@ document.querySelector("#back").onclick = () =>
 document.addEventListener(
   "keydown",
   (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.code === "KeyW" && !e.shiftKey && !e.altKey && doc) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) postView("close");
+      return;
+    }
     if (
       (e.metaKey || e.ctrlKey) &&
       e.code === "KeyS" &&
@@ -1481,7 +1487,8 @@ document.addEventListener(
   true,
 );
 port.onmessage = ({ data }) => {
-  if (data.type === "formatForSave") void handleFormatForSave(data);
+  if (data.type === "syncEdits") port.postMessage({ type: "editsSynced", id: data.id });
+  else if (data.type === "formatForSave") void handleFormatForSave(data);
   else if (data.type === "preferences") {
     applyPreferences(data);
     if (data.diffLayout === "stacked" || data.diffLayout === "split") {

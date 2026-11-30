@@ -3,6 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   createWorkspaceFileSaves,
   workspaceFileSaveKey,
+  type WorkspaceFileDraft,
+  type FileSaveTarget,
   type WorkspaceFileVersion,
 } from "./workspaceFileSaves";
 
@@ -25,7 +27,7 @@ function fakeTime(): Disposable {
   };
 }
 
-function setup() {
+function setup(onDraftChange?: (target: FileSaveTarget, draft: WorkspaceFileDraft | null) => void) {
   let disk = baseline;
   let sequence = 0;
   let writable = true;
@@ -45,6 +47,7 @@ function setup() {
     write,
     read: async () => disk,
     onSaved: () => {},
+    ...(onDraftChange ? { onDraftChange } : {}),
   });
   return {
     ...saves,
@@ -62,6 +65,92 @@ function setup() {
     state: () => saves.store.getState().get(key),
   };
 }
+
+it("does not close before a confirmed manual save and clears the backup", async () => {
+  using _time = fakeTime();
+  const backup = vi.fn();
+  const saves = setup(backup);
+  saves.change(target, baseline, edited, { autoSave: false });
+  expect(backup).toHaveBeenLastCalledWith(target, {
+    ...target,
+    baseRevision: "base",
+    contents: edited,
+  });
+  let finish: ((result: { revision: string }) => void) | undefined;
+  saves.write.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const closing = saves.saveForClose(target);
+  expect(saves.state()?.status).toBe("saving");
+  expect(saves.discardForClose(target)).toBe(false);
+  finish!({ revision: "saved" });
+  await expect(closing).resolves.toBe(true);
+  expect(saves.state()).toBeUndefined();
+  expect(backup).toHaveBeenLastCalledWith(target, null);
+});
+
+it("keeps a dirty file and its original backup on close when the disk changed", async () => {
+  using _time = fakeTime();
+  const backup = vi.fn();
+  const saves = setup(backup);
+  saves.change(target, baseline, edited, { autoSave: false });
+  saves.replaceDisk({ revision: "external", contents: "agent edit" });
+  await expect(saves.saveForClose(target)).resolves.toBe(false);
+  expect(saves.state()).toMatchObject({ status: "conflict", draft: edited, promptOpen: true });
+  expect(backup).toHaveBeenLastCalledWith(target, {
+    ...target,
+    baseRevision: "base",
+    contents: edited,
+  });
+  expect(saves.disk().contents).toBe("agent edit");
+});
+
+it("restores a manual draft without writing or rebasing it and discards it without touching disk", async () => {
+  using _time = fakeTime();
+  const backup = vi.fn();
+  const saves = setup(backup);
+  saves.restore({ ...target, baseRevision: "base", contents: edited });
+  const external = { revision: "external", contents: "agent edit" };
+  saves.replaceDisk(external);
+  await vi.runAllTimersAsync();
+  expect(saves.dirtyTargets()).toEqual([target]);
+  expect(saves.state()).toMatchObject({ draft: edited, autoSave: false, status: "pending" });
+  expect(saves.write).not.toHaveBeenCalled();
+  await expect(saves.saveForClose(target)).resolves.toBe(false);
+  expect(saves.write).toHaveBeenCalledExactlyOnceWith(target, edited, "base");
+  expect(saves.discardForClose(target)).toBe(true);
+  expect(saves.dirtyTargets()).toEqual([]);
+  expect(backup).toHaveBeenLastCalledWith(target, null);
+  expect(saves.disk()).toEqual(external);
+});
+
+it("marks an undo to the original contents clean without a write", async () => {
+  using _time = fakeTime();
+  const backup = vi.fn();
+  const saves = setup(backup);
+  saves.change(target, baseline, edited, { autoSave: false });
+  saves.change(target, baseline, baseline.contents, { autoSave: false });
+  await vi.runAllTimersAsync();
+  expect(saves.state()).toBeUndefined();
+  expect(saves.write).not.toHaveBeenCalled();
+  expect(backup).toHaveBeenLastCalledWith(target, null);
+});
+
+it("does not close a draft if writing fails or permission is missing", async () => {
+  using _time = fakeTime();
+  const saves = setup();
+  saves.change(target, baseline, edited, { autoSave: false });
+  saves.setWritable(false);
+  await expect(saves.saveForClose(target)).resolves.toBe(false);
+  expect(saves.write).not.toHaveBeenCalled();
+  saves.setWritable(true);
+  saves.write.mockRejectedValueOnce(new Error("offline"));
+  await expect(saves.saveForClose(target)).resolves.toBe(false);
+  expect(saves.state()).toMatchObject({ draft: edited, status: "error" });
+});
 
 it("keeps the original save baseline after a disk refresh and adopts the reviewed version", async () => {
   using _time = fakeTime();

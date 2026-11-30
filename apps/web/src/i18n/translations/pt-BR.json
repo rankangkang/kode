@@ -13122,5 +13122,12 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "cdeb3f2965386dbf": "Salvar as alterações em {file}?",
+  "3a6252ddcb8f9caa": "Salvar as alterações nos seguintes arquivos?",
+  "ead4a037996af97f": "Suas alterações serão perdidas se você não as salvar.",
+  "a708d8d44263e84d": "Não salvar",
+  "97d82edfabe53fe0": "Não foi possível fechar {file}. Suas alterações continuam disponíveis.",
+  "6926875914b22d5b": "O editor ainda está processando alterações. Tente fechar novamente.",
+  "99e09596f85addaa": "Não foi possível fazer backup dos arquivos não salvos. Salve suas alterações antes de fechar."
 }

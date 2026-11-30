@@ -13130,5 +13130,12 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "cdeb3f2965386dbf": "Save changes to {file}?",
+  "3a6252ddcb8f9caa": "Save changes to the following files?",
+  "ead4a037996af97f": "Your changes will be lost if you don't save them.",
+  "a708d8d44263e84d": "Don't Save",
+  "97d82edfabe53fe0": "Could not close {file}. Your edits are still available.",
+  "6926875914b22d5b": "The editor is still processing changes. Try closing again.",
+  "99e09596f85addaa": "Could not back up unsaved files. Save your changes before closing."
 }

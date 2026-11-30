@@ -16,6 +16,7 @@ import { serverEnvironment } from "~/state/server";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/state/session";
 import { workspaceSaveCount } from "~/state/workspaceSaves";
 import { createWorkspaceFileSaves, type FileSaveTarget } from "./workspaceFileSaves";
+import { createWorkspaceFileDraftBackups } from "./workspaceFileDraftBackups";
 
 const isWriteError = Schema.is(ProjectWriteFileError);
 
@@ -58,12 +59,15 @@ export function subscribeFileWriteAccess(
   });
 }
 
+export const workspaceFileDraftBackups = createWorkspaceFileDraftBackups();
+
 export const workspaceFileSaves = createWorkspaceFileSaves({
   debounceMs: 500,
   canSave: ({ environmentId }) =>
     canGuardProjectWrites(environmentId) &&
     readEnvironmentScope(environmentId, AuthFilesystemWriteScope),
   subscribeWritable: subscribeFileWriteAccess,
+  onDraftChange: workspaceFileDraftBackups.set,
   write: async ({ environmentId, cwd, relativePath }, contents, expectedRevision) => {
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -109,3 +113,7 @@ export const workspaceFileSaves = createWorkspaceFileSaves({
     appAtomRegistry.set(count, appAtomRegistry.get(count) + 1);
   },
 });
+
+export async function restoreWorkspaceFileDrafts() {
+  for (const draft of await workspaceFileDraftBackups.load()) workspaceFileSaves.restore(draft);
+}

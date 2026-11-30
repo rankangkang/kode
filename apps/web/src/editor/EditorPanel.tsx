@@ -61,6 +61,7 @@ import {
 } from "./editorWorkspace";
 import { workspaceFileSaves } from "~/components/files/workspaceFileDisk";
 import { workspaceFileSaveKey } from "~/components/files/workspaceFileSaves";
+import { confirmWorkspaceFileClose } from "~/components/files/workspaceFileClose";
 
 interface EditorPanelProps {
   readonly threadRef: ScopedThreadRef;
@@ -191,16 +192,29 @@ function EditorWorkspacePanel(
     if (!isEditorPath(target.path)) return;
     const key = editorTabKey(target);
     const next = target.viewport ? target : (trail.views.get(key) ?? target);
-    storeWorkspace((current) => ({
-      ...current,
-      tabs: current.tabs.some((tab) => editorTabKey(tab) === key)
-        ? current.tabs
-        : [
-            ...current.tabs,
-            { path: target.path, ...(target.revision ? { revision: target.revision } : {}) },
-          ].slice(-24),
-      selected: key,
-    }));
+    storeWorkspace((current) => {
+      if (current.tabs.some((tab) => editorTabKey(tab) === key)) {
+        return { ...current, selected: key };
+      }
+      const tabs = [
+        ...current.tabs,
+        { path: target.path, ...(target.revision ? { revision: target.revision } : {}) },
+      ];
+      const drafts = workspaceFileSaves.store.getState();
+      while (tabs.length > 24) {
+        const index = tabs.findIndex(
+          (tab) =>
+            editorTabKey(tab) !== key &&
+            (tab.revision ||
+              drafts.get(
+                workspaceFileSaveKey({ environmentId, cwd: props.cwd, relativePath: tab.path }),
+              )?.draft == null),
+        );
+        if (index < 0) break;
+        tabs.splice(index, 1);
+      }
+      return { ...current, tabs, selected: key };
+    });
     setOpening((current) => ({ location: next, id: (current?.id ?? 0) + 1, focus }));
     setReveal(null);
   };
@@ -222,15 +236,17 @@ function EditorWorkspacePanel(
     const next = moveEditorHistory(props.workspaceKey, direction, locationNow());
     if (next) open(next);
   };
-  const close = (tab: (typeof workspace.tabs)[number]) => {
+  const finishClose = useStableCallback((tab: (typeof workspace.tabs)[number]) => {
     const key = editorTabKey(tab);
     const index = workspace.tabs.findIndex((item) => editorTabKey(item) === key);
+    if (index < 0) return;
     const tabs = workspace.tabs.filter((item) => editorTabKey(item) !== key);
     forgetEditorView(props.workspaceKey, key);
     if (workspace.selected !== key) {
       updateWorkspace({ tabs });
       return;
     }
+    frame.current?.closeDocument(tab.path);
     const next = tabs[index] ?? tabs.at(-1);
     updateWorkspace({
       tabs,
@@ -238,7 +254,20 @@ function EditorWorkspacePanel(
       ...(next ? {} : { mode: "files" as const }),
     });
     if (next) open(next);
-  };
+  });
+  const close = useStableCallback(async (tab: (typeof workspace.tabs)[number]) => {
+    if (frame.current && !(await frame.current.syncEdits())) return;
+    const target = { environmentId, cwd: props.cwd, relativePath: tab.path };
+    if (
+      tab.revision ||
+      workspaceFileSaves.store.getState().get(workspaceFileSaveKey(target))?.draft == null
+    ) {
+      finishClose(tab);
+      return;
+    }
+    if (selectedKey !== editorTabKey(tab)) open(tab);
+    if (await confirmWorkspaceFileClose([target])) finishClose(tab);
+  });
   const showNavigator = (mode: "files" | "search", query?: string) => {
     const canHide =
       !referencesVisible && workspace.mode === mode && location !== null && query === undefined;
@@ -439,6 +468,12 @@ function EditorWorkspacePanel(
           return;
         }
         const mod = isMacPlatform(window.navigator.platform) ? event.metaKey : event.ctrlKey;
+        if (mod && event.code === "KeyW" && !event.altKey && !event.shiftKey && selected) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) void close(selected);
+          return;
+        }
         if (
           event.repeat ||
           !location ||
@@ -564,6 +599,9 @@ function EditorWorkspacePanel(
               onHistory={move}
               onShowNavigator={showNavigator}
               onDismissNavigator={dismissNavigator}
+              onCloseFile={() => {
+                if (selected) void close(selected);
+              }}
               onQuote={quoteDone}
               onQuoteNew={openNewChatWithQuote}
               onResults={showResults}

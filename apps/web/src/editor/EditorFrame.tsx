@@ -52,6 +52,7 @@ import {
   type WorkspaceFileVersion,
 } from "~/components/files/workspaceFileSaves";
 import { WorkspaceFileSaveConflictDialog } from "~/components/files/WorkspaceFileSaveConflictDialog";
+import { registerWorkspaceEditBarrier } from "~/components/files/workspaceFileClose";
 import type { EditorPreferences } from "./editorPreferences";
 import type { EditorSymbolResults } from "./EditorReferences";
 import {
@@ -101,6 +102,8 @@ type QuoteDestination = "current" | "new" | "rule";
 
 export interface EditorFrameHandle {
   readonly focus: () => void;
+  readonly syncEdits: () => Promise<boolean>;
+  readonly closeDocument: (path: string) => void;
   readonly quote: (destination?: QuoteDestination) => void;
   readonly save: () => void;
   readonly discard: () => void;
@@ -136,6 +139,7 @@ interface EditorFrameProps {
   readonly onHistory: (direction: "back" | "forward") => void;
   readonly onShowNavigator: (mode: "files" | "search", query?: string) => void;
   readonly onDismissNavigator: () => void;
+  readonly onCloseFile: () => void;
   readonly onQuote: () => void;
   readonly onQuoteNew: (message: string) => Promise<boolean>;
   readonly onResults: (result: EditorSymbolResults) => void;
@@ -199,6 +203,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const comparing = useRef(false);
   const formatSequence = useRef(0);
   const formatRequests = useRef(new Map<number, (formatted?: string) => void>());
+  const syncRequests = useRef(new Map<number, (ready: boolean) => void>());
   const replies = useRef(new Map<number, ReadonlyArray<ReaderLocation>>());
   const lastDocument = useRef<SentEditorDocument | null>(null);
   const refreshedDocument = useRef<SentEditorDocument | null>(null);
@@ -393,6 +398,23 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       port.postMessage({ type: "formatForSave", id, path: relativePath, contents });
     });
   });
+  const syncEdits = useStableCallback(() => {
+    const port = channel.current;
+    if (!port) return Promise.resolve(true);
+    const id = ++formatSequence.current;
+    return new Promise<boolean>((resolve) => {
+      const finish = (ready: boolean) => {
+        window.clearTimeout(timeout);
+        syncRequests.current.delete(id);
+        resolve(ready);
+      };
+      const timeout = window.setTimeout(() => finish(false), 3000);
+      syncRequests.current.set(id, finish);
+      port.postMessage({ type: "syncEdits", id });
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- make the sandboxed editor's queued edits observable before a native close
+  useEffect(() => registerWorkspaceEditBarrier(syncEdits), [syncEdits]);
   const save = useStableCallback(() => {
     if (editable) workspaceFileSaves.flush(target, formatForSave);
   });
@@ -584,6 +606,13 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     ref,
     () => ({
       focus,
+      syncEdits,
+      closeDocument: (path) => {
+        if (lastDocument.current?.path !== path) return;
+        replacedGeneration.current = lastDocument.current.generation;
+        lastDocument.current = null;
+        refreshedDocument.current = null;
+      },
       quote,
       save,
       discard: () => void discardChanges(),
@@ -592,11 +621,22 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       },
       refreshResults: (result) => void refreshResults(result),
     }),
-    [focus, quote, save, discardChanges, refreshResults],
+    [focus, syncEdits, quote, save, discardChanges, refreshResults],
   );
 
   const receive = useStableCallback(async (payload: unknown, port: MessagePort) => {
     const current = lastDocument.current;
+    if (
+      payload &&
+      typeof payload === "object" &&
+      "type" in payload &&
+      payload.type === "editsSynced" &&
+      "id" in payload &&
+      typeof payload.id === "number"
+    ) {
+      syncRequests.current.get(payload.id)?.(true);
+      return;
+    }
     if (port !== channel.current || !payload || typeof payload !== "object" || !("type" in payload))
       return;
     if (
@@ -686,6 +726,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       return;
     }
     if (payload.type === "files") return props.onShowNavigator("files", "");
+    if (payload.type === "close") return props.onCloseFile();
     if (payload.type === "palette") return openCommandPalette();
     if (payload.type === "searchContents") {
       const selected =
@@ -1018,6 +1059,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       abortResults.current?.abort();
       workspaceFileSaves.releaseFormatter(formatForSave);
       for (const complete of formatRequests.current.values()) complete();
+      for (const complete of syncRequests.current.values()) complete(false);
       channel.current = null;
       lastDocument.current = null;
       refreshedDocument.current = null;

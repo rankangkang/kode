@@ -13129,5 +13129,12 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "cdeb3f2965386dbf": "Spara ändringarna i {file}?",
+  "3a6252ddcb8f9caa": "Spara ändringarna i följande filer?",
+  "ead4a037996af97f": "Dina ändringar går förlorade om du inte sparar dem.",
+  "a708d8d44263e84d": "Spara inte",
+  "97d82edfabe53fe0": "Det gick inte att stänga {file}. Dina ändringar finns kvar.",
+  "6926875914b22d5b": "Redigeraren bearbetar fortfarande ändringarna. Försök att stänga igen.",
+  "99e09596f85addaa": "Det gick inte att säkerhetskopiera osparade filer. Spara ändringarna innan du stänger."
 }

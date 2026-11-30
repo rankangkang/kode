@@ -13122,5 +13122,12 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
+  "cdeb3f2965386dbf": "Änderungen an {file} speichern?",
+  "3a6252ddcb8f9caa": "Änderungen an den folgenden Dateien speichern?",
+  "ead4a037996af97f": "Wenn du sie nicht speicherst, gehen deine Änderungen verloren.",
+  "a708d8d44263e84d": "Nicht speichern",
+  "97d82edfabe53fe0": "{file} konnte nicht geschlossen werden. Deine Änderungen sind noch vorhanden.",
+  "6926875914b22d5b": "Der Editor verarbeitet noch Änderungen. Versuche erneut, ihn zu schließen.",
+  "99e09596f85addaa": "Nicht gespeicherte Dateien konnten nicht gesichert werden. Speichere deine Änderungen vor dem Schließen."
 }
