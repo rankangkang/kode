@@ -47,6 +47,23 @@ function entries(directory: string): NodeFS.Dirent[] {
   }
 }
 
+const managedHomeEntries = new Set([
+  "userdata",
+  "dev",
+  "runtime",
+  "ssh-launch",
+  "wsl-runtime",
+  "bin",
+  "caches",
+  "worktrees",
+  "workflows",
+  "tools",
+  "source",
+  "scratch",
+  "usage-host-id",
+  "service.env",
+]);
+
 function stateLocations(baseDir: string) {
   const locations = [canonicalPath(baseDir)];
   const files: string[] = [];
@@ -66,6 +83,7 @@ function stateLocations(baseDir: string) {
   ];
   for (const folder of folders) {
     for (const entry of entries(NodePath.join(baseDir, folder))) {
+      if (folder === "" && !managedHomeEntries.has(entry.name.toLowerCase())) continue;
       const relative = NodePath.join(folder, entry.name);
       const file = NodePath.join(baseDir, relative);
       if (entry.isSymbolicLink()) locations.push(canonicalPath(file));

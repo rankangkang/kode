@@ -11,11 +11,11 @@ import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 
 const mocks = vi.hoisted(() => ({
   connectSshEnvironment: vi.fn<
-    (input: unknown) => Promise<AtomCommandResult<EnvironmentId, Error>>
+    (
+      input: unknown,
+      options?: { signal: AbortSignal },
+    ) => Promise<AtomCommandResult<EnvironmentId, Error>>
   >(async () => AsyncResult.success("ssh-fixture" as EnvironmentId)),
-  setEnvironmentEnabled: vi.fn<(input: unknown) => Promise<AtomCommandResult<void, Error>>>(
-    async () => AsyncResult.success(undefined),
-  ),
   onEnvironmentAdded: vi.fn(),
   refresh: () => {},
 }));
@@ -27,12 +27,6 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 vi.mock(import("~/connection/onboarding"), async (original) => ({
   ...(await original()),
   connectSshEnvironment: mocks.connectSshEnvironment as never,
-}));
-vi.mock(import("~/connection/catalog"), async (original) => ({
-  environmentCatalog: {
-    ...(await original()).environmentCatalog,
-    setEnabled: mocks.setEnvironmentEnabled as never,
-  },
 }));
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
@@ -85,7 +79,6 @@ function Owner({ migration = false }: { migration?: boolean } = {}) {
 
 function setup() {
   mocks.connectSshEnvironment.mockClear();
-  mocks.setEnvironmentEnabled.mockClear();
   mocks.onEnvironmentAdded.mockClear();
   return stubGlobal("desktopBridge", {});
 }
@@ -119,32 +112,31 @@ describe("AddEnvironmentDialog", () => {
       .toHaveValue("devbox");
     await expect.element(page.getByPlaceholder("root")).toHaveValue("maria");
     await expect.element(page.getByPlaceholder("22")).toHaveValue("2222");
-    expect(mocks.setEnvironmentEnabled).not.toHaveBeenCalled();
     expect(mocks.connectSshEnvironment).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: "Connect as new environment" }));
-    expect(mocks.setEnvironmentEnabled).toHaveBeenCalledExactlyOnceWith({
-      environmentId: oldEnvironmentId,
-      enabled: false,
-    });
-    expect(mocks.connectSshEnvironment).toHaveBeenCalledExactlyOnceWith({
-      target: savedSshTarget,
-      label: "",
-    });
-    expect(mocks.setEnvironmentEnabled.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.connectSshEnvironment.mock.invocationCallOrder[0]!,
+    expect(mocks.connectSshEnvironment).toHaveBeenCalledExactlyOnceWith(
+      {
+        target: savedSshTarget,
+        label: "",
+        previousEnvironmentId: oldEnvironmentId,
+      },
+      { signal: expect.any(AbortSignal) },
     );
     expect(mocks.onEnvironmentAdded).toHaveBeenCalledExactlyOnceWith("ssh-fixture");
   });
 
-  it("does not pair a new identity when switching off the old SSH environment fails", async () => {
+  it("cancels pending SSH migration when the dialog closes", async () => {
     using _bridge = setup();
-    mocks.setEnvironmentEnabled.mockResolvedValueOnce(
-      AsyncResult.failure(Cause.fail(new Error("could not switch off"))),
-    );
+    const pending = Promise.withResolvers<AtomCommandResult<EnvironmentId, Error>>();
+    mocks.connectSshEnvironment.mockReturnValueOnce(pending.promise);
     await using _screen = await render(<Owner migration />);
     await userEvent.click(page.getByRole("button", { name: "Connect as new environment" }));
-    await expect.element(page.getByText(/could not switch off/)).toBeInTheDocument();
-    expect(mocks.connectSshEnvironment).not.toHaveBeenCalled();
+    const signal = mocks.connectSshEnvironment.mock.calls[0]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    await userEvent.keyboard("{Escape}");
+    expect(signal?.aborted).toBe(true);
+    pending.resolve(AsyncResult.failure(Cause.fail(new Error("cancelled"))));
+    expect(mocks.onEnvironmentAdded).not.toHaveBeenCalled();
   });
   it("reopens on Remote link after adding an SSH environment", async () => {
     using _bridge = setup();

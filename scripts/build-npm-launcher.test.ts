@@ -81,9 +81,9 @@ exit 7
     const failure = failures.shift();
     if (failure !== undefined) {
       response.writeHead(failure).end("upstream timed out");
-    } else if (request.url === `/v${VERSION}/SHA256SUMS`) {
+    } else if (request.url === `/mirror/v${VERSION}/SHA256SUMS?token=fixture`) {
       response.end(`${checksum}  ${archiveName}\n`);
-    } else if (request.url === `/v${VERSION}/${archiveName}`) {
+    } else if (request.url === `/mirror/v${VERSION}/${archiveName}?token=fixture`) {
       response.writeHead(200, { "Content-Length": archive.length }).end(archive);
     } else {
       response.writeHead(404).end();
@@ -101,7 +101,7 @@ exit 7
   const address = server.address();
   if (address === null || typeof address === "string") return yield* Effect.die("no TCP address");
   return {
-    baseUrl: `http://127.0.0.1:${address.port}`,
+    baseUrl: `http://127.0.0.1:${address.port}/mirror/?token=fixture`,
     requests,
     corruptChecksum: () => {
       checksum = "0".repeat(64);
@@ -334,6 +334,15 @@ fs.readFileSync = (file, ...rest) => {
           yield* fs.readDirectory(path.join(staleOnlyHome, "runtime/versions")),
           [VERSION],
         );
+
+        release.failNextRequests(403);
+        const denied = yield* run(process.execPath, [launcher, "--version"], {
+          cwd: root,
+          env: { ...env, T3CODE_HOME: path.join(root, "other-home") },
+        });
+        assert.equal(denied.exitCode, 1);
+        assert.include(denied.stderr, "HTTP 403");
+        assert.notInclude(denied.stderr, "token=fixture");
 
         release.corruptChecksum();
         const corrupt = yield* run(process.execPath, [launcher, "--version"], {

@@ -16,6 +16,12 @@ it("allows independent homes but does not accept overlapping physical state or r
     NodeFS.mkdirSync(NodePath.join(kode, "runtime"), { recursive: true });
     expect(() => assertSeparateKodeHome(kode, home)).not.toThrow();
     expect(() => assertSeparateKodeHome(original, home)).toThrow("separate from ~/.t3");
+    const notes = NodePath.join(home, "notes");
+    NodeFS.mkdirSync(notes);
+    for (const root of [original, kode]) {
+      NodeFS.symlinkSync(notes, NodePath.join(root, "personal-notes"), "junction");
+    }
+    expect(() => assertSeparateKodeHome(kode, home)).not.toThrow();
     NodeFS.symlinkSync(sharedRuntime, NodePath.join(kode, "runtime", "versions"), "junction");
     expect(() => assertSeparateKodeHome(kode, home)).toThrow("separate from ~/.t3");
   } finally {

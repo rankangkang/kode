@@ -115,9 +115,9 @@ export function AddEnvironmentDialog({
   const registerEnvironment = useAtomCommand(environmentCatalog.register, {
     reportFailure: false,
   });
-  const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
-    reportFailure: false,
-  });
+  const migrationAbort = useRef<AbortController | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closing settings cancels pending SSH migration
+  useEffect(() => () => migrationAbort.current?.abort(), []);
   const relayDiscoveryState = useRelayEnvironmentDiscovery();
   const savedDesktopSshEnvironmentKeys = (() => {
     const keys = new Set<string>();
@@ -186,6 +186,7 @@ export function AddEnvironmentDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       savedBackendSessionRef.current += 1;
+      migrationAbort.current?.abort();
       setSavedBackendMode("remote");
       setSavedBackendHost(initialHost);
       setSavedBackendPairingCode("");
@@ -199,30 +200,24 @@ export function AddEnvironmentDialog({
     const session = savedBackendSessionRef.current;
     setIsAddingSavedBackend(true);
     onErrorChange(null);
-    if (sshMigration !== null) {
-      const disabled = await setEnvironmentEnabled({
-        environmentId: sshMigration.environmentId,
-        enabled: false,
-      });
-      if (session !== savedBackendSessionRef.current || disabled._tag === "Failure") {
-        if (
-          session === savedBackendSessionRef.current &&
-          disabled._tag === "Failure" &&
-          !isAtomCommandInterrupted(disabled)
-        ) {
-          pipe(squashAtomCommandFailure(disabled), formatDesktopSshConnectionError, onErrorChange);
-        }
-        setIsAddingSavedBackend(false);
-        return;
-      }
+    const controller = sshMigration ? new AbortController() : null;
+    migrationAbort.current = controller;
+    const result = await connectSshEnvironment(
+      {
+        target,
+        label: "",
+        ...(sshMigration ? { previousEnvironmentId: sshMigration.environmentId } : {}),
+        ...(routeTarget ? { expectedEnvironmentId: routeTarget.environmentId } : {}),
+      },
+      controller ? { signal: controller.signal } : undefined,
+    );
+    if (migrationAbort.current === controller) migrationAbort.current = null;
+    if (session !== savedBackendSessionRef.current) {
+      setIsAddingSavedBackend(false);
+      return;
     }
-    const result = await connectSshEnvironment({
-      target,
-      label: "",
-      ...(routeTarget ? { expectedEnvironmentId: routeTarget.environmentId } : {}),
-    });
     if (result._tag === "Failure") {
-      if (session === savedBackendSessionRef.current && !isAtomCommandInterrupted(result)) {
+      if (!isAtomCommandInterrupted(result)) {
         pipe(squashAtomCommandFailure(result), formatDesktopSshConnectionError, onErrorChange);
       }
       setIsAddingSavedBackend(false);

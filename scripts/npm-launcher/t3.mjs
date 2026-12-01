@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { releaseAssetUrl } from "./release-asset-url.mjs";
 import { acquireKodeRuntimePublishLock, assertSeparateKodeHome } from "./kode-home.mjs";
 
 const { version } = JSON.parse(
@@ -37,13 +38,14 @@ async function get(url) {
     }
     await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
   }
+  if (response.ok) return response;
+  const { origin, pathname } = new URL(url);
   if (response.status === 404) {
     throw new Error(
-      `${url} does not exist yet. If ${version} was just released, try again in a few minutes.`,
+      `${origin}${pathname} does not exist yet. If ${version} was just released, try again in a few minutes.`,
     );
   }
-  if (!response.ok) throw new Error(`GET ${url} returned HTTP ${response.status}`);
-  return response;
+  throw new Error(`GET ${origin}${pathname} returned HTTP ${response.status}`);
 }
 
 async function download(url, file) {
@@ -78,10 +80,9 @@ async function download(url, file) {
 
 async function install(dir, key) {
   const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
-  const base = (
-    process.env.T3CODE_RELEASE_BASE_URL || "https://github.com/rankangkang/kode/releases/download"
-  ).replace(/\/+$/, "");
-  const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
+  const base =
+    process.env.T3CODE_RELEASE_BASE_URL || "https://github.com/rankangkang/kode/releases/download";
+  const sums = await (await get(releaseAssetUrl(base, `v${version}`, "SHA256SUMS"))).text();
   const expected = /^([0-9a-f]{64})\s+\*?(.+)$/im;
   const line = sums
     .split(/\r?\n/)
@@ -94,7 +95,10 @@ async function install(dir, key) {
   const staging = fs.mkdtempSync(`${dir}.staging-`);
   try {
     const file = path.join(staging, archive);
-    if ((await download(`${base}/v${version}/${archive}`, file)) !== line[1].toLowerCase()) {
+    if (
+      (await download(releaseAssetUrl(base, `v${version}`, archive), file)) !==
+      line[1].toLowerCase()
+    ) {
       throw new Error(`checksum mismatch for ${archive}`);
     }
     // Windows' own tar.exe reads zip; a Git-for-Windows tar on PATH cannot.

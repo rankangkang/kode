@@ -1,3 +1,4 @@
+import { releaseAssetUrl } from "./releaseAssetUrl.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -59,12 +60,7 @@ export function cliReleaseDownloadBaseUrl(
   return `${(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL).replace(/\/+$/, "")}/v${version}`;
 }
 
-/** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
-export function releaseAssetUrl(baseUrl: string, ...segments: ReadonlyArray<string>): string {
-  const url = new URL(baseUrl);
-  url.pathname = [url.pathname.replace(/\/+$/, ""), ...segments.map(encodeURIComponent)].join("/");
-  return url.toString();
-}
+export { releaseAssetUrl };
 
 /** A file of release `version`, from `baseUrl` laid out as GitHub's release downloads. */
 export function cliReleaseAssetUrl(

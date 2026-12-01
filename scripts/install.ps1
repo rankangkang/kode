@@ -58,6 +58,7 @@ function Resolve-PhysicalHomePath([string] $location, [int] $depth = 0) {
 }
 function Get-HomeLocations([string] $base) {
   Resolve-PhysicalHomePath $base
+  $managedHomeEntries = @("userdata", "dev", "runtime", "ssh-launch", "wsl-runtime", "bin", "caches", "worktrees", "workflows", "tools", "source", "scratch", "usage-host-id", "service.env")
   $runtimeParents = @("runtime\versions", "runtime\archives", "ssh-launch", "wsl-runtime")
   $folders = @($base, (Join-Path $base "userdata"), (Join-Path $base "userdata\secrets"),
     (Join-Path $base "userdata\themes"), (Join-Path $base "runtime"))
@@ -71,6 +72,7 @@ function Get-HomeLocations([string] $base) {
   foreach ($folder in $folders) {
     if (-not [IO.Directory]::Exists($folder)) { continue }
     foreach ($item in (Get-ChildItem -LiteralPath $folder -Force)) {
+      if ($folder -eq $base -and $item.Name -notin $managedHomeEntries) { continue }
       if ($item.LinkType -in @("Junction", "SymbolicLink")) { Resolve-PhysicalHomePath $item.FullName }
     }
   }

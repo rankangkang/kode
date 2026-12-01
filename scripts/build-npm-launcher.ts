@@ -85,14 +85,18 @@ export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: 
   );
   yield* fs.copyFile(path.join(sourceDir, "t3.mjs"), path.join(stageDir, "bin/t3.mjs"));
   yield* fs.chmod(path.join(stageDir, "bin/t3.mjs"), 0o755);
-  yield* fs.writeFileString(
-    path.join(stageDir, "bin/kode-home.mjs"),
-    NodeModule.stripTypeScriptTypes(
-      yield* fs.readFileString(
-        yield* path.fromFileUrl(new URL("../packages/shared/src/kodeHome.ts", import.meta.url)),
-      ),
-    ),
-  );
+  for (const [source, destination] of [
+    ["kodeHome.ts", "kode-home.mjs"],
+    ["releaseAssetUrl.ts", "release-asset-url.mjs"],
+  ] as const) {
+    const module = yield* path.fromFileUrl(
+      new URL(`../packages/shared/src/${source}`, import.meta.url),
+    );
+    yield* fs.writeFileString(
+      path.join(stageDir, "bin", destination),
+      NodeModule.stripTypeScriptTypes(yield* fs.readFileString(module)),
+    );
+  }
   yield* fs.copyFile(path.join(sourceDir, "bin.mjs"), path.join(stageDir, "dist/bin.mjs"));
   const readme = yield* path.fromFileUrl(new URL("../apps/server/README.md", import.meta.url));
   if (yield* fs.exists(readme)) {

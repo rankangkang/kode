@@ -38,6 +38,12 @@ kode_for_state_locations() (
     "$base/runtime/archives/"* "$base/ssh-launch" "$base/ssh-launch/"* "$base/wsl-runtime" "$base/wsl-runtime/"*; do
     [ -d "$folder" ] || continue
     for entry in "$folder/"* "$folder/".[!.]* "$folder/"..?*; do
+      if [ "$folder" = "$base" ]; then
+        case "\${entry##*/}" in
+          userdata|dev|runtime|ssh-launch|wsl-runtime|bin|caches|worktrees|workflows|tools|source|scratch|usage-host-id|service.env) ;;
+          *) continue ;;
+        esac
+      fi
       if [ -L "$entry" ]; then
         physical="$(kode_canonical_path "$entry" 0 && printf .)" || exit 1
         "$callback" "\${physical%??}" "$@" || exit 1

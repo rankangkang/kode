@@ -38,7 +38,12 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSearchTarget,
+  SettingsSection,
+} from "./settingsLayout";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 
 const projectImportSelection = { directory: "~/.t3", categories: ["projects"] } as const;
@@ -176,7 +181,7 @@ export function T3ImportSettingsPage() {
   if (selected === null && environmentId !== null) setSelected(environmentId);
   return (
     <SettingsPageContainer>
-      <div id="import-t3-code-settings">
+      <SettingsSearchTarget id="import-t3-code-settings">
         {environmentId === null ? (
           <p className="text-sm text-muted-foreground">
             <T>Choose a connected environment with permission to import.</T>
@@ -189,7 +194,7 @@ export function T3ImportSettingsPage() {
             onSelectEnvironment={setSelected}
           />
         )}
-      </div>
+      </SettingsSearchTarget>
     </SettingsPageContainer>
   );
 }
