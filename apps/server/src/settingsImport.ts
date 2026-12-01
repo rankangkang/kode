@@ -87,7 +87,6 @@ const providerKeys = [
 
 const preferenceKeys = [
   "responseStreamingMode",
-  "agentFeedback",
   "enableProviderUpdateChecks",
   "continueThreadsAfterServerUpdate",
   "keepAwakeWhileAgentsWork",

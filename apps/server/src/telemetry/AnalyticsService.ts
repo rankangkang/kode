@@ -30,8 +30,6 @@ interface BufferedAnalyticsEvent {
   readonly event: string;
   readonly properties?: Readonly<Record<string, unknown>>;
   readonly capturedAt: string;
-  /** Sent under its own id, without the install id, so it links to nothing else. */
-  readonly anonymous?: true;
 }
 
 interface DeliveryState {
@@ -110,7 +108,6 @@ export class AnalyticsService extends Context.Service<
     readonly record: (
       event: string,
       properties?: Readonly<Record<string, unknown>>,
-      options?: { readonly anonymous?: boolean },
     ) => Effect.Effect<boolean>;
 
     readonly flush: Effect.Effect<void>;
@@ -206,8 +203,7 @@ export const make = Effect.gen(function* () {
   const enqueueBufferedEvent = (
     uuid: string,
     event: string,
-    properties: Readonly<Record<string, unknown>> | undefined,
-    anonymous: boolean,
+    properties?: Readonly<Record<string, unknown>>,
   ) =>
     Effect.flatMap(DateTime.now, (now) =>
       Ref.modify(bufferRef, (current) => {
@@ -218,7 +214,6 @@ export const make = Effect.gen(function* () {
             event,
             ...(properties ? { properties } : {}),
             capturedAt: DateTime.formatIso(now),
-            ...(anonymous ? { anonymous: true as const } : {}),
           } satisfies BufferedAnalyticsEvent,
         ];
 
@@ -249,30 +244,23 @@ export const make = Effect.gen(function* () {
       batch: events.map((event) => ({
         uuid: event.uuid,
         event: event.event,
-        distinct_id: event.anonymous ? event.uuid : distinctId,
-        properties: event.anonymous
-          ? {
-              ...event.properties,
-              $process_person_profile: false,
-              t3CodeVersion: packageJson.version,
-              telemetryChannel: ServerConfig.telemetryChannel,
-            }
-          : {
-              ...event.properties,
-              ...(installId === null ? {} : { installId }),
-              $process_person_profile: false,
-              platform: hostPlatform,
-              wsl: wslDistro,
-              arch: hostArchitecture,
-              t3CodeVersion: packageJson.version,
-              telemetryChannel: ServerConfig.telemetryChannel,
-              clientType,
-              serverOs: serverOsFromNodePlatform(hostPlatform),
-              serverArch: hostArchitecture,
-              serverWslDistro: wslDistro,
-              serverAppVersion: packageJson.version,
-              serverMode: serverConfig.mode,
-            },
+        distinct_id: distinctId,
+        properties: {
+          ...event.properties,
+          ...(installId === null ? {} : { installId }),
+          $process_person_profile: false,
+          platform: hostPlatform,
+          wsl: wslDistro,
+          arch: hostArchitecture,
+          t3CodeVersion: packageJson.version,
+          telemetryChannel: ServerConfig.telemetryChannel,
+          clientType,
+          serverOs: serverOsFromNodePlatform(hostPlatform),
+          serverArch: hostArchitecture,
+          serverWslDistro: wslDistro,
+          serverAppVersion: packageJson.version,
+          serverMode: serverConfig.mode,
+        },
         timestamp: event.capturedAt,
       })),
     };
@@ -285,12 +273,8 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  // An anonymous event goes out alone, or the ingest could link it to the other events by request.
   const takeBatch = Ref.modify(bufferRef, (current) => {
-    const next = current.findIndex((event) => event.anonymous);
-    if (next === 0) return [current.slice(0, 1), current.slice(1)] as const;
-    const linked = current.slice(0, next === -1 ? current.length : next);
-    const batch = linked.slice(0, telemetryConfig.flushBatchSize);
+    const batch = current.slice(0, telemetryConfig.flushBatchSize);
     return [batch, current.slice(batch.length)] as const;
   });
 
@@ -364,7 +348,7 @@ export const make = Effect.gen(function* () {
   });
 
   const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
-    function* (event, properties, options) {
+    function* (event, properties) {
       if (!(yield* telemetryEnabled)) return false;
       const { distinctId } = yield* resolveTelemetryIdentity;
       if (!distinctId) return false;
@@ -373,12 +357,7 @@ export const make = Effect.gen(function* () {
       const uuid = yield* Effect.exit(crypto.uuidV7());
       if (Exit.isFailure(uuid)) return false;
 
-      const enqueueResult = yield* enqueueBufferedEvent(
-        uuid.value,
-        event,
-        properties,
-        options?.anonymous === true,
-      );
+      const enqueueResult = yield* enqueueBufferedEvent(uuid.value, event, properties);
       if (enqueueResult.dropped) {
         yield* Effect.logDebug("analytics buffer full; dropping oldest event", {
           size: enqueueResult.size,
