@@ -462,6 +462,7 @@
   "ad2b3faedb0bd846": "Este dispositivo aún está cargando su inicio de sesión de T3 Connect",
   "150d1298d7e12a18": "{host} está esperando a que alguien apruebe este dispositivo",
   "64e8bf8f894e8d4b": "{host} ejecuta una versión antigua de T3 Code",
+  "ce59c79651faa2c0": "El host SSH de {host} ahora lleva a otro entorno",
   "7978b128f836c1ca": "El reloj de este dispositivo no está en hora",
   "26f98026953e6835": "{host} no está vinculado a tu cuenta de T3 Connect",
   "df82277b5fdf21ad": "T3 Connect devolvió un error",
@@ -489,6 +490,7 @@
   "08a2d57d02f30799": "En un dispositivo ya conectado a {host}, abre Ajustes > Compartir y acceso y aprueba este dispositivo.",
   "9cc57bb41f513f35": "O ejecuta `t3 auth connect-device approve {code}` en {host}.",
   "6c043146ff104471": "Actualiza T3 Code en {host}.",
+  "b3319a1e0e566578": "Usa Conectar como nuevo entorno en Ajustes para emparejarlo por separado. El entorno original y sus datos se conservan.",
   "3c35e0980e06bfa6": "Activa la fecha y hora automáticas en este dispositivo y en {host}, y vuelve a intentarlo.",
   "0f441d0e53f2e965": "Comprueba que este dispositivo ha iniciado sesión en la misma cuenta de T3 Connect que el host.",
   "1e02d6062710ffb3": "En {host}, abre Ajustes > Compartir y acceso y activa T3 Connect.",
@@ -541,6 +543,8 @@
   "693cb5c4fb40f109": "Solo se pueden editar los entornos bearer guardados.",
   "5f5844b910cb1544": "La credencial bearer guardada no está disponible.",
   "51b0133f1ed3cf5c": "La etiqueta del entorno no puede estar vacía.",
+  "664e7ceee4353efb": "Este entorno no se identifica como Kode. Actualízalo en su propia máquina.",
+  "9f48ee3c3efb4081": "Las compilaciones de vista previa deben actualizarse manualmente.",
   "3aa15bfbe1920376": "Actualiza T3 Code en {host} manualmente; no puede actualizarse solo.",
   "71907f57b7ec64d5": "{host} no volvió con una versión compatible de T3 Code.",
   "e77ac580a4ddcd3b": "Disponible",
@@ -3529,6 +3533,8 @@
       "v": "v"
     }
   ],
+  "3f4e1b6404b01920": "Este entorno no se identifica como Kode. Actualízalo en su propia máquina.",
+  "5812f381f45ba1a2": "Las compilaciones de vista previa deben actualizarse manualmente.",
   "d3284a7eb4a66f1b": "Actualiza este proveedor en la máquina del entorno.",
   "9e6fea22be042adc": "Actualizar entornos en la nube",
   "a76020f46d881eee": "Poner en cola",

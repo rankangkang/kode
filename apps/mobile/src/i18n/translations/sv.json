@@ -462,6 +462,7 @@
   "ad2b3faedb0bd846": "Den här enheten läser fortfarande in sin T3 Connect-inloggning",
   "150d1298d7e12a18": "{host} väntar på att någon ska godkänna den här enheten",
   "64e8bf8f894e8d4b": "{host} kör en äldre T3 Code",
+  "ce59c79651faa2c0": "SSH-värden för {host} når nu en annan miljö",
   "7978b128f836c1ca": "Den här enhetens klocka går fel",
   "26f98026953e6835": "{host} är inte länkad till ditt T3 Connect-konto",
   "df82277b5fdf21ad": "T3 Connect returnerade ett fel",
@@ -489,6 +490,7 @@
   "08a2d57d02f30799": "Öppna Inställningar > Delning och åtkomst på en enhet som redan är ansluten till {host} och godkänn den här enheten.",
   "9cc57bb41f513f35": "Eller kör `t3 auth connect-device approve {code}` på {host}.",
   "6c043146ff104471": "Uppdatera T3 Code på {host}.",
+  "b3319a1e0e566578": "Använd Anslut som ny miljö i Inställningar för att parkoppla den separat. Den ursprungliga miljön och dess data behålls.",
   "3c35e0980e06bfa6": "Aktivera automatiskt datum och tid på den här enheten och på {host} och försök sedan igen.",
   "0f441d0e53f2e965": "Kontrollera att den här enheten är inloggad på samma T3 Connect-konto som värden.",
   "1e02d6062710ffb3": "Öppna Inställningar > Delning och åtkomst på {host} och aktivera T3 Connect.",
@@ -541,6 +543,8 @@
   "693cb5c4fb40f109": "Bara sparade bearer-miljöer kan redigeras.",
   "5f5844b910cb1544": "Den sparade bearer-uppgiften är inte tillgänglig.",
   "51b0133f1ed3cf5c": "Miljöns etikett får inte vara tom.",
+  "664e7ceee4353efb": "Den här miljön identifierar sig inte som Kode. Uppdatera den på dess egen dator.",
+  "9f48ee3c3efb4081": "Förhandsversioner måste uppdateras manuellt.",
   "3aa15bfbe1920376": "Uppdatera T3 Code på {host} manuellt; det kan inte uppdatera sig självt.",
   "71907f57b7ec64d5": "{host} kom inte tillbaka med en kompatibel version av T3 Code.",
   "e77ac580a4ddcd3b": "Tillgänglig",
@@ -3535,6 +3539,8 @@
       "v": "v"
     }
   ],
+  "3f4e1b6404b01920": "Den här miljön identifierar sig inte som Kode. Uppdatera den på dess egen dator.",
+  "5812f381f45ba1a2": "Förhandsversioner måste uppdateras manuellt.",
   "d3284a7eb4a66f1b": "Uppdatera leverantören på miljöns dator.",
   "9e6fea22be042adc": "Uppdatera molnmiljöer",
   "a76020f46d881eee": "Köa",

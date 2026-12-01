@@ -20,6 +20,7 @@ import {
   type AuthPairingCredentialResult,
   type AdvertisedEndpoint,
   type DesktopServerExposureState,
+  type DesktopSshEnvironmentTarget,
   type DesktopWslState,
   EnvironmentId,
   resolveEnvironmentMachineKind,
@@ -365,6 +366,10 @@ function ConnectionsSettingsContent({
     null,
   );
   const [routeTarget, setRouteTarget] = useState<EnvironmentPresentation | null>(null);
+  const [sshMigration, setSshMigration] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly target: DesktopSshEnvironmentTarget;
+  } | null>(null);
   // An address the map already knows for the machine being added; remounts the dialog with it.
   const [addBackendHost, setAddBackendHost] = useState("");
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
@@ -372,6 +377,7 @@ function ConnectionsSettingsContent({
   const [addPrefill, setAddPrefill] = useAtom(addEnvironmentPrefillAtom);
   const handleAddBackendDialogOpenChange = (open: boolean) => {
     setAddBackendDialogOpen(open);
+    setSshMigration(null);
     if (open) {
       setRouteTarget(null);
       setAddBackendHost("");
@@ -382,14 +388,24 @@ function ConnectionsSettingsContent({
   };
   const openAddRoute = (target: EnvironmentPresentation) => {
     setRouteTarget(target);
+    setSshMigration(null);
     setAddBackendHost("");
     setSavedBackendError(null);
     setAddBackendDialogOpen(true);
   };
   const openAddEnvironment = (host = "") => {
     setRouteTarget(null);
+    setSshMigration(null);
     setAddBackendHost(host);
     setSavedBackendError(null);
+    setAddBackendDialogOpen(true);
+  };
+  const openSshMigration = (environmentId: EnvironmentId, target: DesktopSshEnvironmentTarget) => {
+    setRouteTarget(null);
+    setAddPrefill(null);
+    setAddBackendHost("");
+    setSavedBackendError(null);
+    setSshMigration({ environmentId, target });
     setAddBackendDialogOpen(true);
   };
   // The map is the page's main view where there is room; the list is its equivalent everywhere.
@@ -1869,11 +1885,12 @@ function ConnectionsSettingsContent({
             ) : null}
             {/* Actions on several machines at once, such as linking several, go here. */}
             <AddEnvironmentDialog
-              key={`${addPrefill?.environmentId ?? "any"}:${addBackendHost}`}
+              key={`${addPrefill?.environmentId ?? "any"}:${addBackendHost}:${sshMigration?.environmentId ?? ""}`}
               open={addBackendDialogOpen || addPrefill !== null}
               prefill={addPrefill}
               routeTarget={routeTarget}
               initialHost={addBackendHost}
+              sshMigration={sshMigration}
               error={savedBackendError}
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}
@@ -1906,6 +1923,7 @@ function ConnectionsSettingsContent({
                   onSetEnabled={handleSetSavedBackendEnabled}
                   onRemove={handleRemoveSavedBackend}
                   onAddRoute={openAddRoute}
+                  onConnectSshAsNew={openSshMigration}
                 />
               ) : null
             }
@@ -1927,6 +1945,7 @@ function ConnectionsSettingsContent({
                 onSetEnabled={handleSetSavedBackendEnabled}
                 onRemove={handleRemoveSavedBackend}
                 onAddRoute={openAddRoute}
+                onConnectSshAsNew={openSshMigration}
               />
             ))}
             <CloudRemoteEnvironmentRows

@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assertSeparateKodeHome } from "./kode-home.mjs";
+import { acquireKodeRuntimePublishLock, assertSeparateKodeHome } from "./kode-home.mjs";
 
 const { version } = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8"),
@@ -126,7 +126,7 @@ async function install(dir, key) {
       );
     }
     fs.writeFileSync(path.join(staging, ".install-complete"), `${version}\n`);
-    publish(staging, dir);
+    await publish(staging, dir);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
@@ -153,39 +153,32 @@ const isComplete = (dir) => {
 };
 
 /** Preserve concurrently published complete installs; replace only incomplete folders without the completion marker. */
-function publish(staging, dir) {
-  try {
-    fs.renameSync(staging, dir);
-    return;
-  } catch (error) {
-    if (isComplete(dir)) return;
-    if (!fs.existsSync(dir)) throw error;
-  }
-  const lock = `${dir}.lock`;
-  try {
-    fs.mkdirSync(lock);
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    throw new Error(
-      `another t3 is installing ${version}. If none is running, delete ${lock} and try again.`,
-      { cause: error },
-    );
-  }
+async function publish(staging, dir) {
+  const release = await acquireKodeRuntimePublishLock(dir);
   const stale = `${staging}.stale`;
   try {
-    // A peer may have published between our marker check and taking the lock.
     if (isComplete(dir)) return;
-    // Move it aside rather than deleting in place: once the folder is empty, a
-    // peer's first rename can land in it.
+    try {
+      fs.renameSync(staging, dir);
+      return;
+    } catch (error) {
+      if (isComplete(dir)) return;
+      if (!fs.existsSync(dir)) throw error;
+    }
+    // An older installer may not hold the shared publication lock.
+    if (isComplete(dir)) return;
     fs.renameSync(dir, stale);
     try {
       fs.renameSync(staging, dir);
     } catch (error) {
-      if (!isComplete(dir)) throw error;
+      if (!fs.existsSync(dir)) fs.renameSync(stale, dir);
+      throw error;
     }
+    try {
+      fs.rmSync(stale, { recursive: true, force: true });
+    } catch {}
   } finally {
-    fs.rmSync(lock, { recursive: true, force: true });
-    fs.rmSync(stale, { recursive: true, force: true });
+    release();
   }
 }
 

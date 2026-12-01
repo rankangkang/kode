@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { SECOND_HOME, startSecondServer } from "./second-server.ts";
+import { startSecondServer } from "./second-server.ts";
 import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
@@ -14,7 +14,15 @@ test(
   WEB,
   async ({ t3, app, screen, browser }) => {
     await t3.project("primary-existing");
-    const server = startSecondServer(app.baseUrl ?? "");
+    // Unlike the primary dev home, this home is outside a git worktree and can create No project.
+    const secondHome = await runPromise(
+      FileSystem.FileSystem.pipe(
+        Effect.flatMap((fs) =>
+          fs.makeTempDirectory({ prefix: "kode-remote-import-" }).pipe(Effect.flatMap(fs.realPath)),
+        ),
+      ),
+    );
+    const server = startSecondServer(app.baseUrl ?? "", secondHome);
     try {
       const { host, token } = await server.ready;
       const { source, workspace, unselected, localDb, remoteDb } = await runPromise(
@@ -22,7 +30,7 @@ test(
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const root = yield* fs.makeTempDirectory({
-            directory: SECOND_HOME,
+            directory: secondHome,
             prefix: "import-source-",
           });
           const directory = path.join(root, "userdata");
@@ -90,7 +98,7 @@ test(
             workspace,
             unselected,
             localDb: path.join(T3_HOME, "userdata", "statev2.sqlite"),
-            remoteDb: path.join(SECOND_HOME, "userdata", "statev2.sqlite"),
+            remoteDb: path.join(secondHome, "userdata", "statev2.sqlite"),
           };
         }),
       );
@@ -123,6 +131,7 @@ test(
         "aria-checked",
         "false",
       );
+      await expect(dialog.getByRole("checkbox", "No project")).toBeEnabled();
       await expect(dialog.getByRole("checkbox", "Interface and chat preferences")).toBeHidden();
       await dialog.getByRole("checkbox", "Remote unselected").tap();
       await app.screenshot("remote-project-selection");
@@ -148,8 +157,22 @@ test(
       await dialog.getByRole("button", "Scan", { exact: true }).tap();
       await expect(dialog.getByRole("checkbox", "Remote import")).toBeDisabled();
       await expect(dialog.getByText("Already added")).toBeVisible();
+      await dialog.getByRole("checkbox", "Remote unselected").tap();
+      await dialog.getByRole("checkbox", "No project").tap();
+      await dialog.getByRole("button", "Import selected items").tap();
+      await expect(dialog.getByText("1 imported")).toBeVisible();
+      const remoteScratch = await runPromise(
+        Path.Path.pipe(Effect.map((path) => path.join(secondHome, "scratch"))),
+      );
+      expect(registered(remoteDb, remoteScratch)).toBe(1);
+      expect(registered(remoteDb, unselected)).toBe(0);
     } finally {
       await server.stop();
+      await runPromise(
+        FileSystem.FileSystem.pipe(
+          Effect.flatMap((fs) => fs.remove(secondHome, { recursive: true, force: true })),
+        ),
+      );
     }
   },
 );

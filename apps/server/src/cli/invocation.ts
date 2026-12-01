@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 
 import type { ServerInstallation } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { KODE_NPM_PACKAGE_NAME } from "@t3tools/shared/cliRelease";
+import { KODE_NPM_PACKAGE_NAME, kodeReleaseLauncherCommand } from "@t3tools/shared/cliRelease";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -129,12 +129,6 @@ export const resolveServerInstallation = Effect.gen(function* () {
   return { kind: "npm-global", prefix } satisfies ServerInstallation;
 }).pipe(Effect.orElseSucceed(() => null));
 
-/** The original package spec is unavailable at startup; infer its channel from the version. */
-function suggestedPackageSpec(version: string): string {
-  const channel = /^[^-+]+-(nightly|preview)\./.exec(version)?.[1];
-  return channel === undefined ? KODE_NPM_PACKAGE_NAME : `${KODE_NPM_PACKAGE_NAME}@${channel}`;
-}
-
 function formatCliCommand(input: {
   readonly subcommand: string;
   readonly entryPath: string;
@@ -144,7 +138,7 @@ function formatCliCommand(input: {
   if (runner === null) {
     return `kode ${input.subcommand}`;
   }
-  return `${runner} ${suggestedPackageSpec(input.version)} ${input.subcommand}`;
+  return `${kodeReleaseLauncherCommand(input.version, runner)} ${input.subcommand}`;
 }
 
 export const resolveCliCommand = (subcommand: string) =>

@@ -1,9 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { ServerNpmReleaseError } from "@t3tools/contracts";
+import { ServerNpmReleaseError, type ManagedPolicyDocument } from "@t3tools/contracts";
 import {
   cliReleaseAssetUrl,
   cliReleaseIndexPageUrl,
   CLI_RELEASE_METADATA_FILE,
+  CLI_RELEASE_DEFAULT_BASE_URL,
 } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
@@ -15,6 +16,7 @@ import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as NpmRelease from "./npmRelease.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 const version = "0.1.5-nightly.20261030.1";
 const stable = "0.1.4";
@@ -29,6 +31,7 @@ const asset = (version: string, baseUrl?: string) =>
 const makeService = (
   response: (url: string) => Effect.Effect<Response>,
   environment: Record<string, string> = {},
+  policy?: ManagedPolicyDocument,
 ) =>
   NpmRelease.make().pipe(
     Effect.provideService(
@@ -38,6 +41,9 @@ const makeService = (
       ),
     ),
     Effect.provideService(HostProcess.Environment, environment),
+    Effect.provideService(HostProcess.Platform, "linux"),
+    Effect.provideService(HostProcess.Architecture, "x64"),
+    Effect.provide(ManagedPolicy.layerTest(policy)),
   );
 
 it.effect(
@@ -95,6 +101,81 @@ it.effect("reads exact release metadata from the configured archive mirror", () 
       { T3CODE_RELEASE_BASE_URL: mirror },
     );
     expect(yield* service.get({ spec: version })).toEqual({ version, databaseMigration: 42 });
+  }),
+);
+
+it.effect("resolves a track and its metadata from the same mirror without contacting GitHub", () =>
+  Effect.gen(function* () {
+    const mirror = "https://mirror.example/download?token=fixture";
+    const calls: string[] = [];
+    const service = yield* makeService(
+      (url) => {
+        calls.push(url);
+        return Effect.succeed(
+          url === "https://mirror.example/download/latest-linux.yml?token=fixture"
+            ? new Response(`version: ${stable}\n`)
+            : url === asset(stable, mirror)
+              ? Response.json(metadata(stable))
+              : new Response(null, { status: 403 }),
+        );
+      },
+      { T3CODE_RELEASE_BASE_URL: mirror },
+    );
+    expect(yield* service.get({ spec: "latest" })).toEqual({
+      version: stable,
+      databaseMigration: 42,
+    });
+    expect(calls).toEqual([
+      "https://mirror.example/download/latest-linux.yml?token=fixture",
+      asset(stable, mirror),
+    ]);
+  }),
+);
+
+it.effect("honors the administrator's mirror over an environment override", () =>
+  Effect.gen(function* () {
+    const mirror = "https://managed.example/releases";
+    const calls: string[] = [];
+    const service = yield* makeService(
+      (url) => {
+        calls.push(url);
+        return Effect.succeed(
+          url === mirror + "/nightly-linux.yml"
+            ? new Response(`version: '${version}'\n`)
+            : url === asset(version, mirror)
+              ? Response.json(metadata(version))
+              : new Response(null, { status: 403 }),
+        );
+      },
+      { T3CODE_RELEASE_BASE_URL: "https://other.example/releases" },
+      {
+        schemaVersion: 1,
+        organization: "Fixture",
+        limits: { updates: { mode: "auto", feedUrl: mirror } },
+      },
+    );
+    expect(yield* service.get({ spec: "nightly" })).toEqual({ version, databaseMigration: 42 });
+    expect(calls).toEqual([mirror + "/nightly-linux.yml", asset(version, mirror)]);
+  }),
+);
+
+it.effect("keeps a default SSH release URL on the normal public index", () =>
+  Effect.gen(function* () {
+    const service = yield* makeService(
+      (url) =>
+        Effect.succeed(
+          url === cliReleaseIndexPageUrl(1)
+            ? Response.json([{ tag_name: `v${stable}` }])
+            : url === asset(stable)
+              ? Response.json(metadata(stable))
+              : new Response(null, { status: 404 }),
+        ),
+      { T3CODE_RELEASE_BASE_URL: CLI_RELEASE_DEFAULT_BASE_URL },
+    );
+    expect(yield* service.get({ spec: "latest" })).toEqual({
+      version: stable,
+      databaseMigration: 42,
+    });
   }),
 );
 

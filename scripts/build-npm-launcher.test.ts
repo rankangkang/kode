@@ -316,23 +316,14 @@ fs.readFileSync = (file, ...rest) => {
           VERSION,
         ]);
 
-        // While another launch holds the lock, a stale folder is left alone and the error says
-        // how to clear a lock left by a crash.
+        // Recover an abandoned publication lock and repair only the incomplete runtime.
         const staleOnlyHome = path.join(root, "stale-only-home");
         const staleOnlyDir = path.join(staleOnlyHome, "runtime/versions", VERSION);
         yield* fs.makeDirectory(staleOnlyDir, { recursive: true });
         yield* fs.writeFileString(path.join(staleOnlyDir, "t3"), "incomplete");
-        yield* fs.makeDirectory(`${staleOnlyDir}.lock`);
-        const locked = yield* run(process.execPath, [launcher, "--version"], {
-          cwd: root,
-          env: { ...env, T3CODE_HOME: staleOnlyHome },
-        });
-        assert.equal(locked.exitCode, 1);
-        assert.include(locked.stderr, `delete ${staleOnlyDir}.lock`);
-        assert.equal(yield* fs.readFileString(path.join(staleOnlyDir, "t3")), "incomplete");
-
-        // Without a peer, the stale folder is replaced by our own download.
-        yield* fs.remove(`${staleOnlyDir}.lock`, { recursive: true });
+        const exited = yield* run(process.execPath, ["-p", "process.pid"], { cwd: root, env });
+        assert.equal(exited.exitCode, 0, exited.stderr);
+        yield* fs.writeFileString(`${staleOnlyDir}.publish-lock`, exited.stdout);
         const replaced = yield* run(process.execPath, [launcher, "--version"], {
           cwd: root,
           env: { ...env, T3CODE_HOME: staleOnlyHome },

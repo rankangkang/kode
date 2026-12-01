@@ -1,5 +1,9 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { CLI_RUNTIME_PRODUCT_FILE } from "@t3tools/shared/cliRelease";
+import {
+  CLI_RUNTIME_PRODUCT_FILE,
+  KODE_INSTALL_POWERSHELL_URL,
+  KODE_INSTALL_SCRIPT_URL,
+} from "@t3tools/shared/cliRelease";
 import { assertSeparateKodeHome, KODE_HOME_CONFLICT_MESSAGE } from "@t3tools/shared/kodeHome";
 import { pathSetupCommand, resolveCommandPath } from "@t3tools/shared/shell";
 import * as Console from "effect/Console";
@@ -56,8 +60,8 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const windows = platform === "win32";
   if (Option.isNone(runtime)) {
     const script = windows
-      ? "irm https://raw.githubusercontent.com/rankangkang/kode/main/scripts/install.ps1 | iex"
-      : "curl -fsSL https://raw.githubusercontent.com/rankangkang/kode/main/scripts/install.sh | sh";
+      ? `irm ${KODE_INSTALL_POWERSHELL_URL} | iex`
+      : `curl -fsSL ${KODE_INSTALL_SCRIPT_URL} | sh`;
     return yield* new CliInstallError({
       reason: `Only the standalone t3 can install itself. Use \`${script}\`, or Settings in the desktop app.`,
     });
@@ -70,7 +74,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   // cmd.exe expands `%` and reads the shim in the OEM code page, so such a path would not run.
   if (windows && /[%\u0080-\uffff]/.test(executable)) {
     return yield* new CliInstallError({
-      reason: `A kode.cmd cannot run ${executable}, because the path has % or non-ASCII characters. Keep using npx @rankangkang/kode.`,
+      reason: `A kode.cmd cannot run ${executable}, because the path has % or non-ASCII characters. Run the Kode executable directly instead.`,
     });
   }
   const product = yield* fs
@@ -283,7 +287,7 @@ export const isForegroundPs = (output: string) => {
 };
 
 /**
- * A background job (`npx @rankangkang/kode serve &`) that reads the terminal is stopped by the shell, so only
+ * A background job (`kode serve &`) that reads the terminal is stopped by the shell, so only
  * the terminal's foreground process group may prompt. Unknown counts as background.
  */
 export const inTerminalForeground = Effect.gen(function* () {

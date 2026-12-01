@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- also used by the dependency-free npm launcher and service launcher.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeProcess from "node:process";
+import * as NodeTimersPromises from "node:timers/promises";
 
 export const KODE_HOME_CONFLICT_MESSAGE =
   "Kode needs its own data and runtime directories, separate from ~/.t3.";
@@ -96,4 +98,58 @@ export function assertSeparateKodeHome(baseDir: string, homeDir: string): void {
       throw new Error(KODE_HOME_CONFLICT_MESSAGE);
     }
   }
+}
+
+/** All Kode installers hold this short lease only while publishing a verified runtime. */
+export async function acquireKodeRuntimePublishLock(versionDir: string): Promise<() => void> {
+  const lock = `${versionDir}.publish-lock`;
+  const owner = String(NodeProcess.pid);
+  const readOwner = (file: string) => {
+    try {
+      return NodeFS.readFileSync(file, "utf8").trim();
+    } catch (error) {
+      if (missing(error)) return undefined;
+      throw error;
+    }
+  };
+  const claim = (file: string) => {
+    try {
+      NodeFS.writeFileSync(file, `${owner}\n`, { flag: "wx", mode: 0o600 });
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw error;
+    }
+  };
+  const release = (file: string) => {
+    if (readOwner(file) === owner) NodeFS.unlinkSync(file);
+  };
+  const ownerHasExited = (value: string | undefined) => {
+    if (value === undefined || !/^[1-9]\d*$/.test(value)) return false;
+    const pid = Number(value);
+    if (!Number.isSafeInteger(pid)) return false;
+    try {
+      NodeProcess.kill(pid, 0);
+      return false;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ESRCH";
+    }
+  };
+  for (let attempt = 0; attempt <= 30; attempt++) {
+    if (claim(lock)) return () => release(lock);
+    const previous = readOwner(lock);
+    const recovery = `${lock}.break`;
+    if (ownerHasExited(previous) && claim(recovery)) {
+      try {
+        if (readOwner(lock) === previous) NodeFS.unlinkSync(lock);
+      } finally {
+        release(recovery);
+      }
+      continue;
+    }
+    if (attempt < 30) await NodeTimersPromises.setTimeout(1000);
+  }
+  throw new Error(
+    `Another Kode installer holds ${lock}. Retry after it finishes; if no installer is running, remove the abandoned lock.`,
+  );
 }

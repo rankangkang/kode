@@ -1,17 +1,23 @@
 import {
   ServerNpmReleaseError,
   ServerNpmReleaseInput,
+  type ManagedPolicyDocument,
   type ServerNpmRelease,
 } from "@t3tools/contracts";
 import {
   CLI_RELEASE_BASE_URL_ENV,
+  CLI_RELEASE_DEFAULT_BASE_URL,
   CLI_RELEASE_METADATA_FILE,
   CliReleaseIndex,
   KODE_NPM_PACKAGE_NAME,
   cliReleaseAssetUrl,
+  cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
   newestCliReleaseVersion,
   npmReleaseDatabaseMigration,
+  releaseAssetUrl,
+  updateFeedFileName,
+  type CliReleaseChannel,
 } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
@@ -22,7 +28,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
+import { isExactServiceVersion } from "./serviceProtocol.ts";
 
 const Manifest = Schema.Struct({
   name: Schema.Literal(KODE_NPM_PACKAGE_NAME),
@@ -32,6 +41,58 @@ const Manifest = Schema.Struct({
 const decodeManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Manifest));
 const decodeReleaseIndex = Schema.decodeUnknownOption(Schema.fromJsonString(CliReleaseIndex));
 const decodeInput = Schema.decodeUnknownEffect(ServerNpmReleaseInput);
+
+export function configuredReleaseMirror(
+  document: ManagedPolicyDocument | undefined,
+  baseUrl: string | undefined,
+) {
+  const policyMirror = managedUpdateMirror(document);
+  if (policyMirror !== undefined) return policyMirror;
+  const feedUrl = baseUrl?.trim().replace(/\/+$/u, "");
+  return !feedUrl || feedUrl === CLI_RELEASE_DEFAULT_BASE_URL
+    ? undefined
+    : { organization: "Configured Kode release", feedUrl };
+}
+
+/** The version offered by the selected source's platform-specific updater feed. */
+export const resolveMirrorVersion = Effect.fn("NpmRelease.resolveMirrorVersion")(function* (
+  mirror: { readonly organization: string; readonly feedUrl: string },
+  channel: CliReleaseChannel,
+) {
+  if (channel === "preview") {
+    return yield* new ServerNpmReleaseError({
+      reason: `${mirror.organization}'s update mirror has no preview builds.`,
+    });
+  }
+  const http = yield* HttpClient.HttpClient;
+  const fileName = updateFeedFileName(
+    channel === "nightly" ? "nightly" : "latest",
+    yield* HostProcess.Platform,
+    yield* HostProcess.Architecture,
+  );
+  const unreadable = new ServerNpmReleaseError({
+    reason: `Could not read ${fileName} from ${mirror.organization}'s update mirror.`,
+  });
+  const url = yield* Effect.try({
+    try: () => releaseAssetUrl(mirror.feedUrl, fileName),
+    catch: () => unreadable,
+  });
+  const body = yield* http.get(url).pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap((response) => response.text),
+    Effect.mapError(() => unreadable),
+    Effect.timeoutOrElse({ duration: Duration.seconds(30), orElse: () => Effect.fail(unreadable) }),
+  );
+  const version = /^version:\s*["']?([^"'\s]+)/m.exec(body)?.[1];
+  if (
+    version === undefined ||
+    !isExactServiceVersion(version) ||
+    cliReleaseChannelOf(version) !== channel
+  ) {
+    return yield* unreadable;
+  }
+  return version;
+});
 
 // Keep the existing RPC name for compatibility; Kode publishes this metadata with its GitHub releases.
 export class NpmRelease extends Context.Service<
@@ -46,7 +107,8 @@ export class NpmRelease extends Context.Service<
 export const make = Effect.fn("NpmRelease.make")(function* () {
   const http = yield* HttpClient.HttpClient;
   const environment = yield* HostProcess.Environment;
-  const releaseBaseUrl = environment[CLI_RELEASE_BASE_URL_ENV];
+  const policy = yield* ManagedPolicy.ManagedPolicy;
+  const mirror = configuredReleaseMirror(policy.document, environment[CLI_RELEASE_BASE_URL_ENV]);
   const fetchText = Effect.fn("NpmRelease.fetchText")(function* (url: string) {
     const unavailable = new ServerNpmReleaseError({
       reason: "Could not read Kode release metadata.",
@@ -60,26 +122,32 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
     let version = spec;
     if (spec === "latest" || spec === "nightly") {
       const channel = spec === "latest" ? "stable" : "nightly";
-      for (let page = 1; page <= 10; page++) {
-        const body = yield* fetchText(cliReleaseIndexPageUrl(page));
-        const releases =
-          body === null ? undefined : Option.getOrUndefined(decodeReleaseIndex(body));
-        if (releases === undefined) {
-          return yield* new ServerNpmReleaseError({
-            reason: "Kode returned an invalid release index.",
-          });
+      if (mirror !== undefined) {
+        version = yield* resolveMirrorVersion(mirror, channel).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+        );
+      } else {
+        for (let page = 1; page <= 10; page++) {
+          const body = yield* fetchText(cliReleaseIndexPageUrl(page));
+          const releases =
+            body === null ? undefined : Option.getOrUndefined(decodeReleaseIndex(body));
+          if (releases === undefined) {
+            return yield* new ServerNpmReleaseError({
+              reason: "Kode returned an invalid release index.",
+            });
+          }
+          const found = newestCliReleaseVersion(releases, channel);
+          if (found !== undefined) {
+            version = found;
+            break;
+          }
+          if (releases.length === 0) break;
         }
-        const found = newestCliReleaseVersion(releases, channel);
-        if (found !== undefined) {
-          version = found;
-          break;
-        }
-        if (releases.length === 0) break;
       }
       if (version === spec) return null;
     }
     const url = yield* Effect.try({
-      try: () => cliReleaseAssetUrl(version, CLI_RELEASE_METADATA_FILE, releaseBaseUrl),
+      try: () => cliReleaseAssetUrl(version, CLI_RELEASE_METADATA_FILE, mirror?.feedUrl),
       catch: () => new ServerNpmReleaseError({ reason: "Invalid Kode release mirror URL." }),
     });
     const body = yield* fetchText(url);
@@ -124,6 +192,11 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
           () => new ServerNpmReleaseError({ reason: "Invalid release version or track." }),
         ),
       );
+      const denial = managedUpdateRefusal(
+        policy.document,
+        spec === "latest" ? "stable" : spec === "nightly" ? "nightly" : cliReleaseChannelOf(spec),
+      );
+      if (denial !== undefined) return yield* new ServerNpmReleaseError({ reason: denial });
       return yield* Cache.get(cache, spec);
     }),
   });

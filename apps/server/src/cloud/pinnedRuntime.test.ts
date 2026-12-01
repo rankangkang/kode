@@ -547,6 +547,52 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     }),
   );
 
+  it.effect("keeps a completed peer that appears after the final readiness check starts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "kode-runtime-peer-" });
+      const final = pinnedRuntimePaths(path, baseDir, version, "linux");
+      let staged = false;
+      let peerPublished = false;
+      const observedFs = {
+        ...fs,
+        stat: (file: string) =>
+          fs.stat(file).pipe(
+            Effect.tapError(() => {
+              if (file !== final.entryPath || !staged || peerPublished) return Effect.void;
+              peerPublished = true;
+              return Effect.gen(function* () {
+                yield* fs.makeDirectory(final.versionDir);
+                yield* fs.writeFileString(final.entryPath, "peer");
+                yield* fs.writeFileString(final.sentinelPath, version);
+                yield* fs.writeFileString(final.productPath, version);
+                yield* fs.writeFileString(path.join(final.versionDir, "peer-sidecar"), "keep");
+              }).pipe(Effect.orDie);
+            }),
+          ),
+      };
+      yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version,
+        fs: observedFs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient: releaseHttpClient(yield* validChecksums),
+        runner: extractingRunner(fs, path),
+        validate: (runtime) =>
+          Effect.sync(() => {
+            if (runtime.versionDir !== final.versionDir) staged = true;
+          }),
+      });
+      assert.isTrue(peerPublished);
+      assert.equal(yield* fs.readFileString(final.entryPath), "peer");
+      assert.equal(yield* fs.readFileString(path.join(final.versionDir, "peer-sidecar")), "keep");
+      assert.deepEqual(yield* fs.readDirectory(path.dirname(final.versionDir)), [version]);
+    }),
+  );
+
   it.effect("removes staging and leaves no final runtime when validation fails", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -600,6 +646,44 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
 
       assert.isFalse(yield* fs.exists(path.join(finalPaths.versionDir, "partial")));
       assert.isTrue(yield* fs.exists(finalPaths.entryPath));
+    }),
+  );
+
+  it.effect("restores the incomplete runtime if publishing its verified replacement fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "kode-runtime-rollback-" });
+      const final = pinnedRuntimePaths(path, baseDir, version, "linux");
+      yield* fs.makeDirectory(final.versionDir, { recursive: true });
+      yield* fs.writeFileString(final.entryPath, "legacy runtime");
+      let stagingDir = "";
+      const failingFs = {
+        ...fs,
+        rename: (from: string, to: string) =>
+          fs.rename(
+            from === stagingDir && to === final.versionDir ? path.join(from, "missing") : from,
+            to,
+          ),
+      };
+      const error = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version,
+        fs: failingFs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient: releaseHttpClient(yield* validChecksums),
+        runner: extractingRunner(fs, path),
+        validate: (runtime) =>
+          Effect.sync(() => {
+            stagingDir = runtime.versionDir;
+          }),
+      }).pipe(Effect.flip);
+      assert.instanceOf(error, PinnedRuntimeInstallError);
+      assert.equal(error.step, "publishing the pinned runtime");
+      assert.equal(yield* fs.readFileString(final.entryPath), "legacy runtime");
+      assert.deepEqual(yield* fs.readDirectory(path.dirname(final.versionDir)), [version]);
     }),
   );
 

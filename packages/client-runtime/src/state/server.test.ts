@@ -86,7 +86,7 @@ const CONFIG = {
   observability: null,
   providers: [],
   settings: {},
-  environment: { capabilities: { environmentThemes: true } },
+  environment: { product: "kode", capabilities: { environmentThemes: true } },
 } as unknown as ServerConfig;
 
 const snapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
@@ -240,6 +240,8 @@ describe("update restart reconnect nudges", () => {
 
 describe("accepted server update recovery", () => {
   it.effect.each([
+    { loss: "not_kode", resumes: false },
+    { loss: "preview_build", resumes: false },
     { loss: "interrupt", resumes: true },
     { loss: "socket", resumes: true },
     { loss: "server_error", resumes: false },
@@ -267,7 +269,8 @@ describe("accepted server update recovery", () => {
         ...CONFIG,
         environment: {
           ...CONFIG.environment,
-          serverVersion: "0.0.30",
+          product: loss === "not_kode" ? "t3" : "kode",
+          serverVersion: loss === "preview_build" ? "0.0.30-kode.1" : "0.0.30",
           capabilities: {
             serverSelfUpdate: method,
             serverSelfUpdateProgress: !("unary" in scenario),
@@ -398,6 +401,12 @@ describe("accepted server update recovery", () => {
         expect(AsyncResult.isFailure(failure)).toBe(true);
         const failed = registry.get(serverUpdateStateAtom(TARGET.environmentId));
         expect(failed).toMatchObject({ status: "failed" });
+        if (loss === "not_kode" || loss === "preview_build") {
+          expect(requested).toBe(false);
+          expect(failed.status === "failed" && failed.message).toContain(
+            loss === "not_kode" ? "does not identify itself as Kode" : "Preview builds",
+          );
+        }
         if (
           loss === "track_mismatch" &&
           AsyncResult.isFailure(failure) &&
@@ -1558,6 +1567,7 @@ describe("launcher update resume", () => {
   const UPDATE_CONFIG = {
     ...CONFIG,
     environment: {
+      product: "kode",
       serverVersion: "0.0.30",
       capabilities: { serverSelfUpdate: "boot-service", serverSelfUpdateProgress: true },
     },

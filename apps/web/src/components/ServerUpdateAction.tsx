@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthEnvironmentMaintainScope,
+  isKodeEnvironment,
   type AuthSessionState,
   sessionGrantsScope,
 } from "@t3tools/contracts";
@@ -39,7 +40,7 @@ import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
 import { manualServerUpdateCommand } from "~/versionSkew";
-import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
+import { cliReleaseChannelOf, crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -179,7 +180,7 @@ export function useServerUpdate() {
                   version: result.value.targetVersion,
                 }),
               )
-            : m(msg("Reconnected on t3@{version}.", { version: result.value.targetVersion })),
+            : m(msg("Reconnected on Kode {version}.", { version: result.value.targetVersion })),
       });
     }
     return { status: "updated" };
@@ -201,14 +202,19 @@ export function ServerUpdatesAction({
   const serverConfigs = useServerConfigs();
   const pending = useRef(false);
   const [isPending, setIsPending] = useState(false);
-  const eligible = targets.filter(
-    (target) =>
+  const eligible = targets.filter((target) => {
+    const config = serverConfigs.get(target.environmentId);
+    return (
+      isKodeEnvironment(config?.environment) &&
+      config !== undefined &&
+      cliReleaseChannelOf(config.environment.serverVersion) !== "preview" &&
+      cliReleaseChannelOf(target.targetVersion) !== "preview" &&
       target.selfUpdate !== null &&
       (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
-      managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
-        undefined &&
-      !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment.serverVersion),
-  );
+      managedUpdatesDenial(config.managedPolicy, messages) === undefined &&
+      !refusedCrossing(target, config.environment.serverVersion)
+    );
+  });
   const handleUpdate = async () => {
     if (pending.current) return;
     pending.current = true;
@@ -222,7 +228,7 @@ export function ServerUpdatesAction({
         const confirmed =
           (await requestConfirmDialog(
             gt(
-              "Update the T3 Code desktop apps on {servers}? They will close and relaunch on those machines.",
+              "Update the Kode desktop apps on {servers}? They will close and relaunch on those machines.",
               { servers: desktopTargets.map((target) => target.serverLabel).join(", ") },
             ),
             { initialFocus: "confirm" },
@@ -354,7 +360,7 @@ export function ServerUpdateAction({
       const confirmed =
         (await requestConfirmDialog(
           gt(
-            "Update the T3 Code desktop app that runs the {serverLabel}? It will close and relaunch on that machine.",
+            "Update the Kode desktop app that runs the {serverLabel}? It will close and relaunch on that machine.",
             { serverLabel },
           ),
           { initialFocus: "confirm" },
@@ -385,6 +391,13 @@ export function ServerUpdateAction({
     );
   }
 
+  if (
+    !isKodeEnvironment(descriptor) ||
+    cliReleaseChannelOf(targetVersion) === "preview" ||
+    (serverVersion !== undefined && cliReleaseChannelOf(serverVersion) === "preview")
+  )
+    return null;
+
   if (selfUpdate === "desktop-managed" && !desktopAppUpdate) {
     return (
       <span className="text-muted-foreground text-xs">
@@ -398,9 +411,7 @@ export function ServerUpdateAction({
   }
 
   const manualCommand =
-    selfUpdate === null
-      ? manualServerUpdateCommand(targetVersion, installation, descriptor?.product)
-      : null;
+    selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
   const actionLabel =
     manualCommand !== null
       ? updatesInstall
@@ -482,9 +493,21 @@ export function OutdatedServerUpdateAction({
     toastManager.add({
       type: "success",
       title: m(msg("{serverLabel} updated", { serverLabel })),
-      description: m(msg("Reconnected on t3@{version}.", { version: result.value.targetVersion })),
+      description: m(
+        msg("Reconnected on Kode {version}.", { version: result.value.targetVersion }),
+      ),
     });
   };
+  if (
+    cliReleaseChannelOf(targetVersion) === "preview" ||
+    (fromVersion !== undefined && cliReleaseChannelOf(fromVersion) === "preview")
+  ) {
+    return (
+      <span className="text-muted-foreground text-xs">
+        <T>Preview builds must be updated manually.</T>
+      </span>
+    );
+  }
   if (fromVersion !== undefined && crossesReleaseTrack(fromVersion, targetVersion)) {
     return <CrossTrackNote />;
   }

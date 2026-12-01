@@ -2,9 +2,11 @@ import {
   type AuthEnvironmentScope,
   AuthStandardClientScopes,
   ExecutionEnvironmentDescriptor,
+  isKodeEnvironment,
   ORCHESTRATION_PROTOCOL_VERSION,
   PortSchema,
 } from "@t3tools/contracts";
+import { kodeReleaseLauncherCommand } from "@t3tools/shared/cliRelease";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
@@ -87,13 +89,15 @@ export class IncompatibleServerProtocolError extends Schema.TaggedError<Incompat
   {
     serverVersion: Schema.String,
     serverProtocolVersion: Schema.Number,
-    pairCommand: Schema.String,
+    pairCommand: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {
     return [
       `The running T3 Code server (${this.serverVersion}) speaks orchestration protocol ${String(this.serverProtocolVersion)}, but this CLI speaks protocol ${String(ORCHESTRATION_PROTOCOL_VERSION)}.`,
-      `Pair with the matching CLI instead: \`${this.pairCommand}\`.`,
+      this.pairCommand === undefined
+        ? "Pair using the CLI that belongs to the running server's installation."
+        : `Pair with the matching CLI instead: \`${this.pairCommand}\`.`,
     ].join("\n");
   }
 }
@@ -559,7 +563,11 @@ export const pairCommand = Command.make("pair", {
         return yield* new IncompatibleServerProtocolError({
           serverVersion: target.descriptor.serverVersion,
           serverProtocolVersion,
-          pairCommand: `npx ${target.descriptor.product === "kode" ? "@rankangkang/kode" : "t3"}@${target.descriptor.serverVersion} pair${baseDirArgs}`,
+          ...(isKodeEnvironment(target.descriptor)
+            ? {
+                pairCommand: `${kodeReleaseLauncherCommand(target.descriptor.serverVersion)} pair${baseDirArgs}`,
+              }
+            : {}),
         });
       }
 

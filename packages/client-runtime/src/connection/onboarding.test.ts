@@ -87,7 +87,8 @@ function layerPairingHttp(
             os: "linux",
             arch: "x64",
           },
-          serverVersion: "0.0.0-test",
+          serverVersion: "0.0.0",
+          product: "kode",
           orchestrationProtocolVersion: options?.protocolVersion ?? ORCHESTRATION_PROTOCOL_VERSION,
           capabilities: {
             repositoryIdentity: true,

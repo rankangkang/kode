@@ -43,7 +43,7 @@ import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
@@ -349,6 +349,7 @@ function getAutoUpdateDisabledReason(args: {
   policy: DesktopUpdatePolicy.UpdatePolicy;
   isDevelopment: boolean;
   isPackaged: boolean;
+  isPreview: boolean;
   platform: NodeJS.Platform;
   appImage?: string | undefined;
   isDebPackage: boolean;
@@ -357,6 +358,9 @@ function getAutoUpdateDisabledReason(args: {
 }): string | null {
   if (args.policy.mode === "off") {
     return args.policy.message ?? "Updates are turned off on this machine.";
+  }
+  if (args.isPreview) {
+    return "Automatic updates are not available in preview builds.";
   }
   if (!args.hasUpdateFeedConfig) {
     return "Automatic updates are not available because no update feed is configured.";
@@ -417,6 +421,7 @@ export const make = Effect.gen(function* () {
     Ref.get(releaseFloorRef).pipe(
       Effect.map(
         (floor) =>
+          cliReleaseChannelOf(version) !== "preview" &&
           desktopUpdateChannelOf(version) === state.channel &&
           (Option.isSome(floor)
             ? compareSemverVersions(version, floor.value) >= 0
@@ -491,6 +496,7 @@ export const make = Effect.gen(function* () {
         policy,
         isDevelopment: environment.isDevelopment,
         isPackaged: environment.isPackaged,
+        isPreview: cliReleaseChannelOf(environment.appVersion) === "preview",
         platform: environment.platform,
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,

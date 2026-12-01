@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -13,20 +13,23 @@ import {
   isServerUpdateFailureDismissed,
   isVersionMismatchDismissed,
   manualServerUpdateCommand,
+  resolveServerConfigVersionMismatch,
   resolveVersionMismatch,
 } from "./versionSkew";
 
 const MISMATCH_HINT =
-  "Version mismatch. Try syncing the client and server to the same T3 Code version.";
+  "Version mismatch. Try syncing the client and server to the same Kode version.";
 
 describe("versionSkew", () => {
   it("updates only the proven install and safely quotes its paths", () => {
     expect(manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" })).toBe(
-      "npm install --global --prefix '/opt/node' t3@0.0.45",
+      "npm install --global --prefix '/opt/node' https://github.com/rankangkang/kode/releases/download/v0.0.45/kode.tgz",
     );
     expect(
       manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/maria's node" }),
-    ).toBe("npm install --global --prefix '/opt/maria'\\''s node' t3@0.0.45");
+    ).toBe(
+      "npm install --global --prefix '/opt/maria'\\''s node' https://github.com/rankangkang/kode/releases/download/v0.0.45/kode.tgz",
+    );
     expect(
       manualServerUpdateCommand("0.0.45", {
         kind: "t3-launcher",
@@ -41,9 +44,35 @@ describe("versionSkew", () => {
         baseDir: "/data/t3 home",
       }),
     ).toBe("'/opt/maria'\\''s bin/t3' update --base-dir '/data/t3 home' 0.0.45");
+    expect(manualServerUpdateCommand("0.0.45", { kind: "pnpm-dlx" })).toBe(
+      "pnpm dlx --package=https://github.com/rankangkang/kode/releases/download/v0.0.45/kode.tgz kode",
+    );
   });
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";
+  });
+
+  it("only compares versions for confirmed Kode hosts on published tracks", () => {
+    const environment: ExecutionEnvironmentDescriptor = {
+      environmentId: EnvironmentId.make("env"),
+      label: "Server",
+      platform: { os: "linux", arch: "x64" },
+      serverVersion: "0.0.33",
+      capabilities: { repositoryIdentity: true },
+    };
+    expect(resolveServerConfigVersionMismatch({ environment })).toBeNull();
+    expect(
+      resolveServerConfigVersionMismatch({ environment: { ...environment, product: "kode" } }),
+    ).not.toBeNull();
+    expect(
+      resolveServerConfigVersionMismatch({
+        environment: { ...environment, product: "kode", serverVersion: "0.0.33-kode.1" },
+      }),
+    ).toBeNull();
+    branding.APP_VERSION = "0.0.34-kode.1";
+    expect(
+      resolveServerConfigVersionMismatch({ environment: { ...environment, product: "kode" } }),
+    ).toBeNull();
   });
 
   it("dismisses only the current failed attempt without clearing its retry state", () => {

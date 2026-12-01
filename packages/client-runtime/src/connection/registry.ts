@@ -939,8 +939,32 @@ export const make = Effect.gen(function* () {
     return yield* withLeaseLock(environmentId, removeLocked(environmentId));
   });
 
-  const disconnectSsh = (environmentId: EnvironmentId, profile: SshConnectionProfile) =>
-    ssh.disconnect(profile.target).pipe(
+  const disconnectSsh = Effect.fn("EnvironmentRegistry.disconnectSsh")(function* (
+    environmentId: EnvironmentId,
+    profile: SshConnectionProfile,
+  ) {
+    // A re-paired SSH host can have a new environment identity while the old entry is kept.
+    const address = profile.target.alias || profile.target.hostname;
+    const catalog = yield* SubscriptionRef.get(entries);
+    if (
+      [...catalog].some(
+        ([id, entry]) =>
+          id !== environmentId &&
+          entry.enabled &&
+          connectionRoutes(entry).some((route) => {
+            const other = Option.getOrNull(route.profile);
+            // Disconnect resolves the alias again, so a cached hostname may be stale after a re-pair.
+            return (
+              other?._tag === "SshConnectionProfile" &&
+              (other.target.alias || other.target.hostname) === address &&
+              other.target.username === profile.target.username &&
+              other.target.port === profile.target.port
+            );
+          }),
+      )
+    )
+      return;
+    yield* ssh.disconnect(profile.target).pipe(
       Effect.tapError((error) =>
         Effect.logWarning("Could not disconnect the managed SSH environment.", {
           environmentId,
@@ -949,6 +973,7 @@ export const make = Effect.gen(function* () {
       ),
       Effect.ignore,
     );
+  });
 
   // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
   const allowInsecureRoutes =

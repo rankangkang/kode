@@ -18,6 +18,8 @@ import {
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import {
   cliArchiveFileName,
+  cliReleaseChannelOf,
+  desktopUpdateChannelOf,
   CLI_RELEASE_CHECKSUMS_FILE,
   CLI_RUNTIME_PRODUCT_FILE,
   parseChecksums,
@@ -2846,11 +2848,11 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
 });
 
 export function resolveDesktopUpdateChannel(version: string): "latest" | "nightly" {
-  return /-nightly\.\d{8}\.\d+$/.test(version) ? "nightly" : "latest";
+  return desktopUpdateChannelOf(version);
 }
 
 export function isDesktopPreviewVersion(version: string): boolean {
-  return /-pr\./.test(version) || /-preview\.\d{8}\.\d+$/.test(version);
+  return cliReleaseChannelOf(version) === "preview";
 }
 
 export function resolveDesktopWebAssetBrand(version: string): WebAssetBrand {

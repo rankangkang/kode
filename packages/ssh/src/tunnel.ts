@@ -7,7 +7,10 @@ import type {
   DesktopSshEnvironmentEnsureOptions,
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
-import { KODE_HOME_ASSERT_SCRIPT } from "@t3tools/shared/kodeHomeShell";
+import {
+  KODE_HOME_ASSERT_SCRIPT,
+  KODE_RUNTIME_PUBLISH_SCRIPT,
+} from "@t3tools/shared/kodeHomeShell";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
 import {
   cliArchiveFileName,
@@ -504,6 +507,7 @@ fi
 T3_RELEASE_BASE_URL=@@T3_RELEASE_BASE_URL@@
 export T3CODE_RELEASE_BASE_URL="$T3_RELEASE_BASE_URL"
 T3_RUNTIME_DIR="$HOME/.kode/runtime/versions/$T3_ARCHIVE_VERSION"
+${KODE_RUNTIME_PUBLISH_SCRIPT}
 t3_runtime_ready() {
   [ -x "$T3_RUNTIME_DIR/t3" ] &&
     [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ] &&
@@ -599,8 +603,8 @@ if ! t3_runtime_ready; then
     printf 'The t3 %s executable does not run on this host.\\n' "$T3_ARCHIVE_VERSION" >&2; exit 1
   fi
   printf '%s\\n' "$T3_ARCHIVE_VERSION" > "$T3_STAGING/.install-complete"
-  rm -rf "$T3_RUNTIME_DIR"
-  mv "$T3_STAGING" "$T3_RUNTIME_DIR"
+  kode_publish_runtime "$T3_STAGING" "$T3_RUNTIME_DIR" "$T3_ARCHIVE_VERSION"
+  rm -rf "$T3_STAGING"
   rm -f "$T3_LOCAL_ARCHIVE" "$T3_LOCAL_ARCHIVE.sha256"
 fi
 if [ -n "\${T3_LOCK:-}" ]; then

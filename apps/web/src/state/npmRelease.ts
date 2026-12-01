@@ -1,4 +1,4 @@
-import { type ServerConfig, ServerNpmReleaseError } from "@t3tools/contracts";
+import { isKodeEnvironment, type ServerConfig, ServerNpmReleaseError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -20,7 +20,7 @@ function unsupportedLookup(config: ServerConfig | null): ServerNpmReleaseError |
       reason: m(msg("Connect to this server to check releases.")),
     });
   }
-  return config.environment.product === "kode" &&
+  return isKodeEnvironment(config.environment) &&
     config.environment.capabilities.npmReleaseLookup === true
     ? null
     : new ServerNpmReleaseError({

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cliArchiveTarCommand, newestCliReleaseVersion, parseChecksums } from "./cliRelease.ts";
+import {
+  cliArchiveTarCommand,
+  cliReleaseChannelOf,
+  kodeReleaseLauncherCommand,
+  newestCliReleaseVersion,
+  parseChecksums,
+} from "./cliRelease.ts";
 
 describe("cliRelease", () => {
   it("parses sha256sum output including binary-mode markers", () => {
@@ -42,5 +48,23 @@ describe("cliRelease", () => {
     expect(newestCliReleaseVersion(releases, "nightly")).toBe("1.2.4-nightly.20260912.7");
     expect(newestCliReleaseVersion(releases, "stable")).toBe("1.2.3");
     expect(newestCliReleaseVersion([{ tag_name: "v1.2.3" }], "preview")).toBeUndefined();
+    expect(
+      newestCliReleaseVersion([{ tag_name: "v1.2.4-kode.20260912" }], "preview"),
+    ).toBeUndefined();
+  });
+
+  it("keeps local test builds out of the published update tracks", () => {
+    expect(cliReleaseChannelOf("1.2.3")).toBe("stable");
+    expect(cliReleaseChannelOf("1.2.3-nightly.20261201.1")).toBe("nightly");
+    expect(cliReleaseChannelOf("1.2.3-preview.20261201.1")).toBe("preview");
+    expect(cliReleaseChannelOf("1.2.3-kode.20261201")).toBe("preview");
+    expect(cliReleaseChannelOf("1.2.3-pr.6.1")).toBe("preview");
+  });
+
+  it("runs the actual launcher asset for each package runner", () => {
+    const url = "https://github.com/rankangkang/kode/releases/download/v1.2.3/kode.tgz";
+    for (const runner of ["npx", "pnpm dlx", "bunx"] as const) {
+      expect(kodeReleaseLauncherCommand("1.2.3", runner)).toBe(`${runner} --package=${url} kode`);
+    }
   });
 });

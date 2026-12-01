@@ -43,11 +43,13 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
     Effect.gen(function* () {
       const npx = "/home/theo/.npm/_npx/abc/node_modules/@rankangkang/kode/dist/bin.mjs";
       expect(yield* rootCommand({ node: "/usr/bin/node", entry: npx })).toBe(
-        "sudo npx @rankangkang/kode browser setup",
+        `sudo npx --package=https://github.com/rankangkang/kode/releases/download/v${packageJson.version}/kode.tgz kode browser setup`,
       );
       expect(
         yield* rootCommand({ node: "/home/theo/.nvm/versions/node/v24/bin/node", entry: npx }),
-      ).toBe('sudo env "PATH=$PATH" npx @rankangkang/kode browser setup');
+      ).toBe(
+        `sudo env "PATH=$PATH" npx --package=https://github.com/rankangkang/kode/releases/download/v${packageJson.version}/kode.tgz kode browser setup`,
+      );
       expect(
         yield* rootCommand({
           node: "/home/theo/.local/node/bin/node",

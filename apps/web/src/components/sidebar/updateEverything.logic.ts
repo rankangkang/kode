@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/contract-labels";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import {
+  isKodeEnvironment,
   type DesktopUpdateChannel,
   type EnvironmentId,
   type ServerConfig,
@@ -94,7 +95,7 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
-    if (config !== null && config.environment.product !== "kode") {
+    if (config !== null && !isKodeEnvironment(config.environment)) {
       skipped.push({
         environmentId: machine.environmentId,
         label: machine.label,
@@ -135,6 +136,16 @@ export function collectServerUpdateTargets(
       continue;
     }
     const serverChannel = cliReleaseChannelOf(config.environment.serverVersion);
+    if (serverChannel === "preview" || cliReleaseChannelOf(targetVersion) === "preview") {
+      skip(
+        resolve(
+          serverChannel === "preview"
+            ? msg("runs a preview build")
+            : msg("target version is a preview build"),
+        ),
+      );
+      continue;
+    }
     // A desktop app installs its own track's newest release. Nightly builds run ahead of Stable, so a
     // Nightly host behind a Stable target has something newer; a Stable host may not.
     if (
@@ -447,7 +458,7 @@ function trackSwitchMove(
   sameTrack: boolean,
   resolve: MessageResolver,
 ): { readonly selfUpdate: ServerSelfUpdateCapability } | { readonly skip: string } {
-  if (config.environment.product !== "kode") {
+  if (!isKodeEnvironment(config.environment)) {
     return { skip: resolve(msg("not a Kode environment")) };
   }
   if (cliReleaseChannelOf(config.environment.serverVersion) === "preview") {

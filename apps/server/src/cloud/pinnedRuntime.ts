@@ -26,7 +26,7 @@ import {
 } from "@t3tools/shared/cliRelease";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { assertSeparateKodeHome } from "@t3tools/shared/kodeHome";
+import { acquireKodeRuntimePublishLock, assertSeparateKodeHome } from "@t3tools/shared/kodeHome";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
@@ -616,34 +616,34 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
             new PinnedRuntimeInstallError({ step: "recording the completed install", cause }),
         ),
       );
-    // Do not discard a legacy or incomplete cache until its Kode replacement has passed validation.
-    if (!(yield* pinnedRuntimeReady(fs, paths, input.version))) {
-      yield* fs.remove(paths.versionDir, { recursive: true, force: true }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new PinnedRuntimeInstallError({
-              step: "removing an incomplete pinned runtime",
-              cause,
-            }),
-        ),
-      );
-    }
-    const published = yield* fs.rename(stagingDir, paths.versionDir).pipe(
-      Effect.as(true),
-      Effect.catch((cause) =>
-        pinnedRuntimeReady(fs, paths, input.version).pipe(
-          Effect.flatMap((ready) =>
-            ready
-              ? Effect.succeed(false)
-              : Effect.fail(
-                  new PinnedRuntimeInstallError({
-                    step: "publishing the pinned runtime",
-                    cause,
-                  }),
-                ),
-          ),
-        ),
-      ),
+    const publishError = (cause: unknown) =>
+      new PinnedRuntimeInstallError({ step: "publishing the pinned runtime", cause });
+    const published = yield* Effect.acquireUseRelease(
+      Effect.tryPromise({
+        try: () => acquireKodeRuntimePublishLock(paths.versionDir),
+        catch: publishError,
+      }),
+      () =>
+        Effect.gen(function* () {
+          if (yield* pinnedRuntimeReady(fs, paths, input.version)) return false;
+          const first = yield* fs.rename(stagingDir, paths.versionDir).pipe(Effect.result);
+          if (first._tag === "Success") return true;
+          if (yield* pinnedRuntimeReady(fs, paths, input.version)) return false;
+          if (!(yield* fs.exists(paths.versionDir).pipe(Effect.mapError(publishError)))) {
+            return yield* publishError(first.failure);
+          }
+          // Move an incomplete or legacy install aside only while every publisher is excluded.
+          const stale = `${stagingDir}.stale`;
+          yield* fs.rename(paths.versionDir, stale).pipe(Effect.mapError(publishError));
+          const replacement = yield* fs.rename(stagingDir, paths.versionDir).pipe(Effect.result);
+          if (replacement._tag === "Failure") {
+            yield* fs.rename(stale, paths.versionDir).pipe(Effect.ignore);
+            return yield* publishError(replacement.failure);
+          }
+          yield* fs.remove(stale, { recursive: true, force: true }).pipe(Effect.ignore);
+          return true;
+        }).pipe(Effect.uninterruptible),
+      (release) => Effect.sync(release),
     );
     if (!published) yield* input.validate(paths);
     return paths;

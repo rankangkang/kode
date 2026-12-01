@@ -258,6 +258,18 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
+  it.effect.each(["1.2.3-preview.20261201.1", "1.2.3-kode.20261201"])(
+    "does not stage %s through the server updater",
+    (targetVersion) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        expect((yield* harness.selfUpdate.update({ targetVersion }).pipe(Effect.flip)).reason).toBe(
+          "Preview builds must be updated manually.",
+        );
+        expect(harness.urls).toEqual([]);
+      }),
+  );
+
   it.effect("refuses every update when the managed policy turns updates off", () =>
     Effect.gen(function* () {
       const policy: ManagedPolicyDocument = {

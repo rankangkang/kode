@@ -240,15 +240,83 @@ if ($version -match '-preview\.') {
   }
 }
 
+function Test-KodeRuntime([string] $directory, [string] $runtimeVersion) {
+  $marker = Join-Path $directory ".install-complete"
+  $productMarker = Join-Path $directory ".kode-runtime"
+  try {
+    return ([IO.File]::Exists((Join-Path $directory "t3.exe")) -and
+      [IO.File]::ReadAllText($marker).Trim() -eq $runtimeVersion -and
+      [IO.File]::ReadAllText($productMarker).Trim() -eq $runtimeVersion)
+  } catch [IO.IOException] { return $false }
+}
+
+function Try-ClaimPublishLock([string] $lock) {
+  try {
+    $stream = [IO.File]::Open($lock, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+  } catch [IO.IOException] {
+    $code = $_.Exception.GetBaseException().HResult -band 0xffff
+    if ($code -eq 80 -or $code -eq 183) { return $false }
+    throw
+  }
+  try {
+    $bytes = [Text.Encoding]::ASCII.GetBytes("$PID`n")
+    $stream.Write($bytes, 0, $bytes.Length)
+  } finally { $stream.Dispose() }
+  return $true
+}
+
+function Read-PublishLockOwner([string] $lock) {
+  try { return [IO.File]::ReadAllText($lock).Trim() }
+  catch [IO.IOException] { return "" }
+}
+
+# Same short publication lock as the Node and POSIX installers.
+function Enter-PublishLock([string] $lock) {
+  for ($attempt = 0; $attempt -le 30; $attempt++) {
+    if (Try-ClaimPublishLock $lock) { return }
+    $previous = Read-PublishLockOwner $lock
+    $previousPid = 0
+    if ([int]::TryParse($previous, [ref]$previousPid) -and $previousPid -gt 0 -and
+        -not (Get-Process -Id $previousPid -ErrorAction SilentlyContinue) -and
+        (Try-ClaimPublishLock "$lock.break")) {
+      try {
+        if ((Read-PublishLockOwner $lock) -eq $previous) { [IO.File]::Delete($lock) }
+      } finally { [IO.File]::Delete("$lock.break") }
+      continue
+    }
+    if ($attempt -lt 30) { Start-Sleep -Seconds 1 }
+  }
+  throw "Another Kode installer holds $lock. Retry after it finishes."
+}
+
+function Publish-KodeRuntime([string] $staged, [string] $target, [string] $runtimeVersion) {
+  $lock = "$target.publish-lock"
+  Enter-PublishLock $lock
+  try {
+    if (Test-KodeRuntime $target $runtimeVersion) { return }
+    $stale = "$staged.stale"
+    $hadStale = Test-Path -LiteralPath $target
+    if ($hadStale) { Move-Item -LiteralPath $target -Destination $stale }
+    try {
+      [IO.Directory]::Move($staged, $target)
+    } catch {
+      if ($hadStale -and -not (Test-Path -LiteralPath $target)) {
+        Move-Item -LiteralPath $stale -Destination $target
+      }
+      throw
+    }
+    if ($hadStale) { Remove-Item -LiteralPath $stale -Recurse -Force -ErrorAction SilentlyContinue }
+  } finally {
+    if ((Read-PublishLockOwner $lock) -eq "$PID") { [IO.File]::Delete($lock) }
+  }
+}
+
 $stem = "t3-$version-win32-$arch"
 $archive = "$stem.zip"
 $versionsDir = Join-Path $t3Home "runtime\versions"
 $targetDir = Join-Path $versionsDir $version
-$marker = Join-Path $targetDir ".install-complete"
-$productMarker = Join-Path $targetDir ".kode-runtime"
 
-if ((Test-Path (Join-Path $targetDir "t3.exe")) -and (Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version) -and
-    (Test-Path $productMarker) -and ((Get-Content $productMarker -Raw).Trim() -eq $version)) {
+if (Test-KodeRuntime $targetDir $version) {
   Step "Version $version is already downloaded."
 } else {
   New-Item -ItemType Directory -Force -Path $versionsDir | Out-Null
@@ -295,11 +363,9 @@ if ((Test-Path (Join-Path $targetDir "t3.exe")) -and (Test-Path $marker) -and ((
     if ($LASTEXITCODE -ne 0 -or "$reportedVersion".Trim() -ne "t3 v$version") { Fail "the downloaded Kode executable does not report the requested version" }
     Set-Content -Path (Join-Path $staging ".install-complete") -Value $version -NoNewline
 
-    if (Test-Path $targetDir) { Remove-Item $targetDir -Recurse -Force }
-    Move-Item $staging $targetDir
-  } catch {
-    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
-    throw
+    Publish-KodeRuntime $staging $targetDir $version
+  } finally {
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
   }
 }
 

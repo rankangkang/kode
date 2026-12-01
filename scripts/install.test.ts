@@ -1,6 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - Drives the real shell installer against a local GitHub fixture.
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { KODE_HOME_ASSERT_SCRIPT } from "@t3tools/shared/kodeHomeShell";
+import { acquireKodeRuntimePublishLock } from "@t3tools/shared/kodeHome";
+import {
+  KODE_HOME_ASSERT_SCRIPT,
+  KODE_RUNTIME_PUBLISH_SCRIPT,
+} from "@t3tools/shared/kodeHomeShell";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -19,9 +23,70 @@ const nightlies = Array.from({ length: 100 }, (_, index) => ({
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode home isolation", () => {
   it("keeps the standalone installer guard identical to SSH and WSL", async () => {
-    expect(
-      await NodeFSP.readFile(NodePath.join(import.meta.dirname, "install.sh"), "utf8"),
-    ).toContain(KODE_HOME_ASSERT_SCRIPT);
+    const script = await NodeFSP.readFile(NodePath.join(import.meta.dirname, "install.sh"), "utf8");
+    expect(script).toContain(KODE_HOME_ASSERT_SCRIPT);
+    expect(script).toContain(KODE_RUNTIME_PUBLISH_SCRIPT);
+  });
+  it("waits for a Node publisher and preserves its completed runtime", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-runtime-publication-"));
+    const target = NodePath.join(root, "1.2.3");
+    const staged = NodePath.join(root, "staged");
+    const peer = NodePath.join(root, "peer");
+    const makeRuntime = async (directory: string, content: string) => {
+      await NodeFSP.mkdir(directory);
+      await NodeFSP.writeFile(NodePath.join(directory, "t3"), content, { mode: 0o755 });
+      await NodeFSP.writeFile(NodePath.join(directory, ".install-complete"), "1.2.3\n");
+      await NodeFSP.writeFile(NodePath.join(directory, ".kode-runtime"), "1.2.3\n");
+    };
+    let release: (() => void) | undefined;
+    try {
+      await makeRuntime(staged, "shell");
+      await makeRuntime(peer, "node");
+      release = await acquireKodeRuntimePublishLock(target);
+      const child = NodeChildProcess.spawn(
+        "sh",
+        [
+          "-ec",
+          `${KODE_RUNTIME_PUBLISH_SCRIPT}
+sleep() { printf 'waiting\\n'; read -r resume; }
+kode_publish_runtime "$1" "$2" 1.2.3`,
+          "publish",
+          staged,
+          target,
+        ],
+        { stdio: ["pipe", "pipe", "pipe"] },
+      );
+      let stderr = "";
+      child.stderr.on("data", (data) => (stderr += String(data)));
+      const exit = new Promise<number | null>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("close", resolve);
+      });
+      try {
+        const waiting = await Promise.race([
+          new Promise<string>((resolve) =>
+            child.stdout.once("data", (data) => resolve(String(data))),
+          ),
+          exit.then(() => "exited"),
+        ]);
+        expect(waiting).toContain("waiting");
+        await expect(NodeFSP.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+        await NodeFSP.rename(peer, target);
+      } finally {
+        release();
+        release = undefined;
+        child.stdin.end("resume\n");
+        expect(await exit, stderr).toBe(0);
+      }
+      expect(await NodeFSP.readFile(NodePath.join(target, "t3"), "utf8")).toBe("node");
+      expect(await NodeFSP.readFile(NodePath.join(staged, "t3"), "utf8")).toBe("shell");
+      await expect(NodeFSP.stat(`${target}.publish-lock`)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    } finally {
+      release?.();
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
   });
   it("refuses a home shared with T3 Code before preparing a release runtime", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-install-isolation-"));
@@ -411,6 +476,57 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
 });
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3 command", () => {
+  it("keeps a completed runtime and repairs an incomplete one while holding the publication lock", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-windows-publication-"));
+    try {
+      const script = NodePath.join(root, "publish.ps1");
+      const source = await NodeFSP.readFile(
+        NodePath.join(import.meta.dirname, "install.ps1"),
+        "utf8",
+      );
+      await NodeFSP.writeFile(
+        script,
+        [
+          '$ErrorActionPreference = "Stop"',
+          source.slice(
+            source.indexOf("function Test-KodeRuntime("),
+            source.indexOf('$stem = "t3-$version-win32-$arch"'),
+          ),
+          'Publish-KodeRuntime $env:STAGED $env:TARGET "1.2.3"',
+        ].join("\n"),
+      );
+      const target = NodePath.join(root, "target");
+      const staged = NodePath.join(root, "staged");
+      for (const directory of [target, staged]) {
+        await NodeFSP.mkdir(directory);
+        await NodeFSP.writeFile(
+          NodePath.join(directory, "t3.exe"),
+          directory === target ? "peer" : "replacement",
+        );
+        await NodeFSP.writeFile(NodePath.join(directory, ".kode-runtime"), "1.2.3\n");
+        await NodeFSP.writeFile(NodePath.join(directory, ".install-complete"), "1.2.3\n");
+      }
+      const publish = () =>
+        NodeChildProcess.spawnSync(
+          "powershell.exe",
+          ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+          { encoding: "utf8", env: { ...process.env, STAGED: staged, TARGET: target } },
+        );
+      const preserved = publish();
+      expect(preserved.status, preserved.stdout + preserved.stderr).toBe(0);
+      expect(await NodeFSP.readFile(NodePath.join(target, "t3.exe"), "utf8")).toBe("peer");
+      await NodeFSP.unlink(NodePath.join(target, ".install-complete"));
+      const repaired = publish();
+      expect(repaired.status, repaired.stdout + repaired.stderr).toBe(0);
+      expect(await NodeFSP.readFile(NodePath.join(target, "t3.exe"), "utf8")).toBe("replacement");
+      await expect(NodeFSP.stat(`${target}.publish-lock`)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a Windows junction to the original home before creating runtime directories", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-install-junction-"));
     try {

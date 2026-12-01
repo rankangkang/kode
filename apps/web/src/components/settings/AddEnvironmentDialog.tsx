@@ -84,6 +84,7 @@ export function AddEnvironmentDialog({
   error,
   savedEnvironments,
   initialHost = "",
+  sshMigration = null,
   onOpenChange,
   onErrorChange,
   onEnvironmentAdded,
@@ -94,6 +95,10 @@ export function AddEnvironmentDialog({
   readonly routeTarget: EnvironmentPresentation | null;
   /** An address already known for the machine being added, such as one a link uses. */
   readonly initialHost?: string;
+  readonly sshMigration?: {
+    readonly environmentId: EnvironmentId;
+    readonly target: DesktopSshEnvironmentTarget;
+  } | null;
   readonly error: string | null;
   readonly savedEnvironments: ReadonlyArray<EnvironmentPresentation>;
   readonly onOpenChange: (open: boolean) => void;
@@ -108,6 +113,9 @@ export function AddEnvironmentDialog({
     reportFailure: false,
   });
   const registerEnvironment = useAtomCommand(environmentCatalog.register, {
+    reportFailure: false,
+  });
+  const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
   });
   const relayDiscoveryState = useRelayEnvironmentDiscovery();
@@ -128,17 +136,24 @@ export function AddEnvironmentDialog({
     }
     return keys;
   })();
-  const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">("remote");
+  const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">(
+    sshMigration ? "ssh" : "remote",
+  );
   const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? initialHost);
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
-  const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
-  const [savedBackendSshUsername, setSavedBackendSshUsername] = useState("");
-  const [savedBackendSshPort, setSavedBackendSshPort] = useState("");
+  const [savedBackendSshHost, setSavedBackendSshHost] = useState(sshMigration?.target.alias ?? "");
+  const [savedBackendSshUsername, setSavedBackendSshUsername] = useState(
+    sshMigration?.target.username ?? "",
+  );
+  const [savedBackendSshPort, setSavedBackendSshPort] = useState(
+    sshMigration?.target.port == null ? "" : String(sshMigration.target.port),
+  );
   const [sshHostSuggestionsOpen, setSshHostSuggestionsOpen] = useState(false);
   const highlightedSshHostRef = useRef<DesktopDiscoveredSshHost | undefined>(undefined);
   const [isAddingSavedBackend, setIsAddingSavedBackend] = useState(false);
   const savedBackendSessionRef = useRef(0);
-  const isSshDiscoveryActive = desktopBridge !== undefined && open && savedBackendMode === "ssh";
+  const isSshDiscoveryActive =
+    desktopBridge !== undefined && open && savedBackendMode === "ssh" && sshMigration === null;
   const desktopSshHosts = useEnvironmentQuery(
     isSshDiscoveryActive ? desktopSshHostsStateAtom : null,
     useMessages(),
@@ -166,6 +181,7 @@ export function AddEnvironmentDialog({
   const discoveredSshHostsError = desktopSshHosts.error;
   const hasSshHostSuggestionContent =
     desktopBridge !== undefined &&
+    sshMigration === null &&
     (isLoadingDiscoveredSshHosts || unsavedDiscoveredSshHosts.length > 0);
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -183,6 +199,23 @@ export function AddEnvironmentDialog({
     const session = savedBackendSessionRef.current;
     setIsAddingSavedBackend(true);
     onErrorChange(null);
+    if (sshMigration !== null) {
+      const disabled = await setEnvironmentEnabled({
+        environmentId: sshMigration.environmentId,
+        enabled: false,
+      });
+      if (session !== savedBackendSessionRef.current || disabled._tag === "Failure") {
+        if (
+          session === savedBackendSessionRef.current &&
+          disabled._tag === "Failure" &&
+          !isAtomCommandInterrupted(disabled)
+        ) {
+          pipe(squashAtomCommandFailure(disabled), formatDesktopSshConnectionError, onErrorChange);
+        }
+        setIsAddingSavedBackend(false);
+        return;
+      }
+    }
     const result = await connectSshEnvironment({
       target,
       label: "",
@@ -212,6 +245,10 @@ export function AddEnvironmentDialog({
   };
 
   const handleAddSavedBackend = async () => {
+    if (sshMigration !== null) {
+      await connectSavedBackendSshTarget(sshMigration.target);
+      return;
+    }
     if (savedBackendMode === "ssh") {
       let target: DesktopSshEnvironmentTarget;
       try {
@@ -568,6 +605,7 @@ export function AddEnvironmentDialog({
               id="saved-backend-ssh-host"
               onKeyDown={handleSavedBackendSshHostKeyDown}
               placeholder={gt("Search hosts or type devbox")}
+              readOnly={sshMigration !== null}
               disabled={isAddingSavedBackend}
               spellCheck={false}
             />
@@ -629,6 +667,7 @@ export function AddEnvironmentDialog({
               onChange={(event) => setSavedBackendSshUsername(event.target.value)}
               onKeyDown={handleSavedBackendSshFieldKeyDown}
               placeholder="root"
+              readOnly={sshMigration !== null}
               disabled={isAddingSavedBackend}
               spellCheck={false}
             />
@@ -642,6 +681,7 @@ export function AddEnvironmentDialog({
               onChange={(event) => setSavedBackendSshPort(event.target.value)}
               onKeyDown={handleSavedBackendSshFieldKeyDown}
               placeholder="22"
+              readOnly={sshMigration !== null}
               inputMode="numeric"
               disabled={isAddingSavedBackend}
               spellCheck={false}
@@ -662,9 +702,11 @@ export function AddEnvironmentDialog({
           <PlusIcon className="size-3.5" />
           {isAddingSavedBackend
             ? gt("Adding…")
-            : routeTarget
-              ? gt("Add route")
-              : gt("Add environment")}
+            : sshMigration
+              ? gt("Connect as new environment")
+              : routeTarget
+                ? gt("Add route")
+                : gt("Add environment")}
         </Button>
       </div>
     </div>
@@ -694,43 +736,51 @@ export function AddEnvironmentDialog({
       <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
-            {routeTarget
-              ? gt("Add a route to {environment}", { environment: routeTarget.label })
-              : prefill
-                ? gt("Connect to {environment}", { environment: prefill.label })
-                : gt("Add Environment")}
+            {sshMigration
+              ? gt("Connect as new environment")
+              : routeTarget
+                ? gt("Add a route to {environment}", { environment: routeTarget.label })
+                : prefill
+                  ? gt("Connect to {environment}", { environment: prefill.label })
+                  : gt("Add Environment")}
           </DialogTitle>
           <DialogDescription>
-            {routeTarget
+            {sshMigration
               ? gt(
-                  "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.",
+                  "Connect this SSH host with a new pairing. The old environment will be switched off, but its projects, conversations, and settings will not be changed.",
                 )
-              : prefill
+              : routeTarget
                 ? gt(
-                    "Create a pairing code on {environment}, in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here.",
-                    { environment: prefill.label },
+                    "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.",
                   )
-                : gt("Pair another environment to this client.")}
+                : prefill
+                  ? gt(
+                      "Create a pairing code on {environment} in Settings → Sharing & access, and enter it here.",
+                      { environment: prefill.label },
+                    )
+                  : gt("Pair another environment to this client.")}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              {renderConnectionModeCard({
-                mode: "remote",
-                title: gt("Remote link"),
-                description: gt("Enter a backend host and pairing code."),
-                icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
-              })}
-              {desktopBridge
-                ? renderConnectionModeCard({
-                    mode: "ssh",
-                    title: SSH_PROTOCOL_NAME,
-                    description: gt("Use local SSH config, agent, and tunnels for the backend."),
-                    icon: <TerminalIcon aria-hidden className="size-4" />,
-                  })
-                : null}
-            </div>
+            {sshMigration === null ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {renderConnectionModeCard({
+                  mode: "remote",
+                  title: gt("Remote link"),
+                  description: gt("Enter a backend host and pairing code."),
+                  icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
+                })}
+                {desktopBridge
+                  ? renderConnectionModeCard({
+                      mode: "ssh",
+                      title: SSH_PROTOCOL_NAME,
+                      description: gt("Use local SSH config, agent, and tunnels for the backend."),
+                      icon: <TerminalIcon aria-hidden className="size-4" />,
+                    })
+                  : null}
+              </div>
+            ) : null}
             <AnimatedHeight>
               {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
             </AnimatedHeight>

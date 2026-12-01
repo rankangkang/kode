@@ -104,6 +104,48 @@ for file in "$KODE_HOME/userdata/"* "$KODE_HOME/userdata/secrets/"* "$KODE_HOME/
   if [ "$file" -ef "$HOME/.t3/${file#"$KODE_HOME/"}" ]; then kode_home_conflict; fi
 done
 
+kode_publish_runtime() (
+  staged="$1"; target="$2"; version="$3"
+  lock="$target.publish-lock"
+  waited=0
+  while ! (set -C; umask 077; printf '%s\n' "$$" > "$lock") 2>/dev/null; do
+    previous="$(cat "$lock" 2>/dev/null || true)"
+    case "$previous" in
+      ''|*[!0-9]*|0) ;;
+      *)
+        if ! kill -0 "$previous" 2>/dev/null &&
+          (set -C; umask 077; printf '%s\n' "$$" > "$lock.break") 2>/dev/null; then
+          if [ "$(cat "$lock" 2>/dev/null || true)" = "$previous" ]; then rm -f "$lock"; fi
+          rm -f "$lock.break"
+          continue
+        fi ;;
+    esac
+    if [ "$waited" -ge 30 ]; then
+      printf 'Another Kode installer holds %s. Retry after it finishes.\n' "$lock" >&2
+      exit 1
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  trap 'if [ "$(cat "$lock" 2>/dev/null || true)" = "$$" ]; then rm -f "$lock"; fi' EXIT
+  trap 'exit 1' HUP INT TERM
+  if [ -x "$target/t3" ] && [ "$(cat "$target/.install-complete" 2>/dev/null)" = "$version" ] &&
+    [ "$(cat "$target/.kode-runtime" 2>/dev/null)" = "$version" ]; then
+    exit 0
+  fi
+  stale="$staged.stale"
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    mv "$target" "$stale" || exit 1
+    if ! mv "$staged" "$target"; then
+      [ -e "$target" ] || [ -L "$target" ] || mv "$stale" "$target"
+      exit 1
+    fi
+    rm -rf "$stale" || true
+  else
+    mv "$staged" "$target"
+  fi
+)
+
 # ANSI stays on stderr, so `curl ... | sh` still gets progress.
 interactive=false
 if [ -t 2 ] && [ "${TERM:-}" != dumb ]; then interactive=true; fi
@@ -235,7 +277,7 @@ case "$(uname -m)" in
   *) fail "unsupported architecture $(uname -m)" ;;
 esac
 if [ "${platform}-${arch}" = darwin-x64 ]; then
-  fail "there is no t3 CLI for Intel Macs. Install the desktop app from https://t3.codes/download, or run a server from source: https://github.com/${repo}/blob/main/docs/user/install.md#intel-macs"
+  fail "there is no t3 CLI for Intel Macs. Install the desktop app from https://github.com/${repo}/releases, or run a server from source: https://github.com/${repo}/blob/main/docs/user/install.md#intel-macs"
 fi
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 if command -v sha256sum >/dev/null 2>&1; then
@@ -326,10 +368,8 @@ else
   [ "$("${staging}/t3" --version)" = "t3 v$version" ] || fail "the downloaded Kode executable does not report the requested version"
   printf '%s\n' "$version" > "${staging}/.install-complete"
 
-  rm -rf "$target_dir"
-  mv "$staging" "$target_dir"
-  # When a concurrent install published first, mv moved this copy inside it; keep only theirs.
-  rm -rf "${target_dir}/${staging##*/}"
+  kode_publish_runtime "$staging" "$target_dir" "$version"
+  rm -rf "$staging"
   trap - EXIT
 fi
 

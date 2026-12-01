@@ -255,6 +255,13 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
 });
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;
 
+/** A missing marker is ambiguous: it may be original T3 Code or Kode from before isolation. */
+export function isKodeEnvironment(
+  descriptor: Pick<ExecutionEnvironmentDescriptor, "product"> | null | undefined,
+): boolean {
+  return descriptor?.product === "kode";
+}
+
 export const RepositoryIdentityLocator = Schema.Struct({
   source: Schema.Literal("git-remote"),
   remoteName: TrimmedNonEmptyString,

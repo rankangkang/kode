@@ -15,3 +15,5 @@ Select the individual projects you want to add to Kode. Imports keep their exist
 Saved keys, application sign-in and pairing credentials, conversation history, and running tasks are not copied. A provider CLI that is already installed and signed in on the same machine can still be used. If a provider used an API key stored by T3 Code, enter that key again in Kode.
 
 Previous Kode builds used the original T3 Code home. Switching to the independent Kode home does not delete or move any of those conversations; they remain in the original directory. To continue working with them, connect the original T3 Code server as an environment in Kode, or open them in T3 Code itself.
+
+An old saved SSH connection may reach a new Kode environment after the remote runtime starts using `~/.kode`. In **Settings → Environments**, choose **Connect as new environment** on that connection. Kode switches off the old connection, pairs the same SSH host with fresh credentials, and offers to import its T3 Code projects. The old saved environment and its data are retained; the new pairing never reuses its environment identity or credentials.

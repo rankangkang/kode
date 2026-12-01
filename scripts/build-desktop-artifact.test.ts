@@ -551,6 +551,16 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
+      const localBuild = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.0.41-kode.20261201",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.isNull(localBuild.publish);
       assert.deepStrictEqual(release.publish, [
         {
           provider: "github",
