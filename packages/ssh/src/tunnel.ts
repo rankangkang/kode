@@ -7,6 +7,7 @@ import type {
   DesktopSshEnvironmentEnsureOptions,
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
+import { KODE_HOME_ASSERT_SCRIPT } from "@t3tools/shared/kodeHomeShell";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
 import {
   cliArchiveFileName,
@@ -623,63 +624,8 @@ const REMOTE_MANAGED_SERVER_RUNNING_SCRIPT = `managed_server_running() {
   ! ps -ww -o args= -p "$$" >/dev/null 2>&1
 }`;
 
-// Check physical state locations before any writes, including a home link whose
-// target has not been created on this machine yet.
-const REMOTE_ASSERT_KODE_HOME_SCRIPT = `kode_home_conflict() {
-  printf 'Kode needs its own ~/.kode directory and data, separate from ~/.t3.\\n' >&2
-  exit 1
-}
-kode_canonical_path() (
-  [ "$2" -lt 64 ] || exit 1
-  if [ -d "$1" ]; then cd -P "$1" && pwd -P; exit; fi
-  location="\${1%/}"
-  directory="\${location%/*}"
-  parent="$(kode_canonical_path "\${directory:-/}" "$(( $2 + 1 ))" && printf .)" || exit 1
-  parent="\${parent%??}"
-  if [ -L "$location" ]; then
-    link="$(readlink "$location" && printf .)" || exit 1
-    link="\${link%??}"
-    case "$link" in /*) ;; *) link="$parent/$link" ;; esac
-    kode_canonical_path "$link" "$(( $2 + 1 ))"
-  else
-    name="\${location##*/}"
-    case "$name" in
-      .) printf '%s\\n' "$parent" ;;
-      ..) ancestor="\${parent%/*}"; printf '%s\\n' "\${ancestor:-/}" ;;
-      *) printf '%s/%s\\n' "\${parent%/}" "$name" ;;
-    esac
-  fi
-)
-kode_for_state_locations() (
-  base="$1"; callback="$2"; shift 2
-  physical="$(kode_canonical_path "$base" 0 && printf .)" || exit 1
-  "$callback" "\${physical%??}" "$@" || exit 1
-  # A separate root can still link individual databases, state or runtime paths.
-  for folder in "$base" "$base/userdata" "$base/userdata/secrets" "$base/userdata/themes" \
-    "$base/runtime" "$base/runtime/versions" "$base/runtime/archives" "$base/runtime/versions/"* \
-    "$base/runtime/archives/"* "$base/ssh-launch" "$base/ssh-launch/"*; do
-    [ -d "$folder" ] || continue
-    for entry in "$folder/"* "$folder/".[!.]* "$folder/"..?*; do
-      if [ -L "$entry" ]; then
-        physical="$(kode_canonical_path "$entry" 0 && printf .)" || exit 1
-        "$callback" "\${physical%??}" "$@" || exit 1
-      fi
-    done
-  done
-)
-kode_locations_disjoint() {
-  case "$1/" in "$2/"*) return 1 ;; esac
-  case "$2/" in "$1/"*) return 1 ;; esac
-  return 0
-}
-kode_compare_original_locations() {
-  kode_for_state_locations "$HOME/.t3" kode_locations_disjoint "$1"
-}
-kode_for_state_locations "$HOME/.kode" kode_compare_original_locations || kode_home_conflict
-for file in "$HOME/.kode/userdata/"* "$HOME/.kode/runtime/"* "$HOME/.kode/ssh-launch/"*/*; do
-  [ -f "$file" ] || continue
-  if [ "$file" -ef "$HOME/.t3/\${file#"$HOME/.kode/"}" ]; then kode_home_conflict; fi
-done`;
+const REMOTE_ASSERT_KODE_HOME_SCRIPT = `KODE_HOME="$HOME/.kode"
+${KODE_HOME_ASSERT_SCRIPT}`;
 
 const REMOTE_ENSURE_T3_HOME_SCRIPT = `${REMOTE_ASSERT_KODE_HOME_SCRIPT}
 if [ -L "$HOME/.kode" ] && [ ! -e "$HOME/.kode" ]; then

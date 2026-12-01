@@ -4,7 +4,7 @@ T3 Code clients and servers can run on different machines and must share a compa
 
 ## Update everything at once
 
-Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, and the desktop app in one step.
+Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind Kode servers, and the desktop app in one step. Linked original T3 Code environments are left on their own versions.
 
 - Hover to preview what will update; click while running to view per-machine progress or retry failures.
 - Confirmation dialogs show which machines are skipped (offline or manual-only) and how many active threads will pause/resume.
@@ -14,7 +14,7 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 
 In the desktop app, change **Settings → About → Update track** to switch connected machines together.
 
-- Moving a background service to an older Stable release requires running `t3 update --channel stable --allow-downgrade` on that host.
+- Moving a background service to an older Stable release requires running `kode update --channel stable --allow-downgrade` on that host.
 - A switch is blocked if the machine's database has schema changes the target track doesn't support yet. macOS desktop apps must switch on that Mac.
 
 ## Continue threads after restarts
@@ -27,14 +27,13 @@ In the desktop app, change **Settings → About → Update track** to switch con
 
 ## Update a connected server manually
 
-| Situation                           | Action                                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Background service / desktop server | Click **Update server** in **Settings → Environments** (desktop hosts relaunch automatically).        |
-| Installed `t3` CLI                  | Run `t3 update <version>` on the host (then `t3 service restart` if you declined the restart prompt). |
-| `npx` server                        | Stop the server and relaunch with `npx t3@<version>` and your usual flags.                            |
-| Package manager (Nix, AUR)          | Update via your package manager.                                                                      |
+| Situation                           | Action                                                                                                    |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Background service / desktop server | Click **Update server** in **Settings → Environments** (desktop hosts relaunch automatically).            |
+| Installed `kode` CLI                | Run `kode update <version>` on the host (then `kode service restart` if you declined the restart prompt). |
+| Package manager (Nix, AUR)          | Update via your package manager.                                                                          |
 
-Each server checks npm/Homebrew/pnpm using its own local registry and proxy settings.
+Kode versions, archives, and update-track migration metadata come from the Kode GitHub releases or the configured release mirror. Provider updates still use the provider's own package manager and registry.
 
 ## Update providers
 

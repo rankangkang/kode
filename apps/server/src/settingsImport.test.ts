@@ -20,6 +20,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
@@ -35,7 +36,7 @@ import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 
 const decodePatchJson = Schema.decodeEffect(Schema.fromJsonString(ServerSettingsPatch));
 const layerUnusedProjectServices = Layer.merge(
-  Layer.mock(ProjectService.ProjectService)({ getByWorkspaceRoot: () => Effect.succeedNone }),
+  Layer.mock(ProjectService.ProjectService)({ inspectWorkspaceRoot: () => Effect.succeedNone }),
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
     namedProjectsRoot: "/unused",
     scratchRoot: Effect.succeedNone,
@@ -322,9 +323,39 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
         const archived = path.join(root, "archived");
         const deleted = path.join(root, "deleted");
         const scratch = path.join(sourceHome, "scratch");
-        for (const directory of [source, first, existing, archived, deleted, scratch]) {
+        const container = path.join(root, "worktree-container");
+        for (const directory of [source, first, existing, archived, deleted, scratch, container]) {
           yield* fs.makeDirectory(directory, { recursive: true });
         }
+        yield* Effect.gen(function* () {
+          const runner = yield* ProcessRunner.ProcessRunner;
+          const git = (cwd: string, ...args: string[]) =>
+            runner
+              .run({
+                command: "git",
+                args: [
+                  "-C",
+                  cwd,
+                  "-c",
+                  "user.name=Fixture",
+                  "-c",
+                  "user.email=fixture@example.test",
+                  ...args,
+                ],
+              })
+              .pipe(
+                Effect.tap((result) =>
+                  Effect.sync(() => assert.equal(result.code, 0, result.stderr)),
+                ),
+              );
+          yield* git(first, "init", "-b", "main");
+          yield* fs.writeFileString(path.join(first, "README.md"), "fixture");
+          yield* git(first, "add", "README.md");
+          yield* git(first, "commit", "-m", "fixture");
+          yield* git(root, "clone", "--bare", first, path.join(container, ".bare"));
+          yield* fs.writeFileString(path.join(container, ".git"), "gitdir: ./.bare\n");
+          yield* git(container, "worktree", "add", "checkout", "main");
+        }).pipe(Effect.provide(ProcessRunner.layer));
         yield* Effect.sync(() => {
           const db = new NodeSqlite.DatabaseSync(sourceDb);
           try {
@@ -349,6 +380,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             insert.run("first", "My project", first, now, null, 1, now, null);
             insert.run("existing", "Imported name", existing, now, null, 1, now, null);
             insert.run("archived", "Archived", archived, now, null, 0, null, now);
+            insert.run("container", "Worktree container", container, now, null, 0, null, null);
             insert.run("deleted", "Deleted", deleted, now, now, 0, null, null);
             insert.run("scratch", "No project", scratch, now, null, 0, null, null);
             insert.run("missing", "Missing", path.join(root, "missing"), now, null, 0, null, null);
@@ -379,7 +411,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             {
               category: "projects",
               count: 3,
-              skipped: 3,
+              skipped: 4,
             },
           );
           assert.deepEqual(
@@ -390,6 +422,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             })),
             [
               { id: "archived", isScratch: false, reason: undefined },
+              { id: "container", isScratch: false, reason: "folder-unavailable" },
               { id: "existing", isScratch: false, reason: "already-added" },
               { id: "first", isScratch: false, reason: undefined },
               { id: "missing", isScratch: false, reason: "folder-unavailable" },
@@ -417,10 +450,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
               ProjectId.make("first"),
               ProjectId.make("existing"),
               ProjectId.make("missing"),
+              ProjectId.make("container"),
             ],
           });
           assert.deepEqual(result.categories, [
-            { category: "projects", count: 1, skipped: 2, failed: false },
+            { category: "projects", count: 1, skipped: 3, failed: false },
           ]);
           const imported = (yield* projects.snapshot).projects;
           assert.lengthOf(imported, 2);

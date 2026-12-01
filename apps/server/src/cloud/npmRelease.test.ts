@@ -1,173 +1,149 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ServerNpmReleaseError } from "@t3tools/contracts";
+import {
+  cliReleaseAssetUrl,
+  cliReleaseIndexPageUrl,
+  CLI_RELEASE_METADATA_FILE,
+} from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Fiber from "effect/Fiber";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ProcessRunner from "../processRunner.ts";
 import * as NpmRelease from "./npmRelease.ts";
 
 const version = "0.1.5-nightly.20261030.1";
-const output = (stdout: string, code = 0): ProcessRunner.ProcessRunOutput => ({
-  stdout,
-  stderr: "",
-  code: ChildProcessSpawner.ExitCode(code),
-  timedOut: false,
-  stdoutTruncated: false,
-  stderrTruncated: false,
-  stdoutInvalidUtf8: false,
-  stderrInvalidUtf8: false,
+const stable = "0.1.4";
+const metadata = (version: string, databaseMigration = 42) => ({
+  name: "@rankangkang/kode",
+  version,
+  t3code: { databaseMigration },
 });
+const asset = (version: string, baseUrl?: string) =>
+  cliReleaseAssetUrl(version, CLI_RELEASE_METADATA_FILE, baseUrl);
 
-const noPublicRegistry = HttpClient.make(() =>
-  Effect.die("a configured npm lookup must not fall back to public npm"),
-);
-// A fake npm on PATH decides whether npm counts as installed.
-const makeService = Effect.fnUntraced(function* (
-  run: ProcessRunner.ProcessRunner["Service"]["run"],
-  publicRegistry: HttpClient.HttpClient = noPublicRegistry,
-  npmInstalled = true,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const npmBin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-npm-release-" });
-  for (const name of ["npm", "npm.cmd"]) {
-    yield* fs.writeFileString(path.join(npmBin, name), "", { mode: 0o755 });
-  }
-  return yield* NpmRelease.make().pipe(
-    Effect.provideService(ProcessRunner.ProcessRunner, { run }),
-    Effect.provideService(HttpClient.HttpClient, publicRegistry),
-    Effect.provideService(HostProcess.Environment, {
-      PATH: npmInstalled ? npmBin : "",
-      PATHEXT: ".CMD",
-    }),
+const makeService = (
+  response: (url: string) => Effect.Effect<Response>,
+  environment: Record<string, string> = {},
+) =>
+  NpmRelease.make().pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        response(request.url).pipe(Effect.map((body) => HttpClientResponse.fromWeb(request, body))),
+      ),
+    ),
+    Effect.provideService(HostProcess.Environment, environment),
   );
-}, Effect.provide(NodeServices.layer));
 
-it.effect.each([
-  {
-    spec: version,
-    stdout: JSON.stringify({ version, t3code: { databaseMigration: 42 } }),
-    migration: 42,
-  },
-  {
-    spec: "nightly",
-    stdout: JSON.stringify([{ version, t3code: { databaseMigration: 42 } }]),
-    migration: 42,
-  },
-  { spec: "latest", stdout: JSON.stringify(version), migration: undefined },
-])("reads $spec through npm and retains migration compatibility metadata", (fixture) =>
+it.effect(
+  "reads published Kode metadata from the same release as the selected channel and caches it",
+  () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const service = yield* makeService((url) => {
+        calls.push(url);
+        const body =
+          url === cliReleaseIndexPageUrl(1)
+            ? [
+                { tag_name: "v0.1.6", draft: true },
+                { tag_name: "v0.1.6-preview.20261030.2" },
+                { tag_name: `v${version}` },
+              ]
+            : url === cliReleaseIndexPageUrl(2)
+              ? [{ tag_name: `v${stable}` }]
+              : url === asset(version)
+                ? metadata(version)
+                : url === asset(stable)
+                  ? metadata(stable, 41)
+                  : undefined;
+        return Effect.succeed(
+          body === undefined ? new Response(null, { status: 404 }) : Response.json(body),
+        );
+      });
+      expect(yield* service.get({ spec: "nightly" })).toEqual({ version, databaseMigration: 42 });
+      expect(yield* service.get({ spec: "latest" })).toEqual({
+        version: stable,
+        databaseMigration: 41,
+      });
+      expect(yield* service.get({ spec: "latest" })).toEqual({
+        version: stable,
+        databaseMigration: 41,
+      });
+      expect(calls).toEqual([
+        cliReleaseIndexPageUrl(1),
+        asset(version),
+        cliReleaseIndexPageUrl(1),
+        cliReleaseIndexPageUrl(2),
+        asset(stable),
+      ]);
+    }),
+);
+
+it.effect("reads exact release metadata from the configured archive mirror", () =>
   Effect.gen(function* () {
-    const calls: ProcessRunner.ProcessRunInput[] = [];
-    const service = yield* makeService((input) => {
-      calls.push(input);
-      return Effect.succeed(output(fixture.stdout));
-    });
-    const expected = {
-      version,
-      ...(fixture.migration === undefined ? {} : { databaseMigration: fixture.migration }),
-    };
-    expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
-    expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({
-      command: expect.stringMatching(/[/\\]npm(?:\.cmd)?$/i),
-      args: [
-        "view",
-        "--global",
-        "--json",
-        `@rankangkang/kode@${fixture.spec}`,
-        "version",
-        "t3code",
-      ],
-      maxOutputBytes: 256 * 1024,
-    });
-    yield* TestClock.adjust("1 minute");
-    expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
-    expect(calls).toHaveLength(2);
+    const mirror = "https://mirror.example/download?token=fixture";
+    const service = yield* makeService(
+      (url) => {
+        expect(url).toBe(asset(version, mirror));
+        return Effect.succeed(Response.json(metadata(version)));
+      },
+      { T3CODE_RELEASE_BASE_URL: mirror },
+    );
+    expect(yield* service.get({ spec: version })).toEqual({ version, databaseMigration: 42 });
   }),
 );
 
-it.effect("treats a registry 404 as unpublished without trying another registry", () =>
+it.effect("distinguishes an unpublished version from a published release without metadata", () =>
   Effect.gen(function* () {
-    const service = yield* makeService(() =>
-      Effect.succeed(output('{"error":{"code":"E404"}}', 1)),
+    const service = yield* makeService((url) =>
+      Effect.succeed(
+        url === cliReleaseIndexPageUrl(1)
+          ? Response.json([{ tag_name: `v${stable}` }])
+          : new Response(null, { status: 404 }),
+      ),
     );
     expect(yield* service.get({ spec: version })).toBeNull();
+    expect(Result.isFailure(yield* service.get({ spec: "latest" }).pipe(Effect.result))).toBe(true);
   }),
 );
-
-const spawnFailure = () =>
-  Effect.fail(
-    new ProcessRunner.ProcessSpawnError({
-      command: "npm",
-      argumentCount: 6,
-      cause: new Error("EACCES"),
-    }),
-  );
 
 it.effect.each([
-  output("not json"),
-  output('{"error":{"code":"E401","detail":"sensitive"}}', 1),
-  output('{"version":"9.9.9"}'),
-  output("[]"),
-  output("", 9009),
-  { ...output(JSON.stringify({ version })), stdoutTruncated: true },
-  { ...output(JSON.stringify({ version })), timedOut: true },
-  "spawn failure",
-] as const)("reports an unavailable lookup rather than an unpublished release: %j", (result) =>
+  "not json",
+  JSON.stringify(metadata("9.9.9")),
+  JSON.stringify({ name: "t3", version, t3code: { databaseMigration: 42 } }),
+  JSON.stringify(metadata(version, -1)),
+  JSON.stringify({ name: "@rankangkang/kode", version }),
+])("rejects invalid or unrelated release metadata: %s", (body) =>
   Effect.gen(function* () {
-    const service = yield* makeService(() =>
-      result === "spawn failure" ? spawnFailure() : Effect.succeed(result),
-    );
+    const service = yield* makeService(() => Effect.succeed(new Response(body)));
     const found = yield* service.get({ spec: version }).pipe(Effect.result);
     expect(Result.isFailure(found)).toBe(true);
-    if (Result.isFailure(found)) {
-      expect(found.failure).toBeInstanceOf(ServerNpmReleaseError);
-      expect(found.failure.message).not.toContain("sensitive");
-    }
+    if (Result.isFailure(found)) expect(found.failure).toBeInstanceOf(ServerNpmReleaseError);
   }),
 );
 
-it.effect("falls back to public npm only when npm is not installed", () =>
+it.effect("reports HTTP errors and bounds a stalled request", () =>
   Effect.gen(function* () {
-    const urls: string[] = [];
-    const service = yield* makeService(
-      () => Effect.die("npm is not installed"),
-      HttpClient.make((request) => {
-        urls.push(request.url);
-        const response = request.url.endsWith("/nightly")
-          ? new Response(JSON.stringify({ version, t3code: { databaseMigration: 42 } }))
-          : request.url.endsWith("/latest")
-            ? new Response(new ReadableStream())
-            : new Response("{}", { status: 404 });
-        return Effect.succeed(HttpClientResponse.fromWeb(request, response));
-      }),
-      false,
+    const service = yield* makeService((url) =>
+      Effect.succeed(
+        url === asset(version)
+          ? new Response(null, { status: 503 })
+          : new Response(new ReadableStream()),
+      ),
     );
-    expect(yield* service.get({ spec: "nightly" })).toEqual({ version, databaseMigration: 42 });
-    expect(yield* service.get({ spec: "9.9.9" })).toBeNull();
-    const stalled = yield* service.get({ spec: "latest" }).pipe(Effect.result, Effect.forkChild);
-    yield* TestClock.adjust("15 seconds");
+    expect(Result.isFailure(yield* service.get({ spec: version }).pipe(Effect.result))).toBe(true);
+    const stalled = yield* service.get({ spec: stable }).pipe(Effect.result, Effect.forkChild);
+    yield* TestClock.adjust("30 seconds");
     expect(Result.isFailure(yield* Fiber.join(stalled))).toBe(true);
-    expect(urls).toEqual([
-      "https://registry.npmjs.org/%40rankangkang%2Fkode/nightly",
-      "https://registry.npmjs.org/%40rankangkang%2Fkode/9.9.9",
-      "https://registry.npmjs.org/%40rankangkang%2Fkode/latest",
-    ]);
   }),
 );
 
-it.effect("runs at most two npm lookups at once", () =>
+it.effect("runs at most two release lookups at once", () =>
   Effect.gen(function* () {
     const started = yield* Queue.unbounded<void>();
     const release = yield* Deferred.make<void>();
@@ -179,7 +155,7 @@ it.effect("runs at most two npm lookups at once", () =>
         yield* Queue.offer(started, undefined);
         yield* Deferred.await(release);
         running--;
-        return output('{"error":{"code":"E404"}}', 1);
+        return new Response(null, { status: 404 });
       }),
     );
     const lookups = yield* Effect.forEach(
@@ -196,10 +172,12 @@ it.effect("runs at most two npm lookups at once", () =>
 );
 
 it.effect.each(["--registry=https://example.com", "../other", "other-package@latest", "*", ""])(
-  "rejects invalid release specs before spawning npm: %s",
+  "rejects invalid release specs before requesting metadata: %s",
   (spec) =>
     Effect.gen(function* () {
-      const service = yield* makeService(() => Effect.die("invalid specs must not spawn npm"));
+      const service = yield* makeService(() =>
+        Effect.die("invalid spec must not request release metadata"),
+      );
       expect(Result.isFailure(yield* service.get({ spec }).pipe(Effect.result))).toBe(true);
     }),
 );

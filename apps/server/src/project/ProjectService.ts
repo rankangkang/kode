@@ -168,6 +168,10 @@ export class ProjectService extends Context.Service<
       workspaceRoot: string,
       options?: { readonly includeDeleted?: boolean },
     ) => Effect.Effect<Option.Option<Project>, ProjectOperationError>;
+    readonly inspectWorkspaceRoot: (input: {
+      readonly projectId: ProjectId;
+      readonly workspaceRoot: string;
+    }) => Effect.Effect<Option.Option<ProjectId>, ProjectOperationError | ProjectInvalidError>;
     /**
      * Where to scan `cwd`'s workspace inventory. A thread's removed managed worktree scans its
      * project, which turn start recreates the worktree from; anything else, or a failure, is `cwd`.
@@ -395,6 +399,19 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const validateNewWorkspaceRoot = Effect.fn("ProjectService.validateNewWorkspaceRoot")(
+    function* (input: {
+      readonly projectId: ProjectId;
+      readonly workspaceRoot: string;
+      readonly createIfMissing?: boolean;
+    }) {
+      yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
+      const workspaceRoot = yield* normalizeWorkspaceRoot(input);
+      yield* rejectWorktreeContainer(input.projectId, workspaceRoot);
+      return workspaceRoot;
+    },
+  );
+
   const commit = Effect.fn("ProjectService.commit")(function* (
     initial: ProjectCommand,
     // Decides the command from the row as it is under the project's lock; null commits nothing.
@@ -529,11 +546,11 @@ export const make = Effect.gen(function* () {
     (effect, cwd) => Effect.orElseSucceed(effect, () => cwd),
   );
 
-  const getByWorkspaceRoot: ProjectService["Service"]["getByWorkspaceRoot"] = Effect.fn(
-    "ProjectService.getByWorkspaceRoot",
-  )(function* (workspaceRoot, options) {
-    const normalized = yield* normalizeWorkspaceRoot({ workspaceRoot });
-    const row = yield* (
+  const readWorkspaceProject = Effect.fn("ProjectService.readWorkspaceProject")(function* (
+    normalized: string,
+    options?: { readonly includeDeleted?: boolean },
+  ) {
+    return yield* (
       options?.includeDeleted === true
         ? projects
             .list({ includeDeleted: true })
@@ -546,7 +563,21 @@ export const make = Effect.gen(function* () {
     ).pipe(
       Effect.mapError((cause) => new ProjectOperationError({ operation: "list-projects", cause })),
     );
+  });
+
+  const getByWorkspaceRoot: ProjectService["Service"]["getByWorkspaceRoot"] = Effect.fn(
+    "ProjectService.getByWorkspaceRoot",
+  )(function* (workspaceRoot, options) {
+    const normalized = yield* normalizeWorkspaceRoot({ workspaceRoot });
+    const row = yield* readWorkspaceProject(normalized, options);
     return Option.isNone(row) ? Option.none() : Option.some(yield* hydrate(row.value));
+  });
+
+  const inspectWorkspaceRoot: ProjectService["Service"]["inspectWorkspaceRoot"] = Effect.fn(
+    "ProjectService.inspectWorkspaceRoot",
+  )(function* (input) {
+    const normalized = yield* validateNewWorkspaceRoot(input);
+    return Option.map(yield* readWorkspaceProject(normalized), (row) => row.projectId);
   });
 
   // Once project settings are folded, project defaults resolve from Settings only, where the app's editor saves them.
@@ -596,13 +627,11 @@ export const make = Effect.gen(function* () {
 
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
-      yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
-      const workspaceRoot = yield* normalizeWorkspaceRoot({
+      const workspaceRoot = yield* validateNewWorkspaceRoot({
         projectId: input.projectId,
         workspaceRoot: input.workspaceRoot,
         createIfMissing: input.createWorkspaceRootIfMissing ?? false,
       });
-      yield* rejectWorktreeContainer(input.projectId, workspaceRoot);
       const trackedFolders = yield* normalizeTrackedFolders(
         input.projectId,
         workspaceRoot,
@@ -926,6 +955,7 @@ export const make = Effect.gen(function* () {
     delete: deleteProject,
     getById,
     getByWorkspaceRoot,
+    inspectWorkspaceRoot,
     workspaceScanDirectory,
     snapshot,
     listPage,

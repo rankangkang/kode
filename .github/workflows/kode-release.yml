@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact new Kode version (for example 0.1.14 or 0.1.14-kode.20261201)
+        description: Exact Kode version (for example 0.1.14 or 0.1.14-nightly.20261201.1)
         required: true
         type: string
       publish:
@@ -25,8 +25,11 @@ jobs:
     if: github.repository == 'rankangkang/kode' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      release_channel: ${{ steps.release_config.outputs.channel }}
     steps:
       - name: Check version and publishing configuration
+        id: release_config
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
@@ -38,7 +41,20 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid exact Kode version" >&2; exit 1; }
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] || { echo "Invalid exact Kode version" >&2; exit 1; }
+          if [[ "$VERSION" != *-* ]]; then
+            channel=stable
+          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]]; then
+            channel=nightly
+          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]{8}\.[0-9]+$ ]]; then
+            channel=preview
+          elif [[ "$PUBLISH" == true ]]; then
+            echo "Published versions must be stable, -nightly.YYYYMMDD.N, or -preview.YYYYMMDD.N" >&2
+            exit 1
+          else
+            channel=preview
+          fi
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
           if [[ "$PUBLISH" == true ]]; then
             for setting in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER; do
               [[ -n "${!setting}" ]] || { echo "Publishing macOS builds requires $setting" >&2; exit 1; }
@@ -161,7 +177,7 @@ jobs:
     with:
       ref: ${{ github.sha }}
       version: ${{ inputs.version }}
-      release_channel: preview
+      release_channel: ${{ needs.bundle.outputs.release_channel }}
       relay_client_tracing: false
       clerk_publishable_key: ""
       clerk_jwt_template: ""
@@ -184,6 +200,18 @@ jobs:
       actions: read
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        if: needs.bundle.outputs.release_channel != 'preview'
+        with:
+          install-args: --filter=@t3tools/scripts...
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: cli-*
@@ -212,30 +240,49 @@ jobs:
             archives+=("$archive")
           done
           (cd release && sha256sum "${archives[@]}" > SHA256SUMS)
+          tar -xzOf release/kode.tgz package/package.json > release/kode-release.json
+          jq -e --arg version "$VERSION" '.name == "@rankangkang/kode" and .version == $version and (.t3code.databaseMigration | type == "number" and . >= 0 and floor == .)' release/kode-release.json >/dev/null
           for directory in desktop-output/desktop-*; do
             for artifact in "$directory"/*; do
+              [[ "${artifact##*/}" != builder-debug.yml ]] || continue
               [[ ! -e "release/${artifact##*/}" ]] || { echo "Duplicate release asset ${artifact##*/}" >&2; exit 1; }
               cp "$artifact" release/
             done
           done
+      - name: Merge and verify desktop updater manifests
+        if: needs.bundle.outputs.release_channel != 'preview'
+        shell: bash
+        env:
+          CHANNEL: ${{ needs.bundle.outputs.release_channel }}
+        run: |
+          set -euo pipefail
+          node scripts/merge-release-update-manifests.ts release
+          feed=latest
+          [[ "$CHANNEL" != nightly ]] || feed=nightly
+          for manifest in "$feed.yml" "$feed-mac.yml" "$feed-linux.yml" "$feed-linux-arm64.yml"; do
+            [[ -s "release/$manifest" ]] || { echo "Missing updater manifest $manifest" >&2; exit 1; }
+          done
+      - name: Refuse updater metadata on previews
+        if: needs.bundle.outputs.release_channel == 'preview'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          feeds=(release/*.yml release/*.blockmap)
+          [[ "${#feeds[@]}" == 0 ]] || { echo "Preview release contains updater metadata" >&2; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kode-release-${{ inputs.version }}
           path: release/*
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
       - name: Publish only after every matching runtime and installer is ready
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           REF: ${{ github.sha }}
+          RELEASE_CHANNEL: ${{ needs.bundle.outputs.release_channel }}
         shell: bash
-        run: |
-          set -euo pipefail
-          tag="v$VERSION"
-          flags=()
-          [[ "$VERSION" != *-* ]] || flags+=(--prerelease)
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$REF" --silent
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Kode $VERSION" --draft --generate-notes "${flags[@]}" release/*
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+        run: bash scripts/publish-kode-release.sh release/*

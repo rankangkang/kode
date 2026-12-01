@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Drives the real shell installer against a local GitHub fixture.
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { KODE_HOME_ASSERT_SCRIPT } from "@t3tools/shared/kodeHomeShell";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -15,6 +16,43 @@ const launcherScript = (executable: string) =>
 const nightlies = Array.from({ length: 100 }, (_, index) => ({
   tag_name: `v1.2.4-nightly.20261020.${200 - index}`,
 }));
+
+describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode home isolation", () => {
+  it("keeps the standalone installer guard identical to SSH and WSL", async () => {
+    expect(
+      await NodeFSP.readFile(NodePath.join(import.meta.dirname, "install.sh"), "utf8"),
+    ).toContain(KODE_HOME_ASSERT_SCRIPT);
+  });
+  it("refuses a home shared with T3 Code before preparing a release runtime", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-install-isolation-"));
+    const original = NodePath.join(root, ".t3");
+    const home = NodePath.join(root, ".kode");
+    try {
+      await NodeFSP.mkdir(original);
+      await NodeFSP.symlink(original, home);
+      const result = NodeChildProcess.spawnSync(
+        "sh",
+        [NodePath.join(import.meta.dirname, "install.sh")],
+        {
+          env: {
+            ...process.env,
+            HOME: root,
+            T3CODE_HOME: home,
+            T3CODE_VERSION: "1.2.3",
+            T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+            T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:1",
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("separate from ~/.t3");
+      expect(await NodeFSP.readdir(original)).toEqual([]);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home", () => {
   it("installs a relative home from a directory ending in a newline", async () => {
@@ -373,6 +411,49 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
 });
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3 command", () => {
+  it("refuses a Windows junction to the original home before creating runtime directories", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-install-junction-"));
+    try {
+      const original = NodePath.join(root, ".t3");
+      const home = NodePath.join(root, ".kode");
+      await NodeFSP.mkdir(original);
+      await NodeFSP.symlink(original, home, "junction");
+      // PowerShell's automatic HOME is read-only; use the same guard with an isolated fixture home.
+      const script = NodePath.join(root, "install.ps1");
+      const source = await NodeFSP.readFile(
+        NodePath.join(import.meta.dirname, "install.ps1"),
+        "utf8",
+      );
+      await NodeFSP.writeFile(
+        script,
+        source.replace(
+          "Assert-SeparateKodeHome $t3Home $HOME",
+          "Assert-SeparateKodeHome $t3Home $env:KODE_TEST_HOME",
+        ),
+      );
+      const result = NodeChildProcess.spawnSync(
+        "powershell.exe",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+        {
+          env: {
+            ...process.env,
+            KODE_TEST_HOME: root,
+            T3CODE_HOME: home,
+            T3CODE_VERSION: "1.2.3",
+            T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+            T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:1",
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("separate from ~/.t3");
+      expect(await NodeFSP.readdir(original)).toEqual([]);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("replaces only its own kode.cmd, also in non-ASCII and bracketed paths", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-ps1-"));
     try {

@@ -1,6 +1,6 @@
 # Import T3 Code projects and settings into Kode
 
-Kode's server uses `~/.kode/userdata` by default and the desktop app has its own Electron profile. T3 Code's `~/.t3/userdata` remains independent. An explicit `T3CODE_HOME` or `--base-dir` still overrides the server home; do not point both running apps at the same home or share their configuration files through symbolic links.
+Kode's server uses `~/.kode/userdata` by default and the desktop app has its own Electron profile. T3 Code's `~/.t3/userdata` remains independent. An explicit `T3CODE_HOME` or `--base-dir` still overrides the server home. Kode refuses shared T3 Code data and runtime locations, including symbolic links. Import projects and settings instead of sharing the original directory.
 
 On a fresh Kode installation, the Welcome page checks for an existing T3 Code data directory. Choose **Import**, or do so later in **Settings → General → Import from T3 Code**. Choose a connected environment in the import dialog. Kode detects the default T3 Code home on that machine automatically; enter a different home or `userdata` directory if you used a custom home or made a backup. Paths are interpreted by the selected server, including Linux paths on WSL or an SSH host.
 

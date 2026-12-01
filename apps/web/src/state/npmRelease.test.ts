@@ -27,13 +27,14 @@ const first = EnvironmentId.make("first");
 const second = EnvironmentId.make("second");
 const decodeServerConfig = Schema.decodeUnknownSync(ServerConfig);
 
-const configFor = (environmentId: EnvironmentId | null, supported = true) =>
+const configFor = (environmentId: EnvironmentId | null, supported = true, kode = true) =>
   decodeServerConfig({
     environment: {
       environmentId,
       label: environmentId,
       platform: { os: "linux", arch: "x64" },
       serverVersion: version,
+      ...(kode ? { product: "kode" } : {}),
       capabilities: {
         repositoryIdentity: true,
         ...(supported ? { npmReleaseLookup: true } : {}),
@@ -111,7 +112,7 @@ it.effect("resolves track metadata through a supporting server when there is no 
     const query = setup();
     vi.mocked(serverEnvironment.configValueAtom).mockImplementation((environmentId) =>
       Atom.make(
-        environmentId === first ? configFor(environmentId, false) : configFor(environmentId),
+        environmentId === first ? configFor(environmentId, true, false) : configFor(environmentId),
       ),
     );
     query.mockReturnValue(Atom.make(AsyncResult.success({ version })));

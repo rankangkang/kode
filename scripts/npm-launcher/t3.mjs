@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { assertSeparateKodeHome } from "./kode-home.mjs";
 
 const { version } = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8"),
@@ -196,7 +197,9 @@ async function main() {
         "The desktop app is at https://github.com/rankangkang/kode/releases",
     );
   }
-  const dir = path.join(t3Home(), "runtime", "versions", version);
+  const home = t3Home();
+  assertSeparateKodeHome(home, os.homedir());
+  const dir = path.join(home, "runtime", "versions", version);
   if (!isComplete(dir)) await install(dir, key);
 
   // Service IPC and signals must reach the child; terminal Ctrl-C already does, so do not forward SIGINT twice.

@@ -803,7 +803,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Import from T3 Code"),
     to: "/settings/general",
     searchTerms: [msg("migration transfer migrate configuration preferences")],
-    primaryEnvironmentOnly: true,
     t3SettingsImportOnly: true,
   },
   {

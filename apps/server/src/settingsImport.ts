@@ -383,14 +383,23 @@ const make = Effect.gen(function* () {
   });
 
   const projectUnavailableReason = Effect.fn("SettingsImport.projectUnavailableReason")(function* (
+    projectId: ProjectId,
     workspaceRoot: string,
     isScratch: boolean,
   ) {
     const target = isScratch ? yield* managedFolders.scratchRoot : Option.some(workspaceRoot);
     if (Option.isNone(target)) return "scratch-unavailable" as const;
-    const existing = yield* projects.getByWorkspaceRoot(target.value).pipe(Effect.result);
+    const existing = yield* projects
+      .inspectWorkspaceRoot({
+        projectId,
+        workspaceRoot: target.value,
+      })
+      .pipe(Effect.result);
     if (existing._tag === "Success") {
       return Option.isSome(existing.success) ? ("already-added" as const) : undefined;
+    }
+    if (existing.failure._tag === "ProjectInvalidError") {
+      return isScratch ? ("scratch-unavailable" as const) : ("folder-unavailable" as const);
     }
     if (existing.failure.operation !== "normalize-workspace") {
       return yield* new T3SettingsImportError({ reason: "unreadable" });
@@ -511,7 +520,11 @@ const make = Effect.gen(function* () {
         skipped++;
         continue;
       }
-      const unavailableReason = yield* projectUnavailableReason(workspaceRoot, isScratch);
+      const unavailableReason = yield* projectUnavailableReason(
+        decoded.value.id,
+        workspaceRoot,
+        isScratch,
+      );
       entries.push({
         ...decoded.value,
         workspaceRoot,

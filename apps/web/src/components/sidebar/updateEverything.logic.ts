@@ -94,6 +94,14 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
+    if (config !== null && config.environment.product !== "kode") {
+      skipped.push({
+        environmentId: machine.environmentId,
+        label: machine.label,
+        reason: resolve(msg("not a Kode environment")),
+      });
+      continue;
+    }
     if (
       config !== null &&
       resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
@@ -404,7 +412,7 @@ export function collectChannelSwitchTargets(
       skip(
         resolve(
           msg("run `{command}` there", {
-            command: `t3 update --channel ${release.channel === "nightly" ? "nightly" : "stable"} --allow-downgrade`,
+            command: `kode update --channel ${release.channel === "nightly" ? "nightly" : "stable"} --allow-downgrade`,
           }),
         ),
       );
@@ -439,6 +447,9 @@ function trackSwitchMove(
   sameTrack: boolean,
   resolve: MessageResolver,
 ): { readonly selfUpdate: ServerSelfUpdateCapability } | { readonly skip: string } {
+  if (config.environment.product !== "kode") {
+    return { skip: resolve(msg("not a Kode environment")) };
+  }
   if (cliReleaseChannelOf(config.environment.serverVersion) === "preview") {
     return { skip: resolve(msg("runs a preview build")) };
   }

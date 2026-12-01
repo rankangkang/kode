@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
+import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
 test(
@@ -27,10 +28,25 @@ test(
           const directory = path.join(root, "userdata");
           const workspace = path.join(root, "remote-import");
           const unselected = path.join(root, "remote-unselected");
+          const container = path.join(root, "worktree-container");
           yield* fs.makeDirectory(directory, { recursive: true });
           yield* fs.makeDirectory(workspace);
           yield* fs.makeDirectory(unselected);
           yield* fs.makeDirectory(path.join(root, "scratch"));
+          yield* fs.makeDirectory(container);
+          const git = (cwd: string, ...args: string[]) =>
+            run(
+              "git",
+              ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args],
+              { cwd },
+            );
+          yield* git(workspace, "init", "-b", "main");
+          yield* fs.writeFileString(path.join(workspace, "README.md"), "fixture");
+          yield* git(workspace, "add", "README.md");
+          yield* git(workspace, "commit", "-m", "fixture");
+          yield* git(root, "clone", "--bare", workspace, path.join(container, ".bare"));
+          yield* fs.writeFileString(path.join(container, ".git"), "gitdir: ./.bare\n");
+          yield* git(container, "worktree", "add", "checkout", "main");
           yield* fs.writeFileString(
             path.join(directory, "client-settings.json"),
             '{"language":"ja"}',
@@ -47,6 +63,12 @@ test(
               );
               insert.run("chosen", "Remote import", workspace, "2026-01-01T00:00:00.000Z");
               insert.run("unchosen", "Remote unselected", unselected, "2026-01-01T00:00:00.000Z");
+              insert.run(
+                "container",
+                "Remote worktree container",
+                container,
+                "2026-01-01T00:00:00.000Z",
+              );
               insert.run(
                 "missing",
                 "Remote missing",
@@ -95,7 +117,8 @@ test(
       await dialog.getByRole("button", "Scan", { exact: true }).tap();
       await expect(dialog.getByRole("checkbox", "Remote import")).toBeChecked();
       await expect(dialog.getByRole("checkbox", "Remote missing")).toBeDisabled();
-      await expect(dialog.getByText("Folder not available on this environment")).toBeVisible();
+      await app.screenshot("remote-project-eligibility");
+      await expect(dialog.getByRole("checkbox", "Remote worktree container")).toBeDisabled();
       await expect(dialog.getByRole("checkbox", "No project")).toHaveAttribute(
         "aria-checked",
         "false",

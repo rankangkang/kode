@@ -1,5 +1,6 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { CLI_RUNTIME_PRODUCT_FILE } from "@t3tools/shared/cliRelease";
+import { assertSeparateKodeHome, KODE_HOME_CONFLICT_MESSAGE } from "@t3tools/shared/kodeHome";
 import { pathSetupCommand, resolveCommandPath } from "@t3tools/shared/shell";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
@@ -62,6 +63,10 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
     });
   }
   const { executable, versionsDir, runtimeDir } = runtime.value;
+  yield* Effect.try({
+    try: () => assertSeparateKodeHome(path.dirname(runtimeDir), home),
+    catch: (cause) => new CliInstallError({ reason: KODE_HOME_CONFLICT_MESSAGE, cause }),
+  });
   // cmd.exe expands `%` and reads the shim in the OEM code page, so such a path would not run.
   if (windows && /[%\u0080-\uffff]/.test(executable)) {
     return yield* new CliInstallError({

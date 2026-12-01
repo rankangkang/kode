@@ -22,11 +22,75 @@ $t3Home = if ($env:T3CODE_HOME) { $env:T3CODE_HOME } else { Join-Path $HOME ".ko
 $binDir = if ($env:T3CODE_INSTALL_BIN_DIR) { $env:T3CODE_INSTALL_BIN_DIR } else { Join-Path $HOME ".local\bin" }
 # Absolute, so PATH never gets a folder that changes with the working directory.
 $binDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($binDir)
+$t3Home = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($t3Home)
 
 function Fail([string] $message) {
   Write-Error "kode install: $message"
   exit 1
 }
+
+function Read-HomeItem([string] $location) {
+  try { Get-Item -LiteralPath $location -Force -ErrorAction Stop }
+  catch [System.Management.Automation.ItemNotFoundException] {
+    $parent = [IO.Path]::GetDirectoryName($location)
+    # Windows PowerShell can report a dangling reparse point as missing.
+    if ($parent -and [IO.Directory]::Exists($parent)) {
+      Get-ChildItem -LiteralPath $parent -Force | Where-Object Name -eq ([IO.Path]::GetFileName($location)) | Select-Object -First 1
+    }
+  }
+}
+function Resolve-PhysicalHomePath([string] $location, [int] $depth = 0) {
+  if ($depth -ge 64) { Fail "could not resolve the Kode home (too many links)" }
+  $full = [IO.Path]::GetFullPath($location)
+  if ($full -eq [IO.Path]::GetPathRoot($full)) { return $full }
+  $parent = Resolve-PhysicalHomePath ([IO.Path]::GetDirectoryName($full.TrimEnd('\', '/'))) ($depth + 1)
+  $resolved = [IO.Path]::Combine($parent, [IO.Path]::GetFileName($full.TrimEnd('\', '/')))
+  $item = Read-HomeItem $resolved
+  if ($item -and $item.LinkType -in @("Junction", "SymbolicLink")) {
+    $target = [string](@($item.Target)[0])
+    if (-not $target) { Fail "could not resolve the Kode home link" }
+    if ($target.StartsWith('\\?\UNC\') -or $target.StartsWith('\??\UNC\')) { $target = '\\' + $target.Substring(8) }
+    elseif ($target.StartsWith('\\?\') -or $target.StartsWith('\??\')) { $target = $target.Substring(4) }
+    if (-not [IO.Path]::IsPathRooted($target)) { $target = [IO.Path]::Combine($parent, $target) }
+    return Resolve-PhysicalHomePath $target ($depth + 1)
+  }
+  return $resolved
+}
+function Get-HomeLocations([string] $base) {
+  Resolve-PhysicalHomePath $base
+  $runtimeParents = @("runtime\versions", "runtime\archives", "ssh-launch", "wsl-runtime")
+  $folders = @($base, (Join-Path $base "userdata"), (Join-Path $base "userdata\secrets"),
+    (Join-Path $base "userdata\themes"), (Join-Path $base "runtime"))
+  foreach ($relative in $runtimeParents) {
+    $folder = Join-Path $base $relative
+    $folders += $folder
+    if ([IO.Directory]::Exists($folder)) {
+      $folders += @(Get-ChildItem -LiteralPath $folder -Force -Directory | ForEach-Object FullName)
+    }
+  }
+  foreach ($folder in $folders) {
+    if (-not [IO.Directory]::Exists($folder)) { continue }
+    foreach ($item in (Get-ChildItem -LiteralPath $folder -Force)) {
+      if ($item.LinkType -in @("Junction", "SymbolicLink")) { Resolve-PhysicalHomePath $item.FullName }
+    }
+  }
+}
+function Assert-SeparateKodeHome([string] $kodeHome, [string] $homeDirectory) {
+  $originalHome = Join-Path $homeDirectory ".t3"
+  $originalPresent = $null -ne (Read-HomeItem $originalHome)
+  $originalLocations = @(Get-HomeLocations $originalHome)
+  foreach ($kodeLocation in (Get-HomeLocations $kodeHome)) {
+    $kodePrefix = $kodeLocation.TrimEnd('\', '/') + '\'
+    foreach ($sourceLocation in $originalLocations) {
+      $sourcePrefix = $sourceLocation.TrimEnd('\', '/') + '\'
+      if ($kodePrefix.StartsWith($sourcePrefix, [StringComparison]::OrdinalIgnoreCase) -or
+          ($originalPresent -and $sourcePrefix.StartsWith($kodePrefix, [StringComparison]::OrdinalIgnoreCase))) {
+        Fail "Kode needs its own data and runtime directories, separate from ~/.t3."
+      }
+    }
+  }
+}
+Assert-SeparateKodeHome $t3Home $HOME
 
 $terminal = -not [Console]::IsErrorRedirected -and $env:TERM -ne "dumb"
 $interactive = $terminal -and $Host.UI.SupportsVirtualTerminal

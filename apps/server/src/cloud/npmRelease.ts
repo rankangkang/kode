@@ -3,8 +3,17 @@ import {
   ServerNpmReleaseInput,
   type ServerNpmRelease,
 } from "@t3tools/contracts";
-import { KODE_NPM_PACKAGE_NAME, npmReleaseDatabaseMigration } from "@t3tools/shared/cliRelease";
-import { resolveCommandPath } from "@t3tools/shared/shell";
+import {
+  CLI_RELEASE_BASE_URL_ENV,
+  CLI_RELEASE_METADATA_FILE,
+  CliReleaseIndex,
+  KODE_NPM_PACKAGE_NAME,
+  cliReleaseAssetUrl,
+  cliReleaseIndexPageUrl,
+  newestCliReleaseVersion,
+  npmReleaseDatabaseMigration,
+} from "@t3tools/shared/cliRelease";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -15,19 +24,16 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
-import * as ProcessRunner from "../processRunner.ts";
-
-const Version = Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/));
-const Manifest = Schema.Struct({ version: Version, t3code: Schema.optionalKey(Schema.Unknown) });
-// npm prints a bare version string when the release has no `t3code` field.
-const decodeManifest = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Union([Manifest, Schema.Tuple([Manifest]), Version])),
-);
-const decodeError = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ error: Schema.Struct({ code: Schema.String }) })),
-);
+const Manifest = Schema.Struct({
+  name: Schema.Literal(KODE_NPM_PACKAGE_NAME),
+  version: Schema.String,
+  t3code: Schema.Unknown,
+});
+const decodeManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Manifest));
+const decodeReleaseIndex = Schema.decodeUnknownOption(Schema.fromJsonString(CliReleaseIndex));
 const decodeInput = Schema.decodeUnknownEffect(ServerNpmReleaseInput);
 
+// Keep the existing RPC name for compatibility; Kode publishes this metadata with its GitHub releases.
 export class NpmRelease extends Context.Service<
   NpmRelease,
   {
@@ -37,92 +43,79 @@ export class NpmRelease extends Context.Service<
   }
 >()("t3/cloud/npmRelease") {}
 
-function toRelease(spec: string, json: string) {
-  const decoded = Option.getOrUndefined(decodeManifest(json));
-  const manifest =
-    typeof decoded === "string"
-      ? { version: decoded }
-      : decoded && ("version" in decoded ? decoded : decoded[0]);
-  if (!manifest || (spec !== "latest" && spec !== "nightly" && manifest.version !== spec)) {
-    return Effect.fail(
-      new ServerNpmReleaseError({ reason: "npm returned invalid release metadata." }),
-    );
-  }
-  const databaseMigration = npmReleaseDatabaseMigration(manifest);
-  return Effect.succeed({
-    version: manifest.version,
-    ...(databaseMigration === undefined ? {} : { databaseMigration }),
-  });
-}
-
 export const make = Effect.fn("NpmRelease.make")(function* () {
-  const runner = yield* ProcessRunner.ProcessRunner;
   const http = yield* HttpClient.HttpClient;
-  const lookupPublic = Effect.fn("NpmRelease.lookupPublic")(function* (spec: string) {
-    const unreachable = new ServerNpmReleaseError({
-      reason: "npm is not installed and the public npm registry could not be reached.",
+  const environment = yield* HostProcess.Environment;
+  const releaseBaseUrl = environment[CLI_RELEASE_BASE_URL_ENV];
+  const fetchText = Effect.fn("NpmRelease.fetchText")(function* (url: string) {
+    const unavailable = new ServerNpmReleaseError({
+      reason: "Could not read Kode release metadata.",
     });
-    const json = yield* Effect.gen(function* () {
-      const response = yield* http.get(
-        `https://registry.npmjs.org/${encodeURIComponent(KODE_NPM_PACKAGE_NAME)}/${spec}`,
-      );
-      if (response.status === 404) return Option.none<string>();
-      if (response.status < 200 || response.status >= 300) return yield* unreachable;
-      return Option.some(yield* response.text);
-    }).pipe(
-      Effect.timeout(Duration.seconds(15)),
-      Effect.mapError(() => unreachable),
-    );
-    return Option.isNone(json) ? null : yield* toRelease(spec, json.value);
+    const response = yield* http.get(url).pipe(Effect.mapError(() => unavailable));
+    if (response.status === 404) return null;
+    if (response.status < 200 || response.status >= 300) return yield* unavailable;
+    return yield* response.text.pipe(Effect.mapError(() => unavailable));
   });
-  // npm loads the whole package history per lookup, so a burst of specs must not spawn one each.
-  const npmPermits = yield* Semaphore.make(2);
+  const lookup = Effect.fn("NpmRelease.lookup")(function* (spec: string) {
+    let version = spec;
+    if (spec === "latest" || spec === "nightly") {
+      const channel = spec === "latest" ? "stable" : "nightly";
+      for (let page = 1; page <= 10; page++) {
+        const body = yield* fetchText(cliReleaseIndexPageUrl(page));
+        const releases =
+          body === null ? undefined : Option.getOrUndefined(decodeReleaseIndex(body));
+        if (releases === undefined) {
+          return yield* new ServerNpmReleaseError({
+            reason: "Kode returned an invalid release index.",
+          });
+        }
+        const found = newestCliReleaseVersion(releases, channel);
+        if (found !== undefined) {
+          version = found;
+          break;
+        }
+        if (releases.length === 0) break;
+      }
+      if (version === spec) return null;
+    }
+    const url = yield* Effect.try({
+      try: () => cliReleaseAssetUrl(version, CLI_RELEASE_METADATA_FILE, releaseBaseUrl),
+      catch: () => new ServerNpmReleaseError({ reason: "Invalid Kode release mirror URL." }),
+    });
+    const body = yield* fetchText(url);
+    if (body === null) {
+      if (version === spec) return null;
+      return yield* new ServerNpmReleaseError({
+        reason: "The published Kode release has no migration metadata.",
+      });
+    }
+    const manifest = Option.getOrUndefined(decodeManifest(body));
+    const databaseMigration =
+      manifest === undefined ? undefined : npmReleaseDatabaseMigration(manifest);
+    if (manifest?.version !== version || databaseMigration === undefined || databaseMigration < 0) {
+      return yield* new ServerNpmReleaseError({
+        reason: "Kode returned invalid release metadata.",
+      });
+    }
+    return { version, databaseMigration };
+  });
+
+  const permits = yield* Semaphore.make(2);
   const cache = yield* Cache.make({
     capacity: 32,
     timeToLive: Duration.minutes(1),
-    lookup: Effect.fn("NpmRelease.lookup")(function* (spec: string) {
-      // Without npm there is no configured registry to honor, so use the public one.
-      const npmPath = yield* resolveCommandPath("npm");
-      if (npmPath === null) return yield* lookupPublic(spec);
-      const output = yield* npmPermits
-        .withPermits(1)(
-          runner.run({
-            command: npmPath,
-            // Named fields keep the output small; the full package document grows with every release.
-            args: [
-              "view",
-              "--global",
-              "--json",
-              `${KODE_NPM_PACKAGE_NAME}@${spec}`,
-              "version",
-              "t3code",
-            ],
-            timeout: Duration.seconds(15),
-            maxOutputBytes: 256 * 1024,
-          }),
-        )
+    lookup: (spec: string) =>
+      permits
+        .withPermits(1)(lookup(spec))
         .pipe(
-          Effect.tapError((error) =>
-            Effect.logInfo("npm release lookup failed", { tag: error._tag }),
-          ),
-          Effect.mapError(
-            () => new ServerNpmReleaseError({ reason: "npm could not complete the lookup." }),
-          ),
-        );
-      if (output.timedOut || output.stdoutTruncated || output.stdoutInvalidUtf8) {
-        return yield* new ServerNpmReleaseError({ reason: "npm returned an incomplete response." });
-      }
-      if (output.code !== 0) {
-        const error = Option.getOrUndefined(decodeError(output.stdout));
-        if (error?.error.code === "E404") return null;
-        yield* Effect.logInfo("npm release lookup failed", {
-          exitCode: output.code,
-          npmErrorCode: error?.error.code,
-        });
-        return yield* new ServerNpmReleaseError({ reason: "npm could not read release metadata." });
-      }
-      return yield* toRelease(spec, output.stdout);
-    }),
+          Effect.timeoutOrElse({
+            duration: Duration.seconds(30),
+            orElse: () =>
+              Effect.fail(
+                new ServerNpmReleaseError({ reason: "Timed out checking Kode releases." }),
+              ),
+          }),
+        ),
   });
   return NpmRelease.of({
     get: Effect.fn("NpmRelease.get")(function* (input) {
@@ -136,6 +129,4 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(NpmRelease, make()).pipe(
-  Layer.provide([ProcessRunner.layer, FetchHttpClient.layer]),
-);
+export const layer = Layer.effect(NpmRelease, make()).pipe(Layer.provide(FetchHttpClient.layer));

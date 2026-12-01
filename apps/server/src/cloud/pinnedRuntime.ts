@@ -26,6 +26,7 @@ import {
 } from "@t3tools/shared/cliRelease";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { assertSeparateKodeHome } from "@t3tools/shared/kodeHome";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
@@ -536,6 +537,15 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
   input: PinnedRuntimeInstallInput,
 ) {
   const { fs } = input;
+  const home = yield* HostProcess.HomeDirectory;
+  yield* Effect.try({
+    try: () => assertSeparateKodeHome(input.baseDir, home),
+    catch: (cause) =>
+      new PinnedRuntimeInstallError({
+        step: "checking that Kode's data and runtime directories are separate from ~/.t3",
+        cause,
+      }),
+  });
   const paths = pinnedRuntimePaths(input.path, input.baseDir, input.version, input.platform);
   const alreadyPinned = yield* pinnedRuntimeReady(fs, paths, input.version);
   if (alreadyPinned) {

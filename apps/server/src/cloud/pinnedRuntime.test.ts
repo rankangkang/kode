@@ -83,6 +83,35 @@ const extractingRunner = (
   });
 
 it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
+  it.effect("leaves the original T3 runtime untouched when the selected home overlaps it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "kode-pinned-home-" });
+      const baseDir = path.join(home, ".t3");
+      const cached = pinnedRuntimePaths(path, baseDir, version, "linux");
+      yield* fs.makeDirectory(cached.versionDir, { recursive: true });
+      yield* fs.writeFileString(cached.entryPath, "original runtime");
+      yield* fs.writeFileString(cached.sentinelPath, version);
+      const requests: string[] = [];
+      const rejected = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient: releaseHttpClient(yield* validChecksums, requests),
+        runner: extractingRunner(fs, path),
+        validate: () => Effect.void,
+      }).pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+      assert.include(rejected.message, "separate from ~/.t3");
+      assert.deepEqual(requests, []);
+      assert.equal(yield* fs.readFileString(cached.entryPath), "original runtime");
+      assert.isFalse(yield* fs.exists(cached.productPath));
+    }),
+  );
+
   it.effect("installs the verified release archive as the runtime executable", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

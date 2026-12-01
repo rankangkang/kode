@@ -29,6 +29,7 @@ function machine(
         label: id,
         platform: { os: "linux", arch: "x64" },
         serverVersion,
+        product: "kode",
         capabilities: {
           repositoryIdentity: true,
           ...(selfUpdate ? { serverSelfUpdate: selfUpdate } : {}),
@@ -61,12 +62,18 @@ function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingM
   };
 }
 
+function originalT3(base: UpdateEverythingMachine): UpdateEverythingMachine {
+  const { product: _product, ...environment } = base.serverConfig!.environment;
+  return { ...base, serverConfig: { ...base.serverConfig!, environment } };
+}
+
 describe("collectServerUpdateTargets", () => {
   it("updates remote servers that can move to the target and names every skipped one", () => {
     const { targets, skipped } = collectServerUpdateTargets(
       [
         machine("this-app", "0.0.40", "desktop-managed", { hostedByThisApp: true }),
         machine("service", "0.0.40", "boot-service"),
+        originalT3(machine("original-t3", "0.0.40", "boot-service")),
         machine("nightly-service", "0.0.49-nightly.20261001.3", "boot-service"),
         machine("other-desktop", "0.0.49-nightly.20261001.3", "desktop-managed"),
         machine("offline", "0.0.40", "boot-service", { connected: false }),
@@ -93,6 +100,7 @@ describe("collectServerUpdateTargets", () => {
       ["other-desktop", "0.0.50"],
     ]);
     expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
+      ["original-t3", "not a Kode environment"],
       ["nightly-service", "on the nightly channel"],
       ["offline", "not connected"],
       ["never-connected", "still loading"],
@@ -215,6 +223,7 @@ describe("collectChannelSwitchTargets", () => {
       [
         host(machine("this-app", NIGHTLY, "desktop-managed", { hostedByThisApp: true }), 72),
         host(machine("old-service", OLD_NIGHTLY, "boot-service"), 69),
+        originalT3(host(machine("original-t3", OLD_NIGHTLY, "boot-service"), 69)),
         // Service launchers refuse older versions, even when the database allows it.
         host(machine("newer-service", NEWER_NIGHTLY, "boot-service"), 69),
         host(machine("linux-desktop", OLD_NIGHTLY, "desktop-managed"), 69),
@@ -245,7 +254,8 @@ describe("collectChannelSwitchTargets", () => {
     ]);
     expect(targets.every((target) => target.targetDatabaseMigration === 69)).toBe(true);
     expect(skipped.map((entry) => [entry.label, entry.reason])).toEqual([
-      ["newer-service", "run `t3 update --channel stable --allow-downgrade` there"],
+      ["original-t3", "not a Kode environment"],
+      ["newer-service", "run `kode update --channel stable --allow-downgrade` there"],
       [
         "new-service",
         "its database has changes 0.1.3 does not support yet; stay on Nightly until Stable has them",
