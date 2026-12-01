@@ -8,6 +8,7 @@ import {
   type T3SettingsImportPreview,
   type T3SettingsImportResult,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { DownloadIcon, FolderOpenIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
@@ -37,7 +38,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 
 const projectImportSelection = { directory: "~/.t3", categories: ["projects"] } as const;
@@ -102,13 +103,19 @@ function importDesktopAppearance(source: T3SettingsImportDesktopAppearance) {
   return { count, skipped };
 }
 
-export function T3SettingsImportAction({ firstRun = false }: { readonly firstRun?: boolean }) {
+function defaultImportEnvironmentId(environments: readonly ImportEnvironment[]) {
+  return (
+    (
+      environments.find((target) => target.primary && target.canImport) ??
+      environments.find((target) => target.canImport)
+    )?.environmentId ?? null
+  );
+}
+
+export function T3FirstRunImportPrompt() {
   const gt = useGT();
   const environments = useImportEnvironments();
-  const environment =
-    environments.find((target) => target.primary && target.canImport) ??
-    environments.find((target) => target.canImport);
-  const environmentId = environment?.environmentId ?? null;
+  const environmentId = defaultImportEnvironmentId(environments);
   const inspect = useAtomCommand(serverEnvironment.inspectT3Settings, { reportFailure: false });
   const [detected, setDetected] = useState<T3SettingsImportPreview | null>(null);
   const [openEnvironmentId, setOpenEnvironmentId] = useState<EnvironmentId | null>(null);
@@ -118,11 +125,11 @@ export function T3SettingsImportAction({ firstRun = false }: { readonly firstRun
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discovers a read-only source on the first-run machine once its session is ready
   useEffect(() => {
-    if (!firstRun || environmentId === null) return;
+    if (environmentId === null) return;
     const controller = new AbortController();
     void inspectDefault(environmentId, controller.signal);
     return () => controller.abort();
-  }, [firstRun, environmentId, inspectDefault]);
+  }, [environmentId, inspectDefault]);
 
   if (environments.length === 0 && openEnvironmentId === null) return null;
   const button = (
@@ -138,31 +145,20 @@ export function T3SettingsImportAction({ firstRun = false }: { readonly firstRun
   );
   return (
     <>
-      {firstRun ? (
-        <section className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 py-4">
-          <div className="min-w-0 flex-1">
-            <p className="font-medium text-sm text-foreground">
-              {detected === null ? gt("Import from T3 Code") : gt("T3 Code data found")}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              <T>
-                Bring your existing projects and preferences to Kode. Your original app and history
-                stay untouched.
-              </T>
-            </p>
-          </div>
-          {button}
-        </section>
-      ) : (
-        <SettingsSection title={gt("Import projects and settings")}>
-          <SettingsRow
-            id="import-t3-code-settings"
-            title={gt("Import from T3 Code")}
-            description={<T>Copy projects and settings from T3 Code on a connected environment.</T>}
-            control={button}
-          />
-        </SettingsSection>
-      )}
+      <section className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 py-4">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-sm text-foreground">
+            {detected === null ? gt("Import from T3 Code") : gt("T3 Code data found")}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            <T>
+              Bring your existing projects and preferences to Kode. Your original app and history
+              stay untouched.
+            </T>
+          </p>
+        </div>
+        {button}
+      </section>
       {openEnvironmentId !== null ? (
         <T3SettingsImportDialog
           initialEnvironmentId={openEnvironmentId}
@@ -170,6 +166,31 @@ export function T3SettingsImportAction({ firstRun = false }: { readonly firstRun
         />
       ) : null}
     </>
+  );
+}
+
+export function T3ImportSettingsPage() {
+  const environments = useImportEnvironments();
+  const [selected, setSelected] = useState<EnvironmentId | null>(null);
+  const environmentId = selected ?? defaultImportEnvironmentId(environments);
+  if (selected === null && environmentId !== null) setSelected(environmentId);
+  return (
+    <SettingsPageContainer>
+      <div id="import-t3-code-settings">
+        {environmentId === null ? (
+          <p className="text-sm text-muted-foreground">
+            <T>Choose a connected environment with permission to import.</T>
+          </p>
+        ) : (
+          <T3SettingsImportSession
+            key={environmentId}
+            environmentId={environmentId}
+            environments={environments}
+            onSelectEnvironment={setSelected}
+          />
+        )}
+      </div>
+    </SettingsPageContainer>
   );
 }
 
@@ -271,7 +292,7 @@ function T3SettingsImportSession({
   readonly environmentId: EnvironmentId;
   readonly environments: readonly ImportEnvironment[];
   readonly onSelectEnvironment: (environmentId: EnvironmentId) => void;
-  readonly onClose: () => void;
+  readonly onClose?: () => void;
 }) {
   const gt = useGT();
   const environment = environments.find((target) => target.environmentId === environmentId);
@@ -480,6 +501,323 @@ function T3SettingsImportSession({
     setBusy(null);
   }
 
+  const description = isPrimary ? (
+    <T>
+      Choose what to copy into Kode. Existing projects are kept, while selected settings may be
+      replaced.
+    </T>
+  ) : (
+    <T>Import projects into the selected environment without changing this app's settings.</T>
+  );
+  const action =
+    result === null ? (
+      <Button
+        disabled={busy !== null || chosen.length === 0 || !canImport}
+        onClick={() => void runImport()}
+      >
+        {busy === "import" ? gt("Importing…") : gt("Import selected items")}
+      </Button>
+    ) : (
+      <Button
+        variant="outline"
+        render={<Link to="/welcome" hash={`projects:${environmentId}`} onClick={onClose} />}
+      >
+        {gt("Import agent sessions")}
+      </Button>
+    );
+  const fields = (
+    <div className="space-y-6">
+      <SettingsSection title={gt("Import source")}>
+        <SettingsRow
+          title={
+            <label htmlFor="t3-import-environment">
+              <T>Environment</T>
+            </label>
+          }
+          description={onClose ? undefined : description}
+          status={
+            !canImport && (
+              <span role="status">
+                <T>Choose a connected environment with permission to import.</T>
+              </span>
+            )
+          }
+          control={
+            <Select
+              value={environmentId}
+              onValueChange={(value) => {
+                if (value !== null) onSelectEnvironment(value);
+              }}
+              disabled={busy === "import"}
+            >
+              <SelectTrigger size="sm" id="t3-import-environment">
+                <SelectValue>{environment?.label ?? gt("Unavailable environment")}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {environments.map((target) => (
+                  <SelectItem
+                    key={target.environmentId}
+                    value={target.environmentId}
+                    disabled={!target.canImport}
+                  >
+                    {target.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          title={
+            <label htmlFor="t3-settings-source">
+              <T>Source directory</T>
+            </label>
+          }
+          description={
+            <span id="t3-source-hint">
+              {isPrimary ? (
+                <T>Use the T3 Code home directory or its userdata folder.</T>
+              ) : (
+                <T>
+                  Enter a T3 Code home directory or userdata folder on the selected environment.
+                </T>
+              )}
+            </span>
+          }
+        >
+          <div className="flex min-w-0 items-center gap-2 py-2">
+            <div className="min-w-0 flex-1">
+              <Input
+                id="t3-settings-source"
+                size="sm"
+                aria-describedby="t3-source-hint"
+                placeholder="~/.t3"
+                value={directory}
+                disabled={busy !== null || !canImport}
+                onChange={(event) => {
+                  setDirectory(event.target.value);
+                  setPreview(null);
+                  setDesktopAppearance(null);
+                  setSelected(new Set());
+                  setSelectedProjects(new Set());
+                  setError(null);
+                  setResult(null);
+                }}
+              />
+            </div>
+            {nativeBackend ? (
+              <Button
+                variant="outline"
+                size="icon-sm"
+                aria-label={gt("Choose source directory")}
+                disabled={busy !== null || !canImport}
+                onClick={() => void browse()}
+              >
+                <FolderOpenIcon />
+              </Button>
+            ) : null}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy !== null || !canImport}
+              onClick={() => void scan(directory.trim() || undefined)}
+            >
+              {busy === "scan" ? gt("Scanning…") : gt("Scan")}
+            </Button>
+          </div>
+        </SettingsRow>
+      </SettingsSection>
+      {error ? (
+        <p role="status" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      {appearanceReadFailed ? (
+        <p className="text-sm text-muted-foreground">
+          <T>Desktop themes could not be read. Close T3 Code and scan again to include them.</T>
+        </p>
+      ) : null}
+      {preview !== null || desktopAppearance !== null ? (
+        <SettingsSection title={gt("Import")}>
+          {categories.map(({ category, count, skipped }) => {
+            const projectList = category === "projects" ? projectCandidates : undefined;
+            const availableProjects = projectList?.filter(
+              ({ unavailableReason }) => unavailableReason === undefined,
+            );
+            const selectedCount =
+              projectList === undefined || !canImportProjects ? 0 : selectedProjects.size;
+            return (
+              <div key={category}>
+                <label className="flex items-center gap-3 px-3 py-3 sm:px-4">
+                  <Checkbox
+                    aria-label={labels[category]}
+                    checked={
+                      projectList === undefined || result !== null
+                        ? chosen.includes(category)
+                        : canImportProjects &&
+                          (availableProjects?.length ?? 0) > 0 &&
+                          selectedCount === availableProjects?.length
+                    }
+                    indeterminate={
+                      result === null &&
+                      projectList !== undefined &&
+                      canImportProjects &&
+                      selectedCount > 0 &&
+                      selectedCount < (availableProjects?.length ?? 0)
+                    }
+                    disabled={
+                      busy !== null ||
+                      count === 0 ||
+                      result !== null ||
+                      (category === "projects" && !canImportProjects)
+                    }
+                    onCheckedChange={(checked) => {
+                      if (projectList !== undefined) {
+                        setSelectedProjects(
+                          new Set(checked ? availableProjects?.map(({ id }) => id) : []),
+                        );
+                        return;
+                      }
+                      setSelected((current) => {
+                        const next = new Set(current);
+                        if (checked) next.add(category);
+                        else next.delete(category);
+                        return next;
+                      });
+                    }}
+                  />
+                  <span className="min-w-0 flex-1 text-sm font-medium">{labels[category]}</span>
+                  <span className="max-w-[50%] text-end text-xs text-muted-foreground">
+                    {result
+                      ? (() => {
+                          const row = result.find((entry) => entry.category === category);
+                          return row
+                            ? [
+                                ...(row.count > 0 || !row.failed
+                                  ? [gt("{count} imported", { count: row.count })]
+                                  : []),
+                                ...(row.skipped > 0
+                                  ? [gt("{count} skipped", { count: row.skipped })]
+                                  : []),
+                                ...(row.failed ? [gt("Could not import")] : []),
+                              ].join(" · ")
+                            : gt("Not selected");
+                        })()
+                      : projectList !== undefined
+                        ? [
+                            gt("{count} available", { count }),
+                            ...(selectedCount !== count
+                              ? [gt("{count} selected", { count: selectedCount })]
+                              : []),
+                          ].join(" · ")
+                        : count > 0
+                          ? gt("{count} found", { count })
+                          : skipped > 0
+                            ? gt("Not compatible")
+                            : gt("Not found")}
+                  </span>
+                </label>
+                {projectList !== undefined && projectList.length > 0 && result === null ? (
+                  <div className="divide-y divide-border/40 border-t border-border/60 bg-muted/20">
+                    {[...projectList]
+                      .sort((left, right) => Number(right.isScratch) - Number(left.isScratch))
+                      .map((project) => {
+                        const title = project.isScratch ? gt("No project") : project.title;
+                        const unavailable = project.unavailableReason;
+                        const unavailableLabel =
+                          unavailable === "already-added"
+                            ? gt("Already added")
+                            : unavailable === "folder-unavailable"
+                              ? gt("Folder not available on this environment")
+                              : unavailable === "scratch-unavailable"
+                                ? gt("No project is unavailable on this environment")
+                                : null;
+                        return (
+                          <label
+                            key={project.id}
+                            className="flex items-center gap-3 py-2 ps-9 pe-3 sm:ps-10 sm:pe-4"
+                          >
+                            <Checkbox
+                              aria-label={title}
+                              checked={
+                                canImportProjects &&
+                                unavailable === undefined &&
+                                selectedProjects.has(project.id)
+                              }
+                              disabled={
+                                busy !== null || !canImportProjects || unavailable !== undefined
+                              }
+                              onCheckedChange={(checked) =>
+                                setSelectedProjects((current) => {
+                                  const next = new Set(current);
+                                  if (checked) next.add(project.id);
+                                  else next.delete(project.id);
+                                  return next;
+                                })
+                              }
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block wrap-anywhere text-sm">{title}</span>
+                              <span className="block wrap-anywhere text-xs text-muted-foreground">
+                                {project.isScratch
+                                  ? gt("Use Kode's own workspace; files and chats are not copied.")
+                                  : project.workspaceRoot}
+                              </span>
+                              {unavailableLabel !== null ? (
+                                <span className="block text-xs text-muted-foreground">
+                                  {unavailableLabel}
+                                </span>
+                              ) : null}
+                            </span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </SettingsSection>
+      ) : null}
+      {(!onClose || result) && (
+        <div className="flex flex-wrap items-center justify-end gap-3 px-3 sm:px-4">
+          {result ? (
+            <p role="status" className="me-auto text-sm font-medium">
+              {result.some(({ failed, skipped }) => failed || skipped > 0)
+                ? gt("Import finished with some items skipped.")
+                : gt("Import completed successfully.")}
+            </p>
+          ) : null}
+          {onClose ? null : action}
+        </div>
+      )}
+      <div className="space-y-1 px-3 text-xs sm:px-4 leading-relaxed text-muted-foreground">
+        <p>
+          <T>
+            Projects use their existing folders. Already added projects and missing folders are
+            skipped.
+          </T>
+        </p>
+        <p>
+          <T>
+            Project-specific settings, saved API keys, account authorizations, and conversation
+            history are not copied. Existing CLI sign-ins can still be used.
+          </T>
+        </p>
+        {preview?.hasHistory ? (
+          <p>
+            <T>
+              Existing conversations remain in T3 Code. To access them from Kode, connect your
+              existing T3 Code environment in Settings.
+            </T>
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+  if (!onClose) {
+    return <section aria-label={gt("Import from T3 Code")}>{fields}</section>;
+  }
   return (
     <Dialog
       open
@@ -490,307 +828,14 @@ function T3SettingsImportSession({
       <DialogPopup className="sm:max-w-2xl" showCloseButton={busy !== "import"}>
         <DialogHeader>
           <DialogTitle>{gt("Import from T3 Code")}</DialogTitle>
-          <DialogDescription>
-            {isPrimary ? (
-              <T>
-                Choose what to copy into Kode. Existing projects are kept, while selected settings
-                may be replaced.
-              </T>
-            ) : (
-              <T>
-                Import projects into the selected environment without changing this app's settings.
-              </T>
-            )}
-          </DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <DialogPanel>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <label htmlFor="t3-import-environment" className="text-sm font-medium">
-                <T>Environment</T>
-              </label>
-              <Select
-                value={environmentId}
-                onValueChange={(value) => {
-                  if (value !== null) onSelectEnvironment(value);
-                }}
-                disabled={busy === "import"}
-              >
-                <SelectTrigger id="t3-import-environment">
-                  <SelectValue>{environment?.label ?? gt("Unavailable environment")}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup alignItemWithTrigger={false}>
-                  {environments.map((target) => (
-                    <SelectItem
-                      key={target.environmentId}
-                      value={target.environmentId}
-                      disabled={!target.canImport}
-                    >
-                      {target.label}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-              {!canImport ? (
-                <p role="status" className="text-xs text-muted-foreground">
-                  <T>Choose a connected environment with permission to import.</T>
-                </p>
-              ) : null}
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="t3-settings-source" className="text-sm font-medium">
-                <T>Source directory</T>
-              </label>
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <Input
-                    id="t3-settings-source"
-                    placeholder="~/.t3"
-                    value={directory}
-                    disabled={busy !== null || !canImport}
-                    onChange={(event) => {
-                      setDirectory(event.target.value);
-                      setPreview(null);
-                      setDesktopAppearance(null);
-                      setSelected(new Set());
-                      setSelectedProjects(new Set());
-                      setError(null);
-                      setResult(null);
-                    }}
-                  />
-                </div>
-                {nativeBackend ? (
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label={gt("Choose source directory")}
-                    disabled={busy !== null || !canImport}
-                    onClick={() => void browse()}
-                  >
-                    <FolderOpenIcon />
-                  </Button>
-                ) : null}
-                <Button
-                  variant="outline"
-                  disabled={busy !== null || !canImport}
-                  onClick={() => void scan(directory.trim() || undefined)}
-                >
-                  {busy === "scan" ? gt("Scanning…") : gt("Scan")}
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {isPrimary ? (
-                  <T>Use the T3 Code home directory or its userdata folder.</T>
-                ) : (
-                  <T>
-                    Enter a T3 Code home directory or userdata folder on the selected environment.
-                  </T>
-                )}
-              </p>
-            </div>
-            {error ? (
-              <p role="status" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            {appearanceReadFailed ? (
-              <p className="text-sm text-muted-foreground">
-                <T>
-                  Desktop themes could not be read. Close T3 Code and scan again to include them.
-                </T>
-              </p>
-            ) : null}
-            {preview !== null || desktopAppearance !== null ? (
-              <div className="divide-y divide-border/60 rounded-lg border border-border/60">
-                {categories.map(({ category, count, skipped }) => {
-                  const projectList = category === "projects" ? projectCandidates : undefined;
-                  const availableProjects = projectList?.filter(
-                    ({ unavailableReason }) => unavailableReason === undefined,
-                  );
-                  const selectedCount =
-                    projectList === undefined || !canImportProjects ? 0 : selectedProjects.size;
-                  return (
-                    <div key={category}>
-                      <label className="flex items-center gap-3 px-3 py-3">
-                        <Checkbox
-                          aria-label={labels[category]}
-                          checked={
-                            projectList === undefined || result !== null
-                              ? chosen.includes(category)
-                              : canImportProjects &&
-                                (availableProjects?.length ?? 0) > 0 &&
-                                selectedCount === availableProjects?.length
-                          }
-                          indeterminate={
-                            result === null &&
-                            projectList !== undefined &&
-                            canImportProjects &&
-                            selectedCount > 0 &&
-                            selectedCount < (availableProjects?.length ?? 0)
-                          }
-                          disabled={
-                            busy !== null ||
-                            count === 0 ||
-                            result !== null ||
-                            (category === "projects" && !canImportProjects)
-                          }
-                          onCheckedChange={(checked) => {
-                            if (projectList !== undefined) {
-                              setSelectedProjects(
-                                new Set(checked ? availableProjects?.map(({ id }) => id) : []),
-                              );
-                              return;
-                            }
-                            setSelected((current) => {
-                              const next = new Set(current);
-                              if (checked) next.add(category);
-                              else next.delete(category);
-                              return next;
-                            });
-                          }}
-                        />
-                        <span className="min-w-0 flex-1 text-sm font-medium">
-                          {labels[category]}
-                        </span>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {result
-                            ? (() => {
-                                const row = result.find((entry) => entry.category === category);
-                                return row
-                                  ? [
-                                      ...(row.count > 0 || !row.failed
-                                        ? [gt("{count} imported", { count: row.count })]
-                                        : []),
-                                      ...(row.skipped > 0
-                                        ? [gt("{count} skipped", { count: row.skipped })]
-                                        : []),
-                                      ...(row.failed ? [gt("Could not import")] : []),
-                                    ].join(" · ")
-                                  : gt("Not selected");
-                              })()
-                            : projectList !== undefined
-                              ? [
-                                  gt("{count} available", { count }),
-                                  ...(selectedCount !== count
-                                    ? [gt("{count} selected", { count: selectedCount })]
-                                    : []),
-                                ].join(" · ")
-                              : count > 0
-                                ? gt("{count} found", { count })
-                                : skipped > 0
-                                  ? gt("Not compatible")
-                                  : gt("Not found")}
-                        </span>
-                      </label>
-                      {projectList !== undefined && projectList.length > 0 && result === null ? (
-                        <div className="divide-y divide-border/40 border-t border-border/60 bg-muted/20">
-                          {[...projectList]
-                            .sort((left, right) => Number(right.isScratch) - Number(left.isScratch))
-                            .map((project) => {
-                              const title = project.isScratch ? gt("No project") : project.title;
-                              const unavailable = project.unavailableReason;
-                              const unavailableLabel =
-                                unavailable === "already-added"
-                                  ? gt("Already added")
-                                  : unavailable === "folder-unavailable"
-                                    ? gt("Folder not available on this environment")
-                                    : unavailable === "scratch-unavailable"
-                                      ? gt("No project is unavailable on this environment")
-                                      : null;
-                              return (
-                                <label
-                                  key={project.id}
-                                  className="flex items-center gap-3 py-2 pl-9 pr-3"
-                                >
-                                  <Checkbox
-                                    aria-label={title}
-                                    checked={
-                                      canImportProjects &&
-                                      unavailable === undefined &&
-                                      selectedProjects.has(project.id)
-                                    }
-                                    disabled={
-                                      busy !== null ||
-                                      !canImportProjects ||
-                                      unavailable !== undefined
-                                    }
-                                    onCheckedChange={(checked) =>
-                                      setSelectedProjects((current) => {
-                                        const next = new Set(current);
-                                        if (checked) next.add(project.id);
-                                        else next.delete(project.id);
-                                        return next;
-                                      })
-                                    }
-                                  />
-                                  <span className="min-w-0 flex-1">
-                                    <span className="block wrap-anywhere text-sm">{title}</span>
-                                    <span className="block wrap-anywhere text-xs text-muted-foreground">
-                                      {project.isScratch
-                                        ? gt(
-                                            "Use Kode's own workspace; files and chats are not copied.",
-                                          )
-                                        : project.workspaceRoot}
-                                    </span>
-                                    {unavailableLabel !== null ? (
-                                      <span className="block text-xs text-muted-foreground">
-                                        {unavailableLabel}
-                                      </span>
-                                    ) : null}
-                                  </span>
-                                </label>
-                              );
-                            })}
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : null}
-            {result ? (
-              <p role="status" className="text-sm font-medium">
-                {result.some(({ failed, skipped }) => failed || skipped > 0)
-                  ? gt("Import finished with some items skipped.")
-                  : gt("Import completed successfully.")}
-              </p>
-            ) : null}
-            <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-              <p>
-                <T>
-                  Projects use their existing folders. Already added projects and missing folders
-                  are skipped.
-                </T>
-              </p>
-              <p>
-                <T>
-                  Project-specific settings, saved API keys, account authorizations, and
-                  conversation history are not copied. Existing CLI sign-ins can still be used.
-                </T>
-              </p>
-              {preview?.hasHistory ? (
-                <p>
-                  <T>
-                    Existing conversations remain in T3 Code. To access them from Kode, connect your
-                    existing T3 Code environment in Settings.
-                  </T>
-                </p>
-              ) : null}
-            </div>
-          </div>
-        </DialogPanel>
+        <DialogPanel>{fields}</DialogPanel>
         <DialogFooter>
           <Button variant="outline" disabled={busy === "import"} onClick={onClose}>
             {result ? gt("Done") : gt("Cancel")}
           </Button>
-          {result === null ? (
-            <Button
-              disabled={busy !== null || chosen.length === 0 || !canImport}
-              onClick={() => void runImport()}
-            >
-              {busy === "import" ? gt("Importing…") : gt("Import selected items")}
-            </Button>
-          ) : null}
+          {action}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

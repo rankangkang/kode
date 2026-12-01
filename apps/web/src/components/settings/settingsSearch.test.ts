@@ -290,7 +290,9 @@ describe("searchSettings", () => {
         ...availability,
         hasT3SettingsImport: supported,
       });
-      expect(items.some((item) => item.id === "import-t3-code-settings")).toBe(supported);
+      expect(items.find((item) => item.id === "import-t3-code-settings")?.to).toBe(
+        supported ? "/settings/import-t3-code" : undefined,
+      );
     }
   });
 
@@ -504,6 +506,9 @@ describe("movedSettingsPath", () => {
   });
 
   it("leaves current pages alone", () => {
+    expect(movedSettingsPath("/settings/general", "import-t3-code-settings")).toBe(
+      "/settings/import-t3-code",
+    );
     expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
     expect(movedSettingsPath("/settings/projects", "project-defaults")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();

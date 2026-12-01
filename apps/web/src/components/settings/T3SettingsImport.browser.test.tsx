@@ -73,7 +73,7 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
   persistClientSettingsUpdate: mocks.persist as never,
 }));
 
-import { T3RemoteSettingsImportPrompt, T3SettingsImportAction } from "./T3SettingsImport";
+import { T3RemoteSettingsImportPrompt, T3ImportSettingsPage } from "./T3SettingsImport";
 
 const LOCAL = EnvironmentIdValue.make("local");
 const REMOTE = EnvironmentIdValue.make("remote");
@@ -145,8 +145,12 @@ function dialog() {
   return page.getByRole("dialog", { name: "Import from T3 Code" });
 }
 
+function importPage() {
+  return page.getByRole("region", { name: "Import from T3 Code" });
+}
+
 async function selectRemote() {
-  await userEvent.click(dialog().getByRole("combobox", { name: "Environment" }));
+  await userEvent.click(importPage().getByRole("combobox", { name: "Environment" }));
   await userEvent.click(page.getByRole("option", { name: "devcloud" }));
 }
 
@@ -155,42 +159,50 @@ describe("T3 settings import environments", () => {
     using _bridge = setup();
     await using _screen = await render(
       <AppAtomRegistryProvider>
-        <T3SettingsImportAction />
+        <T3ImportSettingsPage />
       </AppAtomRegistryProvider>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Import", exact: true }));
-    await expect.element(dialog().getByRole("checkbox", { name: "Local project" })).toBeChecked();
     await expect
-      .element(dialog().getByRole("checkbox", { name: "Interface and chat preferences" }))
+      .element(importPage().getByRole("checkbox", { name: "Local project" }))
       .toBeChecked();
     await expect
-      .element(dialog().getByRole("button", { name: "Choose source directory" }))
-      .toBeVisible();
-    await userEvent.click(dialog().getByRole("checkbox", { name: "Local project" }));
-    await selectRemote();
-    await expect.element(dialog().getByRole("checkbox", { name: "Remote project" })).toBeChecked();
-    await expect.element(dialog().getByRole("checkbox", { name: "No project" })).not.toBeChecked();
+      .element(importPage().getByRole("checkbox", { name: "Interface and chat preferences" }))
+      .toBeChecked();
     await expect
-      .element(dialog().getByRole("textbox", { name: "Source directory" }))
+      .element(importPage().getByRole("button", { name: "Choose source directory" }))
+      .toBeVisible();
+    await userEvent.click(importPage().getByRole("checkbox", { name: "Local project" }));
+    await selectRemote();
+    await expect
+      .element(importPage().getByRole("checkbox", { name: "Remote project" }))
+      .toBeChecked();
+    await expect
+      .element(importPage().getByRole("checkbox", { name: "No project" }))
+      .not.toBeChecked();
+    await expect
+      .element(importPage().getByRole("textbox", { name: "Source directory" }))
       .toHaveValue("/remote/.t3/userdata");
     await expect
-      .element(dialog().getByRole("checkbox", { name: "Interface and chat preferences" }))
+      .element(importPage().getByRole("checkbox", { name: "Interface and chat preferences" }))
       .not.toBeInTheDocument();
     await expect
-      .element(dialog().getByRole("checkbox", { name: "Providers and models" }))
+      .element(importPage().getByRole("checkbox", { name: "Providers and models" }))
       .not.toBeInTheDocument();
     await expect
-      .element(dialog().getByRole("button", { name: "Choose source directory" }))
+      .element(importPage().getByRole("button", { name: "Choose source directory" }))
       .not.toBeInTheDocument();
     expect(mocks.readAppearance).toHaveBeenCalledTimes(1);
-    await userEvent.click(dialog().getByRole("checkbox", { name: "Remote project" }));
-    await userEvent.click(dialog().getByRole("checkbox", { name: "No project" }));
-    await userEvent.click(dialog().getByRole("button", { name: "Import selected items" }));
-    await expect.element(dialog().getByText("1 imported")).toBeVisible();
+    await userEvent.click(importPage().getByRole("checkbox", { name: "Remote project" }));
+    await userEvent.click(importPage().getByRole("checkbox", { name: "No project" }));
+    await userEvent.click(importPage().getByRole("button", { name: "Import selected items" }));
+    await expect.element(importPage().getByText("1 imported")).toBeVisible();
     expect(mocks.apply).toHaveBeenCalledExactlyOnceWith({
       environmentId: REMOTE,
       input: { directory: "/remote/.t3/userdata", categories: ["projects"], projectIds: [SCRATCH] },
     });
+    await expect
+      .element(importPage().getByRole("link", { name: "Import agent sessions" }))
+      .toHaveAttribute("href", `/welcome#projects:${REMOTE}`);
     expect(mocks.persist).not.toHaveBeenCalled();
   });
 
@@ -205,18 +217,21 @@ describe("T3 settings import environments", () => {
     );
     await using _screen = await render(
       <AppAtomRegistryProvider>
-        <T3SettingsImportAction />
+        <T3ImportSettingsPage />
       </AppAtomRegistryProvider>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Import", exact: true }));
-    await expect.element(dialog().getByRole("button", { name: "Scanning…" })).toBeVisible();
+    await expect.element(importPage().getByRole("button", { name: "Scanning…" })).toBeVisible();
     await selectRemote();
-    await expect.element(dialog().getByRole("checkbox", { name: "Remote project" })).toBeChecked();
+    await expect
+      .element(importPage().getByRole("checkbox", { name: "Remote project" }))
+      .toBeChecked();
     await act(() => pending.resolve(AsyncResult.success(preview(LOCAL))));
     await expect
-      .element(dialog().getByRole("checkbox", { name: "Local project" }))
+      .element(importPage().getByRole("checkbox", { name: "Local project" }))
       .not.toBeInTheDocument();
-    await expect.element(dialog().getByRole("checkbox", { name: "Remote project" })).toBeChecked();
+    await expect
+      .element(importPage().getByRole("checkbox", { name: "Remote project" }))
+      .toBeChecked();
     expect(mocks.inspect.mock.calls[0]?.[1].signal.aborted).toBe(true);
   });
 
@@ -238,20 +253,23 @@ describe("T3 settings import environments", () => {
     );
     const ui = () => (
       <AppAtomRegistryProvider>
-        <T3SettingsImportAction />
+        <T3ImportSettingsPage />
       </AppAtomRegistryProvider>
     );
     await using _screen = await render(ui());
-    await userEvent.click(page.getByRole("button", { name: "Import", exact: true }));
     await selectRemote();
-    await expect.element(dialog().getByRole("checkbox", { name: "Remote project" })).toBeChecked();
-    const source = dialog().getByRole("textbox", { name: "Source directory" });
+    await expect
+      .element(importPage().getByRole("checkbox", { name: "Remote project" }))
+      .toBeChecked();
+    const source = importPage().getByRole("textbox", { name: "Source directory" });
     await userEvent.clear(source);
     await userEvent.type(source, backup);
-    await userEvent.click(dialog().getByRole("button", { name: "Scan", exact: true }));
-    await expect.element(dialog().getByRole("checkbox", { name: "Remote project" })).toBeChecked();
-    await userEvent.click(dialog().getByRole("checkbox", { name: "Remote project" }));
-    await userEvent.click(dialog().getByRole("checkbox", { name: "No project" }));
+    await userEvent.click(importPage().getByRole("button", { name: "Scan", exact: true }));
+    await expect
+      .element(importPage().getByRole("checkbox", { name: "Remote project" }))
+      .toBeChecked();
+    await userEvent.click(importPage().getByRole("checkbox", { name: "Remote project" }));
+    await userEvent.click(importPage().getByRole("checkbox", { name: "No project" }));
     const scans = mocks.inspect.mock.calls.length;
     const setPhase = (phase: string) =>
       act(() => {
@@ -270,17 +288,19 @@ describe("T3 settings import environments", () => {
     await reconnect();
     await expect.element(source).toHaveValue(backup);
     await expect
-      .element(dialog().getByRole("checkbox", { name: "Remote project" }))
+      .element(importPage().getByRole("checkbox", { name: "Remote project" }))
       .not.toBeChecked();
-    await expect.element(dialog().getByRole("checkbox", { name: "No project" })).toBeChecked();
+    await expect.element(importPage().getByRole("checkbox", { name: "No project" })).toBeChecked();
     expect(mocks.inspect).toHaveBeenCalledTimes(scans);
 
     const pending =
       Promise.withResolvers<ReturnType<typeof AsyncResult.success<T3SettingsImportResult>>>();
     mocks.apply.mockReturnValue(pending.promise);
-    await userEvent.click(dialog().getByRole("button", { name: "Import selected items" }));
+    await userEvent.click(importPage().getByRole("button", { name: "Import selected items" }));
     await reconnect();
-    await expect.element(dialog().getByRole("combobox", { name: "Environment" })).toBeDisabled();
+    await expect
+      .element(importPage().getByRole("combobox", { name: "Environment" }))
+      .toBeDisabled();
     expect(mocks.inspect).toHaveBeenCalledTimes(scans);
     expect(mocks.apply).toHaveBeenCalledExactlyOnceWith({
       environmentId: REMOTE,
@@ -294,7 +314,7 @@ describe("T3 settings import environments", () => {
         }),
       ),
     );
-    await expect.element(dialog().getByText("1 imported")).toBeVisible();
+    await expect.element(importPage().getByText("1 imported")).toBeVisible();
   });
 
   it("does not select unavailable projects when selecting the whole category", async () => {
@@ -366,11 +386,12 @@ describe("T3 settings import environments", () => {
     );
     await using _screen = await render(
       <AppAtomRegistryProvider>
-        <T3SettingsImportAction />
+        <T3ImportSettingsPage />
       </AppAtomRegistryProvider>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Import", exact: true }));
-    await expect.element(dialog().getByRole("checkbox", { name: "Remote project" })).toBeChecked();
+    await expect
+      .element(importPage().getByRole("checkbox", { name: "Remote project" }))
+      .toBeChecked();
     expect(mocks.readAppearance).not.toHaveBeenCalled();
   });
 
@@ -387,11 +408,10 @@ describe("T3 settings import environments", () => {
     });
     await using _screen = await render(
       <AppAtomRegistryProvider>
-        <T3SettingsImportAction />
+        <T3ImportSettingsPage />
       </AppAtomRegistryProvider>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Import", exact: true }));
-    await userEvent.click(dialog().getByRole("combobox", { name: "Environment" }));
+    await userEvent.click(importPage().getByRole("combobox", { name: "Environment" }));
     await expect
       .element(page.getByRole("option", { name: "Restricted machine" }))
       .toHaveAttribute("aria-disabled", "true");

@@ -12,7 +12,7 @@ import { runPromise, test, WEB } from "./t3.ts";
 test(
   "T3 project import registers selected folders only on the chosen remote environment",
   WEB,
-  async ({ t3, app, screen, browser }) => {
+  async ({ t3, app, screen }) => {
     await t3.project("primary-existing");
     // Unlike the primary dev home, this home is outside a git worktree and can create No project.
     const secondHome = await runPromise(
@@ -113,8 +113,8 @@ test(
       await expect(screen.getByText("Backend added")).toBeVisible();
 
       await t3.open("/settings/general");
-      await browser.locator("#import-t3-code-settings button").tap();
-      const dialog = screen.getByRole("dialog", "Import from T3 Code");
+      await screen.getByRole("button", "Import from T3 Code", { exact: true }).tap();
+      const dialog = screen.getByRole("region", "Import from T3 Code");
       await dialog.getByRole("combobox", "Environment").tap();
       await screen
         .getByRole("option")
@@ -166,6 +166,8 @@ test(
       );
       expect(registered(remoteDb, remoteScratch)).toBe(1);
       expect(registered(remoteDb, unselected)).toBe(0);
+      await dialog.getByRole("link", "Import agent sessions").tap();
+      await expect(screen.getByRole("heading", "Welcome to Kode")).toBeVisible();
     } finally {
       await server.stop();
       await runPromise(
