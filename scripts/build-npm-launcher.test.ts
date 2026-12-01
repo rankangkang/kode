@@ -51,7 +51,7 @@ const serveFakeRelease = Effect.fn("test.serveFakeRelease")(function* (
   root: string,
   executable = `#!/bin/sh
 if [ -n "$T3CODE_TEST_CALLS" ]; then echo "$*|$T3CODE_NPM_LAUNCHER_PATH" >> "$T3CODE_TEST_CALLS"; fi
-if [ "$1" = "--version" ]; then echo "${VERSION}"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "t3 v${VERSION}"; exit 0; fi
 echo "stub $* launcher=$T3CODE_NPM_LAUNCHER_PATH"
 exit 7
 `,
@@ -65,6 +65,7 @@ exit 7
     recursive: true,
   });
   yield* fs.writeFileString(path.join(root, "release", stem, "t3"), executable);
+  yield* fs.writeFileString(path.join(root, "release", stem, ".kode-runtime"), `${VERSION}\n`);
   yield* fs.chmod(path.join(root, "release", stem, "t3"), 0o755);
   const tar = yield* run("tar", ["-czf", archiveName, stem], {
     cwd: path.join(root, "release"),
@@ -80,9 +81,9 @@ exit 7
     const failure = failures.shift();
     if (failure !== undefined) {
       response.writeHead(failure).end("upstream timed out");
-    } else if (request.url === `/v${VERSION}/SHA256SUMS`) {
+    } else if (request.url === `/mirror/v${VERSION}/SHA256SUMS?token=fixture`) {
       response.end(`${checksum}  ${archiveName}\n`);
-    } else if (request.url === `/v${VERSION}/${archiveName}`) {
+    } else if (request.url === `/mirror/v${VERSION}/${archiveName}?token=fixture`) {
       response.writeHead(200, { "Content-Length": archive.length }).end(archive);
     } else {
       response.writeHead(404).end();
@@ -100,7 +101,7 @@ exit 7
   const address = server.address();
   if (address === null || typeof address === "string") return yield* Effect.die("no TCP address");
   return {
-    baseUrl: `http://127.0.0.1:${address.port}`,
+    baseUrl: `http://127.0.0.1:${address.port}/mirror/?token=fixture`,
     requests,
     corruptChecksum: () => {
       checksum = "0".repeat(64);
@@ -131,9 +132,9 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         const manifest = yield* decodeManifest(
           yield* fs.readFileString(path.join(output.packageDir, "package.json")),
         );
-        assert.equal(manifest.name, "t3");
+        assert.equal(manifest.name, "@rankangkang/kode");
         assert.equal(manifest.version, VERSION);
-        assert.deepStrictEqual(manifest.bin, { t3: "./bin/t3.mjs" });
+        assert.deepStrictEqual(manifest.bin, { kode: "./bin/t3.mjs" });
         assert.isUndefined(manifest.dependencies);
         assert.isUndefined(manifest.optionalDependencies);
         assert.isAbove(npmReleaseDatabaseMigration(manifest) ?? 0, 0);
@@ -245,6 +246,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         yield* fs.writeFileString(path.join(peerDir, "t3"), '#!/bin/sh\necho "peer $*"\nexit 7\n');
         yield* fs.chmod(path.join(peerDir, "t3"), 0o755);
         yield* fs.writeFileString(path.join(peerDir, ".install-complete"), `${VERSION}\n`);
+        yield* fs.writeFileString(path.join(peerDir, ".kode-runtime"), `${VERSION}\n`);
         yield* fs.writeFileString(path.join(peerDir, "sidecar"), "peer sidecar");
         const peerChecks = path.join(root, "peer-checks.txt");
         // The peer publishes after the launcher's rename fails and it reads the marker.
@@ -314,33 +316,33 @@ fs.readFileSync = (file, ...rest) => {
           VERSION,
         ]);
 
-        // While another launch holds the lock, a stale folder is left alone and the error says
-        // how to clear a lock left by a crash.
+        // Recover an abandoned publication lock and repair only the incomplete runtime.
         const staleOnlyHome = path.join(root, "stale-only-home");
         const staleOnlyDir = path.join(staleOnlyHome, "runtime/versions", VERSION);
         yield* fs.makeDirectory(staleOnlyDir, { recursive: true });
         yield* fs.writeFileString(path.join(staleOnlyDir, "t3"), "incomplete");
-        yield* fs.makeDirectory(`${staleOnlyDir}.lock`);
-        const locked = yield* run(process.execPath, [launcher, "--version"], {
-          cwd: root,
-          env: { ...env, T3CODE_HOME: staleOnlyHome },
-        });
-        assert.equal(locked.exitCode, 1);
-        assert.include(locked.stderr, `delete ${staleOnlyDir}.lock`);
-        assert.equal(yield* fs.readFileString(path.join(staleOnlyDir, "t3")), "incomplete");
-
-        // Without a peer, the stale folder is replaced by our own download.
-        yield* fs.remove(`${staleOnlyDir}.lock`, { recursive: true });
+        const exited = yield* run(process.execPath, ["-p", "process.pid"], { cwd: root, env });
+        assert.equal(exited.exitCode, 0, exited.stderr);
+        yield* fs.writeFileString(`${staleOnlyDir}.publish-lock`, exited.stdout);
         const replaced = yield* run(process.execPath, [launcher, "--version"], {
           cwd: root,
           env: { ...env, T3CODE_HOME: staleOnlyHome },
         });
-        assert.equal(replaced.stdout.trim(), VERSION, replaced.stderr);
+        assert.equal(replaced.stdout.trim(), `t3 v${VERSION}`, replaced.stderr);
         assert.equal(replaced.exitCode, 0);
         assert.deepStrictEqual(
           yield* fs.readDirectory(path.join(staleOnlyHome, "runtime/versions")),
           [VERSION],
         );
+
+        release.failNextRequests(403);
+        const denied = yield* run(process.execPath, [launcher, "--version"], {
+          cwd: root,
+          env: { ...env, T3CODE_HOME: path.join(root, "other-home") },
+        });
+        assert.equal(denied.exitCode, 1);
+        assert.include(denied.stderr, "HTTP 403");
+        assert.notInclude(denied.stderr, "token=fixture");
 
         release.corruptChecksum();
         const corrupt = yield* run(process.execPath, [launcher, "--version"], {
@@ -376,16 +378,19 @@ fs.readFileSync = (file, ...rest) => {
           const home = path.join(root, "home");
           const dir = path.join(home, "runtime/versions", VERSION);
           const probeTimeoutHook = path.join(root, "probe-timeout.mjs");
-          yield* fs.writeFileString(
-            probeTimeoutHook,
-            `import childProcess from "node:child_process";
+          const hangs = executable.includes("trap");
+          if (hangs) {
+            yield* fs.writeFileString(
+              probeTimeoutHook,
+              `import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 const { spawnSync } = childProcess;
 childProcess.spawnSync = (command, args, options) => spawnSync(command, args,
-  options?.timeout === undefined ? options : { ...options, timeout: 500 });
+  options?.timeout === undefined ? options : { ...options, timeout: 5_000 });
 syncBuiltinESMExports();
 `,
-          );
+            );
+          }
           const env = {
             PATH: (yield* HostProcess.Environment).PATH,
             T3CODE_HOME: home,
@@ -396,7 +401,7 @@ syncBuiltinESMExports();
           const launcher = path.join(output.packageDir, "bin/t3.mjs");
           const failed = yield* run(
             process.execPath,
-            ["--import", probeTimeoutHook, launcher, "serve"],
+            [...(hangs ? ["--import", probeTimeoutHook] : []), launcher, "serve"],
             { cwd: root, env },
           );
           assert.equal(failed.exitCode, 1, failed.stderr);
@@ -405,7 +410,7 @@ syncBuiltinESMExports();
           if (executable.includes("runtime loader failed")) {
             assert.include(failed.stderr, "runtime loader failed");
           }
-          if (executable.includes("trap")) {
+          if (hangs) {
             assert.isTrue(yield* fs.exists(env.T3CODE_TEST_READY));
             assert.isFalse(yield* fs.exists(env.T3CODE_TEST_TERM));
           }
@@ -441,6 +446,7 @@ syncBuiltinESMExports();
         const versionDir = path.join(home, "runtime/versions", VERSION);
         yield* fs.makeDirectory(versionDir, { recursive: true });
         yield* fs.writeFileString(path.join(versionDir, ".install-complete"), `${VERSION}\n`);
+        yield* fs.writeFileString(path.join(versionDir, ".kode-runtime"), `${VERSION}\n`);
         // Stands in for a runtime whose exit is stuck behind blocked filesystem calls, with a
         // provider it never gets to stop. Both give up on their own well inside the project
         // timeout so an unescalated stop fails descriptively.

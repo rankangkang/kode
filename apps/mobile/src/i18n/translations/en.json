@@ -462,6 +462,7 @@
   "ad2b3faedb0bd846": "This device is still loading its T3 Connect sign-in",
   "150d1298d7e12a18": "{host} is waiting for someone to approve this device",
   "64e8bf8f894e8d4b": "{host} runs an older T3 Code",
+  "ce59c79651faa2c0": "The SSH host for {host} now reaches a different environment",
   "7978b128f836c1ca": "This device's clock is off",
   "26f98026953e6835": "{host} is not linked to your T3 Connect account",
   "df82277b5fdf21ad": "T3 Connect returned an error",
@@ -489,6 +490,7 @@
   "08a2d57d02f30799": "On a device already connected to {host}, open Settings > Sharing & access and approve this device.",
   "9cc57bb41f513f35": "Or run `t3 auth connect-device approve {code}` on {host}.",
   "6c043146ff104471": "Update T3 Code on {host}.",
+  "b3319a1e0e566578": "Use Connect as new environment in Settings to pair it separately. The original environment and its data are kept.",
   "3c35e0980e06bfa6": "Turn on automatic date and time on this device and on {host}, then retry.",
   "0f441d0e53f2e965": "Check that this device is signed in to the same T3 Connect account as the host.",
   "1e02d6062710ffb3": "On {host}, open Settings > Sharing & access and turn T3 Connect on.",
@@ -541,6 +543,8 @@
   "693cb5c4fb40f109": "Only saved bearer environments can be edited.",
   "5f5844b910cb1544": "The saved bearer credential is unavailable.",
   "51b0133f1ed3cf5c": "Environment label cannot be empty.",
+  "664e7ceee4353efb": "This environment does not identify itself as Kode. Update it on its own machine.",
+  "9f48ee3c3efb4081": "Preview builds must be updated manually.",
   "3aa15bfbe1920376": "Update T3 Code on {host} manually; it cannot update itself.",
   "71907f57b7ec64d5": "{host} did not come back on a compatible T3 Code version.",
   "e77ac580a4ddcd3b": "Available",
@@ -3536,6 +3540,8 @@
       "v": "v"
     }
   ],
+  "3f4e1b6404b01920": "This environment does not identify itself as Kode. Update it on its own machine.",
+  "5812f381f45ba1a2": "Preview builds must be updated manually.",
   "d3284a7eb4a66f1b": "Update this provider on the environment's machine.",
   "9e6fea22be042adc": "Refresh cloud environments",
   "a76020f46d881eee": "Queue",

@@ -462,6 +462,7 @@
   "ad2b3faedb0bd846": "Cet appareil charge encore sa connexion T3 Connect",
   "150d1298d7e12a18": "{host} attend que quelqu’un approuve cet appareil",
   "64e8bf8f894e8d4b": "{host} utilise une ancienne version de T3 Code",
+  "ce59c79651faa2c0": "L’hôte SSH de {host} mène désormais à un autre environnement",
   "7978b128f836c1ca": "L’horloge de cet appareil est décalée",
   "26f98026953e6835": "{host} n’est pas associé à votre compte T3 Connect",
   "df82277b5fdf21ad": "T3 Connect a renvoyé une erreur",
@@ -489,6 +490,7 @@
   "08a2d57d02f30799": "Sur un appareil déjà connecté à {host}, ouvrez Paramètres > Partage et accès et approuvez cet appareil.",
   "9cc57bb41f513f35": "Ou exécutez `t3 auth connect-device approve {code}` sur {host}.",
   "6c043146ff104471": "Mettez à jour T3 Code sur {host}.",
+  "b3319a1e0e566578": "Utilisez « Connecter comme nouvel environnement » dans les paramètres pour l’associer séparément. L’environnement d’origine et ses données sont conservés.",
   "3c35e0980e06bfa6": "Activez la date et l’heure automatiques sur cet appareil et sur {host}, puis réessayez.",
   "0f441d0e53f2e965": "Vérifiez que cet appareil est connecté au même compte T3 Connect que l’hôte.",
   "1e02d6062710ffb3": "Sur {host}, ouvrez Paramètres > Partage et accès et activez T3 Connect.",
@@ -541,6 +543,8 @@
   "693cb5c4fb40f109": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "5f5844b910cb1544": "Les identifiants bearer enregistrés ne sont pas disponibles.",
   "51b0133f1ed3cf5c": "Le libellé de l’environnement ne peut pas être vide.",
+  "664e7ceee4353efb": "Cet environnement ne s’identifie pas comme Kode. Mettez-le à jour sur sa propre machine.",
+  "9f48ee3c3efb4081": "Les versions de prévisualisation doivent être mises à jour manuellement.",
   "3aa15bfbe1920376": "Mettez à jour T3 Code sur {host} manuellement ; il ne peut pas se mettre à jour seul.",
   "71907f57b7ec64d5": "{host} n’est pas revenu sur une version compatible de T3 Code.",
   "e77ac580a4ddcd3b": "Disponible",
@@ -3529,6 +3533,8 @@
       "v": "v"
     }
   ],
+  "3f4e1b6404b01920": "Cet environnement ne s’identifie pas comme Kode. Mettez-le à jour sur sa propre machine.",
+  "5812f381f45ba1a2": "Les versions de prévisualisation doivent être mises à jour manuellement.",
   "d3284a7eb4a66f1b": "Mettez à jour ce fournisseur sur la machine de l’environnement.",
   "9e6fea22be042adc": "Actualiser les environnements cloud",
   "a76020f46d881eee": "Mettre en file d’attente",

@@ -1,69 +1,46 @@
-# Install T3 Code
+# Install Kode
 
-T3 Code runs coding agents on your computer (or server) and lets you control them from the desktop app, web app, or mobile app. Install T3 Code on the machine where your agents will run first.
+Kode runs coding agents on your computer (or server) and lets you control them from the desktop app, web app, or mobile app. Install Kode on the machine where your agents will run first.
 
 ## Requirements
 
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch Kode first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 ## Command line
 
-Install the `t3` command to `~/.local/bin`:
+Install the independent `kode` command to `~/.local/bin` from the Kode release repository (the original T3 Code installation is left alone):
 
 ```bash
 # macOS / Linux
-curl -fsSL https://t3.codes/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rankangkang/kode/main/scripts/install.sh | sh
 ```
 
 ```powershell
 # Windows (PowerShell)
-irm https://t3.codes/install.ps1 | iex
+irm https://raw.githubusercontent.com/rankangkang/kode/main/scripts/install.ps1 | iex
 ```
 
-Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
+Set `T3CODE_VERSION=<ver>` to pin a published Kode release. Environment variable names retain their compatibility spelling. The default Kode home is `~/.kode`.
 
-| Task                          | Command                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| Start server and open web app | `t3` (or `t3 ./my-project`)                                             |
-| Start server without browser  | `t3 serve`                                                              |
-| Set up remote access          | `t3 up` ([Remote access](./remote-access.md))                           |
-| Run in the background         | `t3 service install` ([Background service](./background-service.md))    |
-| Update                        | `t3 update`                                                             |
-| Reclaim database space        | `t3 doctor` ([Details](./background-service.md#reclaim-database-space)) |
-| Uninstall                     | `t3 uninstall`                                                          |
+| Task                          | Command                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| Start server and open web app | `kode` (or `kode ./my-project`)                                           |
+| Start server without browser  | `kode serve`                                                              |
+| Set up remote access          | `kode up` ([Remote access](./remote-access.md))                           |
+| Run in the background         | `kode service install` ([Background service](./background-service.md))    |
+| Update                        | `kode update`                                                             |
+| Reclaim database space        | `kode doctor` ([Details](./background-service.md#reclaim-database-space)) |
+| Uninstall                     | `kode uninstall`                                                          |
 
-If `t3` reports a server is already running, connect with `t3 pair` or pass a separate `--base-dir`. Run `t3 --help` for all commands.
-
-### Intel Macs
-
-There is no standalone `t3` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](../operations/00_development.md#first-checkout)):
-
-```bash
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i && vp run build:desktop
-node apps/server/dist/bin.mjs
-```
+If a Kode server is already running, connect with `kode pair` or use a separate `--base-dir`. Run `kode --help` for all commands. Intel Macs use the desktop app rather than a standalone CLI archive.
 
 ## Desktop app
 
-Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or install via a package manager:
+Download a matching Kode `.dmg`, `.exe`, or `.AppImage` from [Kode GitHub Releases](https://github.com/rankangkang/kode/releases). To build from source, follow the [Kode release runbook](../operations/03_release.md#kode-ssh-runtimes). The upstream T3 Code package-manager packages install T3 Code, not Kode.
 
-| Platform                | Command                                                          |
-| ----------------------- | ---------------------------------------------------------------- |
-| macOS                   | `brew install --cask t3-code`                                    |
-| Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code` |
-| Debian / Ubuntu         | `sudo apt install ./T3-Code-*.deb`                               |
-| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)             |
-| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`     |
+### The `kode` command
 
-- **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
-- **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
-
-### The `t3` command
-
-The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
-
-- **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
+The desktop app bundles the CLI and sets up its independent `kode` command on first launch (manage it under **Settings → About → kode command**). Use **Add to PATH** if needed, then open a new terminal. Run `kode app ../my-project` to open a folder in the desktop app.
 
 ### Windows Subsystem for Linux
 

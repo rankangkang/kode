@@ -49,16 +49,23 @@ test(
     );
 
     await t3.open("/settings/general");
-    await browser.locator("#import-t3-code-settings button").tap();
-    const dialog = screen.getByRole("dialog", "Import from T3 Code");
+    const search = screen.getByRole("combobox", "Search settings");
+    await search.fill("Import from T3 Code");
+    await search.press("Enter");
+    await expect(browser.locator("#import-t3-code-settings")).toBeFocused();
+    const dialog = screen.getByRole("region", "Import from T3 Code");
     await dialog.getByRole("textbox", "Source directory").fill(source);
     await dialog.getByRole("button", "Scan", { exact: true }).tap();
     const projects = dialog.getByRole("checkbox", "Projects");
-    await expect(projects).toHaveAttribute("aria-checked", "mixed");
     const scratch = dialog.getByRole("checkbox", "No project");
-    await expect(scratch).toHaveAttribute("aria-checked", "false");
+    // The scenario's primary data directory is inside the source checkout, where scratch is unavailable.
+    await expect(scratch).toBeDisabled();
+    await expect(projects).toBeChecked();
+    await dialog.getByRole("checkbox", "unselected-project").tap();
+    await expect(projects).toHaveAttribute("aria-checked", "mixed");
     await projects.tap();
-    await expect(scratch).toHaveAttribute("aria-checked", "true");
+    await expect(projects).toBeChecked();
+    await expect(scratch).toBeDisabled();
     await projects.tap();
     await expect(dialog.getByRole("button", "Import selected items")).toBeDisabled();
     await dialog.getByRole("checkbox", "imported-project").tap();
@@ -77,7 +84,7 @@ test(
       db.close();
     }
     await app.screenshot("projects-imported");
-    await dialog.getByRole("button", "Done").tap();
+    await expect(dialog.getByRole("link", "Import agent sessions")).toBeVisible();
     await screen.getByRole("button", "Browser", { exact: true }).tap();
     await screen.getByRole("button", "Project scope: All projects").tap();
     await expect(

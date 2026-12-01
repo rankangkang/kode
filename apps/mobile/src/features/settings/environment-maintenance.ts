@@ -1,8 +1,9 @@
 import {
   AuthEnvironmentMaintainScope,
+  isKodeEnvironment,
   sessionGrantsScope,
   type AuthSessionState,
-  type ExecutionEnvironmentCapabilities,
+  type ExecutionEnvironmentDescriptor,
   type ServerProvider,
 } from "@t3tools/contracts";
 import {
@@ -26,9 +27,12 @@ export function canMaintainEnvironment(session: AuthSessionState | null, connect
 }
 
 export function supportsEnvironmentUpdate(
-  capabilities: Pick<ExecutionEnvironmentCapabilities, "serverSelfUpdate" | "desktopAppUpdate">,
+  environment: Pick<ExecutionEnvironmentDescriptor, "product" | "capabilities" | "serverVersion">,
 ) {
+  const { capabilities } = environment;
   return (
+    isKodeEnvironment(environment) &&
+    cliReleaseChannelOf(environment.serverVersion) !== "preview" &&
     capabilities.serverSelfUpdate !== undefined &&
     (capabilities.serverSelfUpdate !== "desktop-managed" || capabilities.desktopAppUpdate === true)
   );
@@ -66,7 +70,16 @@ async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
   return response;
 }
 
-export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
+export async function findEnvironmentUpdate(
+  environment: Pick<ExecutionEnvironmentDescriptor, "product" | "serverVersion">,
+  signal: AbortSignal,
+) {
+  if (!isKodeEnvironment(environment)) {
+    throw new Error(
+      m(msg("This environment does not identify itself as Kode. Update it on its own machine.")),
+    );
+  }
+  const currentVersion = environment.serverVersion;
   const channel = cliReleaseChannelOf(currentVersion);
   // Public release pages avoid the anonymous API quota shared by devices on the same network.
   const response = await fetchReleases(

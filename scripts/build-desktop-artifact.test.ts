@@ -39,13 +39,14 @@ import {
   MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
   preflightWindowsDesktopBuild,
-  renderMacPasskeyEntitlements,
+  renderMacEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
   stageWslRuntimeArchive,
+  validateBundledSshRuntimeArchives,
   ancestorNodeModulesPaths,
   copyDirectoryPreservingSymlinks,
   LinuxBrowserSecretHostError,
@@ -89,6 +90,7 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
   readonly stem: string;
   readonly extraMembers?: ReadonlyArray<string>;
   readonly omitMembers?: ReadonlyArray<string>;
+  readonly productVersion?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -96,6 +98,7 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
   const contentRoot = path.join(input.root, "content");
   const members = [
     `${input.stem}/t3`,
+    `${input.stem}/.kode-runtime`,
     `${input.stem}/client/index.html`,
     `${input.stem}/node_modules/node-pty/package.json`,
     `${input.stem}/node_modules/node-pty/build/Release/pty.node`,
@@ -104,7 +107,14 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
   for (const member of members) {
     const memberPath = path.join(contentRoot, member);
     yield* fs.makeDirectory(path.dirname(memberPath), { recursive: true });
-    yield* fs.writeFileString(memberPath, member);
+    yield* fs.writeFileString(
+      memberPath,
+      member.endsWith("/.kode-runtime")
+        ? (input.productVersion ??
+            /^t3-(.+)-linux-(?:x64|arm64)$/.exec(input.stem)?.[1] ??
+            "invalid")
+        : member,
+    );
   }
   const archiveName = `${input.stem}.tar.gz`;
   const tar = yield* spawner.spawn(
@@ -541,6 +551,16 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
+      const localBuild = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.0.41-kode.20261201",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.isNull(localBuild.publish);
       assert.deepStrictEqual(release.publish, [
         {
           provider: "github",
@@ -630,6 +650,18 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         enableNodeCliInspectArguments: false,
         resetAdHocDarwinSignature: false,
       });
+    }),
+  );
+
+  it.effect("requires a real signature for signed macOS builds without a passkey profile", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+        entitlementsPath: "/tmp/entitlements.mac.plist",
+      });
+      assert.equal(config.appId, "com.cmkk.kode");
+      assert.nestedPropertyVal(config, "mac.forceCodeSigning", true);
+      assert.nestedPropertyVal(config, "mac.entitlements", "/tmp/entitlements.mac.plist");
+      assert.notNestedProperty(config, "mac.provisioningProfile");
     }),
   );
 
@@ -1716,6 +1748,19 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
   });
 
+  it("allows Developer ID signing without optional provisioned passkey capabilities", () => {
+    assert.isUndefined(resolveMacPasskeySigningConfiguration({ CSC_NAME: "Example Team" }));
+    const entitlements = renderMacEntitlements();
+    assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
+    assert.include(entitlements, "<key>com.apple.security.automation.apple-events</key>");
+    assert.include(entitlements, "<key>com.apple.security.device.camera</key>");
+    assert.include(entitlements, "<key>com.apple.security.device.audio-input</key>");
+    assert.notInclude(entitlements, "com.apple.application-identifier");
+    assert.notInclude(entitlements, "com.apple.developer.associated-domains");
+    assert.notInclude(entitlements, "keychain-access-groups");
+    assert.notInclude(entitlements, "com.apple.developer.web-browser.public-key-credential");
+  });
+
   it("normalizes explicit macOS passkey RP domains and renders required entitlements", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
       T3CODE_APPLE_TEAM_ID: "ABC1234567",
@@ -1723,7 +1768,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       T3CODE_CLERK_PASSKEY_RP_DOMAINS:
         " Clerk.Example.com,example.clerk.accounts.dev,clerk.example.com ",
     });
-    const entitlements = renderMacPasskeyEntitlements(configuration, {
+    assert.ok(configuration);
+    const entitlements = renderMacEntitlements(configuration, {
       touchIdKeychainAccessGroup: undefined,
       browserPasskeys: false,
     });
@@ -1794,7 +1840,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       },
     );
 
-    const entitlements = renderMacPasskeyEntitlements(
+    const entitlements = renderMacEntitlements(
       { ...configuration, rpDomains: ["clerk.example.com"], provisioningProfilePath: "" },
       resolveMacWebAuthnEntitlements(
         profile(
@@ -1951,6 +1997,44 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect(
+    "requires matching checksums and a Kode product marker before bundling SSH archives",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const version = "1.2.3";
+        const stem = `t3-${version}-linux-x64`;
+        const archive = yield* makeLinuxCliArchiveFixture({ root, stem });
+        const writeChecksums = Effect.gen(function* () {
+          const digest = NodeCrypto.createHash("sha256")
+            .update(yield* fs.readFile(archive))
+            .digest("hex");
+          yield* fs.writeFileString(
+            path.join(root, "SHA256SUMS"),
+            `${digest}  ${path.basename(archive)}\n`,
+          );
+        });
+        yield* writeChecksums;
+        yield* validateBundledSshRuntimeArchives(root, version);
+        yield* fs.writeFileString(
+          path.join(root, "SHA256SUMS"),
+          `${"0".repeat(64)}  ${path.basename(archive)}\n`,
+        );
+        assert.equal(
+          (yield* Effect.flip(validateBundledSshRuntimeArchives(root, version)))._tag,
+          "SshRuntimeArchivesMissingError",
+        );
+        yield* makeLinuxCliArchiveFixture({ root, stem, productVersion: "another-version" });
+        yield* writeChecksums;
+        assert.equal(
+          (yield* Effect.flip(validateBundledSshRuntimeArchives(root, version)))._tag,
+          "SshRuntimeArchivesMissingError",
+        );
+      }),
+  );
+
   it.effect("rejects universal builds on Linux and Windows before staging binaries", () =>
     Effect.gen(function* () {
       for (const platform of ["linux", "win"] as const) {
@@ -1968,11 +2052,45 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             mockUpdates: Option.none(),
             mockUpdateServerPort: Option.none(),
             wslRuntime: Option.none(),
+            sshRuntimeDir: Option.none(),
           }),
         );
 
         assert.instanceOf(error, UnsupportedDesktopBuildArchitectureError);
         assert.deepStrictEqual(error.supportedArchitectures, ["x64", "arm64"]);
+      }
+    }),
+  );
+
+  it.effect("uses the configured Apple signing identity by default only for macOS", () =>
+    Effect.gen(function* () {
+      for (const platform of ["mac", "linux", "win"] as const) {
+        const resolved = yield* resolveBuildOptions({
+          platform: Option.some(platform),
+          target: Option.none(),
+          arch: Option.some("arm64"),
+          buildVersion: Option.none(),
+          outputDir: Option.none(),
+          skipBuild: Option.none(),
+          keepStage: Option.none(),
+          signed: Option.none(),
+          verbose: Option.none(),
+          mockUpdates: Option.none(),
+          mockUpdateServerPort: Option.none(),
+          wslRuntime: Option.none(),
+          sshRuntimeDir: Option.none(),
+        }).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { CSC_NAME: " Example Team (ABC1234567) " } }),
+            ),
+          ),
+        );
+        assert.equal(resolved.signed, platform === "mac");
+        assert.equal(
+          resolved.macSigningIdentity,
+          platform === "mac" ? "Example Team (ABC1234567)" : undefined,
+        );
       }
     }),
   );
@@ -1992,6 +2110,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         mockUpdates: Option.some(false),
         mockUpdateServerPort: Option.none(),
         wslRuntime: Option.none(),
+        sshRuntimeDir: Option.none(),
       }).pipe(
         Effect.provide(
           ConfigProvider.layer(
@@ -2000,6 +2119,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
                 T3CODE_DESKTOP_SKIP_BUILD: "true",
                 T3CODE_DESKTOP_KEEP_STAGE: "true",
                 T3CODE_DESKTOP_SIGNED: "true",
+                CSC_NAME: "Example Team (ABC1234567)",
                 T3CODE_DESKTOP_VERBOSE: "true",
                 T3CODE_DESKTOP_MOCK_UPDATES: "true",
               },
@@ -2011,6 +2131,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.equal(resolved.skipBuild, false);
       assert.equal(resolved.keepStage, false);
       assert.equal(resolved.signed, false);
+      assert.isUndefined(resolved.macSigningIdentity);
       assert.equal(resolved.verbose, false);
       assert.equal(resolved.mockUpdates, false);
     }),

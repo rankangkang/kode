@@ -500,12 +500,17 @@ describe("t3 pair", () => {
           if (Exit.isFailure(exit)) {
             assert.include(
               String(Cause.squash(exit.cause)),
-              `t3@0.0.45 pair --base-dir ${baseDir}`,
+              `https://github.com/rankangkang/kode/releases/download/v0.0.45/kode.tgz kode pair --base-dir ${baseDir}`,
             );
           }
         }),
       "127.0.0.1",
-      { ...testDescriptor, serverVersion: "0.0.45", orchestrationProtocolVersion: 1 },
+      {
+        ...testDescriptor,
+        product: "kode",
+        serverVersion: "0.0.45",
+        orchestrationProtocolVersion: 1,
+      },
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 

@@ -10,10 +10,12 @@ import * as Option from "effect/Option";
 
 import * as Electron from "electron";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { assertSeparateKodeHome } from "@t3tools/shared/kodeHome";
 
 import * as DesktopEarlyElectronStartup from "./DesktopEarlyElectronStartup.ts";
 import { trimmedString } from "./DesktopConfig.ts";
 import { resolveDesktopAppBranding } from "./DesktopEnvironment.ts";
+import { resolveDesktopBaseDir } from "./DesktopStatePaths.ts";
 import {
   renderUrlHandlerDesktopEntry,
   replacedVersionedAppImagePath,
@@ -84,6 +86,14 @@ export const make = Effect.gen(function* () {
         commandLine: Electron.app.commandLine,
         readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
         writeFileString: (path, value) => {
+          assertSeparateKodeHome(
+            resolveDesktopBaseDir({
+              homeDirectory,
+              joinPath: NodePath.posix.join,
+              t3Home: Option.fromUndefinedOr(process.env.T3CODE_HOME),
+            }),
+            homeDirectory,
+          );
           NodeFS.mkdirSync(NodePath.posix.dirname(path), { recursive: true });
           NodeFS.writeFileSync(path, value, "utf8");
         },

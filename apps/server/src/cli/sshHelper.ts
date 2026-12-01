@@ -104,35 +104,49 @@ const waitReady = Command.make("wait-ready", {
   ),
 );
 
+function readLiveSshRuntime(runtimeFile: string) {
+  try {
+    const runtime = JSON.parse(NodeFS.readFileSync(runtimeFile, "utf8")) as {
+      pid?: unknown;
+      port?: unknown;
+      origin?: unknown;
+      serverVersion?: unknown;
+    };
+    const pid = Number(runtime.pid);
+    const port = Number(runtime.port);
+    if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(port)) return undefined;
+    const origin = new URL(String(runtime.origin ?? ""));
+    if (origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname)) {
+      return undefined;
+    }
+    process.kill(pid, 0);
+    return { pid, port, serverVersion: runtime.serverVersion };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Prints `<pid> <port>` for a live default-home server, or exits 1. */
 const runtimePort = Command.make("runtime-port", {
   runtimeFile: Argument.String("runtime-file"),
 }).pipe(
   Command.withHandler(({ runtimeFile }) =>
     Effect.sync(() => {
-      try {
-        // @effect-diagnostics-next-line globalJsonInEffect:off - mirrors the shell snippet's loose parse.
-        const runtime = JSON.parse(NodeFS.readFileSync(runtimeFile, "utf8")) as {
-          pid?: unknown;
-          port?: unknown;
-          origin?: unknown;
-        };
-        const pid = Number(runtime.pid);
-        const port = Number(runtime.port);
-        if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(port)) {
-          process.exitCode = 1;
-          return;
-        }
-        const origin = new URL(String(runtime.origin ?? ""));
-        if (origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname)) {
-          process.exitCode = 1;
-          return;
-        }
-        process.kill(pid, 0);
-        process.stdout.write(`${pid} ${port}`);
-      } catch {
-        process.exitCode = 1;
-      }
+      const runtime = readLiveSshRuntime(runtimeFile);
+      if (runtime === undefined) process.exitCode = 1;
+      else process.stdout.write(`${runtime.pid} ${runtime.port}`);
+    }),
+  ),
+);
+
+const runtimeVersion = Command.make("runtime-version", {
+  runtimeFile: Argument.String("runtime-file"),
+}).pipe(
+  Command.withHandler(({ runtimeFile }) =>
+    Effect.sync(() => {
+      const version = readLiveSshRuntime(runtimeFile)?.serverVersion;
+      if (typeof version !== "string" || !isExactServiceVersion(version)) process.exitCode = 1;
+      else process.stdout.write(version);
     }),
   ),
 );
@@ -200,6 +214,7 @@ export const sshHelperCommand = Command.make("__ssh-helper").pipe(
     pickPort,
     waitReady,
     runtimePort,
+    runtimeVersion,
     updateRemaining,
     homeOwned,
     keepServer,

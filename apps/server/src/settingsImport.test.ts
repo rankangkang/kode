@@ -20,6 +20,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import * as ProcessRunner from "./processRunner.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
@@ -35,8 +36,11 @@ import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 
 const decodePatchJson = Schema.decodeEffect(Schema.fromJsonString(ServerSettingsPatch));
 const layerUnusedProjectServices = Layer.merge(
-  Layer.mock(ProjectService.ProjectService)({}),
-  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+  Layer.mock(ProjectService.ProjectService)({ inspectWorkspaceRoot: () => Effect.succeedNone }),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+    namedProjectsRoot: "/unused",
+    scratchRoot: Effect.succeedNone,
+  }),
 );
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings import", (it) => {
@@ -215,6 +219,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
               root,
               "2026-01-01T00:00:00.000Z",
             );
+            db.prepare("INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL)").run(
+              "scratch",
+              "No project",
+              path.join(source, "scratch"),
+              "2026-01-01T00:00:00.000Z",
+            );
           } finally {
             db.close();
           }
@@ -254,8 +264,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             {
               category: "projects",
               count: 1,
-              skipped: 0,
+              skipped: 1,
             },
+          );
+          assert.equal(
+            preview?.projects?.find(({ id }) => id === "scratch")?.unavailableReason,
+            "scratch-unavailable",
           );
           const interfaceOnly = yield* importer.apply({
             directory: source,
@@ -309,9 +323,39 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
         const archived = path.join(root, "archived");
         const deleted = path.join(root, "deleted");
         const scratch = path.join(sourceHome, "scratch");
-        for (const directory of [source, first, existing, archived, deleted, scratch]) {
+        const container = path.join(root, "worktree-container");
+        for (const directory of [source, first, existing, archived, deleted, scratch, container]) {
           yield* fs.makeDirectory(directory, { recursive: true });
         }
+        yield* Effect.gen(function* () {
+          const runner = yield* ProcessRunner.ProcessRunner;
+          const git = (cwd: string, ...args: string[]) =>
+            runner
+              .run({
+                command: "git",
+                args: [
+                  "-C",
+                  cwd,
+                  "-c",
+                  "user.name=Fixture",
+                  "-c",
+                  "user.email=fixture@example.test",
+                  ...args,
+                ],
+              })
+              .pipe(
+                Effect.tap((result) =>
+                  Effect.sync(() => assert.equal(result.code, 0, result.stderr)),
+                ),
+              );
+          yield* git(first, "init", "-b", "main");
+          yield* fs.writeFileString(path.join(first, "README.md"), "fixture");
+          yield* git(first, "add", "README.md");
+          yield* git(first, "commit", "-m", "fixture");
+          yield* git(root, "clone", "--bare", first, path.join(container, ".bare"));
+          yield* fs.writeFileString(path.join(container, ".git"), "gitdir: ./.bare\n");
+          yield* git(container, "worktree", "add", "checkout", "main");
+        }).pipe(Effect.provide(ProcessRunner.layer));
         yield* Effect.sync(() => {
           const db = new NodeSqlite.DatabaseSync(sourceDb);
           try {
@@ -336,6 +380,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             insert.run("first", "My project", first, now, null, 1, now, null);
             insert.run("existing", "Imported name", existing, now, null, 1, now, null);
             insert.run("archived", "Archived", archived, now, null, 0, null, now);
+            insert.run("container", "Worktree container", container, now, null, 0, null, null);
             insert.run("deleted", "Deleted", deleted, now, now, 0, null, null);
             insert.run("scratch", "No project", scratch, now, null, 0, null, null);
             insert.run("missing", "Missing", path.join(root, "missing"), now, null, 0, null, null);
@@ -365,18 +410,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             preview?.categories.find(({ category }) => category === "projects"),
             {
               category: "projects",
-              count: 5,
-              skipped: 1,
+              count: 3,
+              skipped: 4,
             },
           );
           assert.deepEqual(
-            preview?.projects?.map(({ id, isScratch }) => ({ id, isScratch })),
+            preview?.projects?.map(({ id, isScratch, unavailableReason }) => ({
+              id,
+              isScratch,
+              reason: unavailableReason,
+            })),
             [
-              { id: "archived", isScratch: false },
-              { id: "existing", isScratch: false },
-              { id: "first", isScratch: false },
-              { id: "missing", isScratch: false },
-              { id: "scratch", isScratch: true },
+              { id: "archived", isScratch: false, reason: undefined },
+              { id: "container", isScratch: false, reason: "folder-unavailable" },
+              { id: "existing", isScratch: false, reason: "already-added" },
+              { id: "first", isScratch: false, reason: undefined },
+              { id: "missing", isScratch: false, reason: "folder-unavailable" },
+              { id: "scratch", isScratch: true, reason: undefined },
             ],
           );
           assert.isFalse(
@@ -400,10 +450,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
               ProjectId.make("first"),
               ProjectId.make("existing"),
               ProjectId.make("missing"),
+              ProjectId.make("container"),
             ],
           });
           assert.deepEqual(result.categories, [
-            { category: "projects", count: 1, skipped: 2, failed: false },
+            { category: "projects", count: 1, skipped: 3, failed: false },
           ]);
           const imported = (yield* projects.snapshot).projects;
           assert.lengthOf(imported, 2);
@@ -450,6 +501,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
           assert.exists(scratchProject);
           assert.isTrue(yield* folders.isScratchProject(scratchProject!.id));
           assert.isFalse(all.some((project) => project.workspaceRoot === scratch));
+          const remainingPreview = yield* importer.inspect(backup, true);
+          assert.equal(
+            remainingPreview?.categories.find(({ category }) => category === "projects")?.count,
+            0,
+          );
+          assert.equal(
+            remainingPreview?.projects?.find(({ id }) => id === "scratch")?.unavailableReason,
+            "already-added",
+          );
           const repeated = yield* importer.apply({
             directory: backup,
             categories: ["projects"],

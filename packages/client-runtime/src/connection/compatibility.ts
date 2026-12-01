@@ -6,10 +6,12 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
+  isKodeEnvironment,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 
 import { ConnectionBlockedError } from "./model.ts";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 
 export function orchestrationProtocolCompatibilityError(
   descriptor: ExecutionEnvironmentDescriptor,
@@ -43,6 +45,8 @@ export function orchestrationProtocolCompatibilityError(
 function canSelfUpdate(descriptor: ExecutionEnvironmentDescriptor): boolean {
   const { serverSelfUpdate, desktopAppUpdate } = descriptor.capabilities;
   return (
+    isKodeEnvironment(descriptor) &&
+    cliReleaseChannelOf(descriptor.serverVersion) !== "preview" &&
     serverSelfUpdate !== undefined &&
     (serverSelfUpdate !== "desktop-managed" || desktopAppUpdate === true)
   );

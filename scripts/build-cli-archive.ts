@@ -16,6 +16,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { CLI_RUNTIME_PRODUCT_FILE } from "@t3tools/shared/cliRelease";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
@@ -266,10 +267,24 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
   readonly repoRoot: string;
   readonly contentDir: string;
   readonly executablePath: string;
+  readonly libraryDir?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  if (input.libraryDir !== undefined) {
+    yield* fs.makeDirectory(path.join(input.contentDir, "lib"));
+    for (const file of ["libatomic.so.1", "libatomic.so.1.LICENSE"]) {
+      const source = path.join(input.libraryDir, file);
+      yield* requireInput(source, "Supply the library and its original license/source notice.");
+      yield* fs.copyFile(source, path.join(input.contentDir, "lib", file));
+    }
+    yield* runCommand(
+      ChildProcess.make("patchelf", ["--set-rpath", "$ORIGIN/lib", input.executablePath]),
+      "patchelf --set-rpath",
+    );
+    return;
+  }
   const ldd = yield* spawner.string(ChildProcess.make("ldd", [input.executablePath]));
   const source = /libatomic\.so\.1 => (\/\S+)/.exec(ldd)?.[1];
   if (source === undefined) {
@@ -591,6 +606,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
+  readonly linuxLibatomicDir: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -634,6 +650,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
+  yield* fs.writeFileString(path.join(contentDir, CLI_RUNTIME_PRODUCT_FILE), `${input.version}\n`);
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
   yield* stageRuntimeExternals({
@@ -646,7 +663,14 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
-    yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    yield* bundleLinuxLibatomic({
+      repoRoot,
+      contentDir,
+      executablePath,
+      ...(Option.isSome(input.linuxLibatomicDir)
+        ? { libraryDir: input.linuxLibatomicDir.value }
+        : {}),
+    });
   }
   // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
   if (input.platform === "linux" && input.arch === "arm64") {
@@ -728,6 +752,12 @@ const command = Command.make(
     notarySubmissionFile: Flag.String("notary-submission-file").pipe(
       Flag.withDescription(
         "macOS: submit for notarization without waiting and write the submission id here. Publish only after await-notarization succeeds.",
+      ),
+      Flag.optional,
+    ),
+    linuxLibatomicDir: Flag.String("linux-libatomic-dir").pipe(
+      Flag.withDescription(
+        "Linux: use a prepackaged libatomic.so.1 and its original license/source notice from this directory instead of the build host's Ubuntu package.",
       ),
       Flag.optional,
     ),

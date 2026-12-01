@@ -1,5 +1,12 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  isKodeEnvironment,
+  type EnvironmentId,
+  type ExecutionEnvironmentDescriptor,
+  type ServerNpmRelease,
+} from "@t3tools/contracts";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -22,6 +29,16 @@ export class EnvironmentUpdateCheckError extends Schema.TaggedError<EnvironmentU
   },
 ) {}
 
+interface ReleaseCheckRequest {
+  readonly readEnvironment: () => Promise<
+    Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "product">
+  >;
+  readonly lookupRelease?: (
+    spec: "latest" | "nightly",
+    signal: AbortSignal,
+  ) => Promise<ServerNpmRelease | null>;
+}
+
 const asError = (cause: unknown) =>
   new EnvironmentUpdateCheckError({
     message:
@@ -38,11 +55,39 @@ const asError = (cause: unknown) =>
  * reports through a separate description request.
  */
 export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.fn((readServerVersion: () => Promise<string>) =>
+  Atom.fn((request: ReleaseCheckRequest) =>
     Effect.gen(function* () {
-      const fromVersion = yield* Effect.tryPromise({ try: readServerVersion, catch: asError });
+      const environment = yield* Effect.tryPromise({
+        try: request.readEnvironment,
+        catch: asError,
+      });
+      const fromVersion = environment.serverVersion;
+      const channel = cliReleaseChannelOf(fromVersion);
+      if (!isKodeEnvironment(environment)) {
+        return yield* new EnvironmentUpdateCheckError({
+          message: m(
+            msg("This environment does not identify itself as Kode. Update it on its own machine."),
+          ),
+        });
+      }
+      if (channel === "preview") {
+        return yield* new EnvironmentUpdateCheckError({
+          message: m(msg("Preview builds must be updated manually.")),
+        });
+      }
       const targetVersion = yield* Effect.tryPromise({
-        try: (signal) => findEnvironmentUpdate(fromVersion, signal),
+        try: async (signal) => {
+          if (request.lookupRelease === undefined)
+            return findEnvironmentUpdate(environment, signal);
+          const release = await request.lookupRelease(
+            channel === "nightly" ? "nightly" : "latest",
+            signal,
+          );
+          if (release === null || cliReleaseChannelOf(release.version) !== channel) {
+            throw new Error(m(msg("No {channel} release was found.", { channel })));
+          }
+          return compareSemverVersions(release.version, fromVersion) > 0 ? release.version : null;
+        },
         catch: asError,
       }).pipe(
         Effect.timeoutOrElse({

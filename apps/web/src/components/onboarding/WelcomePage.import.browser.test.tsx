@@ -100,7 +100,14 @@ vi.mock(import("../../onboarding/firstRun"), async (original) => ({
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: (() => ({
-    environments: [{ environmentId: "primary", label: "primary" }],
+    environments: [
+      {
+        environmentId: "primary",
+        label: "primary",
+        connection: { phase: "connected" },
+        serverConfig: null,
+      },
+    ],
   })) as never,
   usePrimaryEnvironmentId: (() => "primary") as never,
 }));
@@ -641,6 +648,18 @@ it("leaves projects already in T3 Code out of the default import, unless the box
   await act(async () => importProjects?.click());
   await vi.waitFor(() => expect(pageText()).toContain("Import 2 projects and their threads"));
   expect(button("Import threads and start").disabled).toBe(false);
+  await click("Import threads and start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.createProject).not.toHaveBeenCalled();
+  expect(state.importThreads).toHaveBeenCalledTimes(2);
+  expect(state.importThreads).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: { projectId: existing, expectedWorkspaceRoot: "/projects/first" },
+  });
+  expect(state.importThreads).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: { projectId: justAdded, expectedWorkspaceRoot: "/projects/second" },
+  });
 });
 
 it("keeps the started projects checked when the page opens again after a quit", async () => {

@@ -462,6 +462,7 @@
   "ad2b3faedb0bd846": "To urządzenie nadal wczytuje swoje logowanie T3 Connect",
   "150d1298d7e12a18": "{host} czeka, aż ktoś zatwierdzi to urządzenie",
   "64e8bf8f894e8d4b": "{host} uruchamia starszy T3 Code",
+  "ce59c79651faa2c0": "Host SSH środowiska {host} prowadzi teraz do innego środowiska",
   "7978b128f836c1ca": "Zegar tego urządzenia się rozjechał",
   "26f98026953e6835": "{host} nie jest połączony z Twoim kontem T3 Connect",
   "df82277b5fdf21ad": "T3 Connect zwrócił błąd",
@@ -489,6 +490,7 @@
   "08a2d57d02f30799": "Na urządzeniu już połączonym z {host} otwórz Ustawienia > Udostępnianie i dostęp i zatwierdź to urządzenie.",
   "9cc57bb41f513f35": "Albo uruchom `t3 auth connect-device approve {code}` na {host}.",
   "6c043146ff104471": "Zaktualizuj T3 Code na {host}.",
+  "b3319a1e0e566578": "W ustawieniach wybierz „Połącz jako nowe środowisko”, aby sparować je osobno. Oryginalne środowisko i jego dane pozostaną zachowane.",
   "3c35e0980e06bfa6": "Włącz automatyczną datę i godzinę na tym urządzeniu oraz na {host}, a potem spróbuj ponownie.",
   "0f441d0e53f2e965": "Sprawdź, czy to urządzenie jest zalogowane do tego samego konta T3 Connect co host.",
   "1e02d6062710ffb3": "Na {host} otwórz Ustawienia > Udostępnianie i dostęp i włącz T3 Connect.",
@@ -541,6 +543,8 @@
   "693cb5c4fb40f109": "Edytować można tylko środowiska z zapisanym bearer.",
   "5f5844b910cb1544": "Zapisane poświadczenie bearer jest niedostępne.",
   "51b0133f1ed3cf5c": "Etykieta środowiska nie może być pusta.",
+  "664e7ceee4353efb": "To środowisko nie identyfikuje się jako Kode. Zaktualizuj je na jego własnym komputerze.",
+  "9f48ee3c3efb4081": "Wersje zapoznawcze trzeba aktualizować ręcznie.",
   "3aa15bfbe1920376": "Zaktualizuj T3 Code na {host} ręcznie; nie może zaktualizować się sam.",
   "71907f57b7ec64d5": "{host} nie wrócił na zgodnej wersji T3 Code.",
   "e77ac580a4ddcd3b": "Dostępny",
@@ -3536,6 +3540,8 @@
       "v": "v"
     }
   ],
+  "3f4e1b6404b01920": "To środowisko nie identyfikuje się jako Kode. Zaktualizuj je na jego własnym komputerze.",
+  "5812f381f45ba1a2": "Wersje zapoznawcze trzeba aktualizować ręcznie.",
   "d3284a7eb4a66f1b": "Zaktualizuj tego dostawcę na maszynie środowiska.",
   "9e6fea22be042adc": "Odśwież środowiska chmurowe",
   "a76020f46d881eee": "Kolejka",

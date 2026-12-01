@@ -35,6 +35,9 @@ const T3SettingsImportProject = Schema.Struct({
   title: TrimmedNonEmptyString,
   workspaceRoot: TrimmedNonEmptyString,
   isScratch: Schema.Boolean,
+  unavailableReason: Schema.optionalKey(
+    Schema.Literals(["already-added", "folder-unavailable", "scratch-unavailable"]),
+  ),
 });
 export type T3SettingsImportProject = typeof T3SettingsImportProject.Type;
 

@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { KODE_HOME_ASSERT_SCRIPT } from "@t3tools/shared/kodeHomeShell";
 import { buildRemoteNodeEnvScript } from "@t3tools/ssh/tunnel";
 import { satisfiesSemverRange } from "@t3tools/shared/semver";
 
@@ -271,10 +272,8 @@ const WSL_RUNTIME_SELECTION_GRACE_MINUTES = 5;
 
 const sanitizeWslRuntimeId = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, "_");
 
-const runtimeParentAssignment = (t3Home: string | null): string =>
-  t3Home === null
-    ? 'runtime_parent="$HOME/.kode/wsl-runtime"'
-    : `runtime_parent=${shellQuote(`${t3Home}/wsl-runtime`)}`;
+const wslHomeAssignment = (t3Home: string | null): string =>
+  t3Home === null ? 'KODE_HOME="$HOME/.kode"' : `KODE_HOME=${shellQuote(t3Home)}`;
 
 // A null archive path asks for a staging directory to copy the archive into, unless the cache is ready.
 export const buildWslRuntimeInstallScript = (
@@ -286,11 +285,13 @@ export const buildWslRuntimeInstallScript = (
   const safeRuntimeId = sanitizeWslRuntimeId(runtimeId);
   const readyCheck = [
     "set -eu",
-    runtimeParentAssignment(t3Home),
+    wslHomeAssignment(t3Home),
+    KODE_HOME_ASSERT_SCRIPT,
+    'runtime_parent="$KODE_HOME/wsl-runtime"',
     `runtime_root="$runtime_parent/${safeRuntimeId}"`,
     `ready_marker="$runtime_root/${WSL_RUNTIME_READY_MARKER}"`,
     "runtime_entry_runs() {",
-    '  [ -x "$1/t3" ] && "$1/t3" --version >/dev/null',
+    '  product=$(cat "$1/.kode-runtime" 2>/dev/null) && [ -n "$product" ] && [ -x "$1/t3" ] && [ "$("$1/t3" --version)" = "t3 v$product" ]',
     "}",
     // Hash the entry to detect a swapped or partially written executable, even if it still runs.
     "runtime_server_entry_digest() {",
@@ -386,7 +387,9 @@ export const buildWslRuntimePruneScript = (runtimeId: string, t3Home: string | n
   const safeRuntimeId = sanitizeWslRuntimeId(runtimeId);
   return [
     "set -eu",
-    runtimeParentAssignment(t3Home),
+    wslHomeAssignment(t3Home),
+    KODE_HOME_ASSERT_SCRIPT,
+    'runtime_parent="$KODE_HOME/wsl-runtime"',
     `current_runtime="$runtime_parent/${safeRuntimeId}"`,
     '[ -d "$runtime_parent" ] || exit 0',
     // Serialize pruning so backends cannot select and delete different previous caches.

@@ -35,6 +35,7 @@ const descriptor = (protocol: number | undefined, serverVersion: string) =>
     label: TARGET.label,
     platform: { os: "darwin", arch: "arm64" },
     serverVersion,
+    product: "kode",
     ...(protocol === undefined ? {} : { orchestrationProtocolVersion: protocol }),
     capabilities: { repositoryIdentity: true, serverSelfUpdate: "boot-service" },
   }) satisfies ExecutionEnvironmentDescriptor;

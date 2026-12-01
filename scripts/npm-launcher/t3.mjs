@@ -5,6 +5,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { releaseAssetUrl } from "./release-asset-url.mjs";
+import { acquireKodeRuntimePublishLock, assertSeparateKodeHome } from "./kode-home.mjs";
 
 const { version } = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8"),
@@ -16,7 +18,7 @@ const TERMINATE_GRACE_MS = 5_000;
 
 function t3Home() {
   const raw = (process.env.T3CODE_HOME || "").trim();
-  if (raw === "") return path.join(os.homedir(), ".t3");
+  if (raw === "") return path.join(os.homedir(), ".kode");
   if (raw === "~") return os.homedir();
   if (raw.startsWith("~/") || raw.startsWith("~\\")) return path.join(os.homedir(), raw.slice(2));
   return path.resolve(raw);
@@ -36,13 +38,14 @@ async function get(url) {
     }
     await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
   }
+  if (response.ok) return response;
+  const { origin, pathname } = new URL(url);
   if (response.status === 404) {
     throw new Error(
-      `${url} does not exist yet. If ${version} was just released, try again in a few minutes.`,
+      `${origin}${pathname} does not exist yet. If ${version} was just released, try again in a few minutes.`,
     );
   }
-  if (!response.ok) throw new Error(`GET ${url} returned HTTP ${response.status}`);
-  return response;
+  throw new Error(`GET ${origin}${pathname} returned HTTP ${response.status}`);
 }
 
 async function download(url, file) {
@@ -64,7 +67,7 @@ async function download(url, file) {
         shown = step;
         const percent = total ? ` ${step}%` : "";
         process.stderr.write(
-          `\r\x1b[2Kt3: downloading T3 Code ${version}${percent} (${(received / 1048576).toFixed(1)} MB)`,
+          `\r\x1b[2Kkode: downloading Kode ${version}${percent} (${(received / 1048576).toFixed(1)} MB)`,
         );
       }
     }
@@ -77,10 +80,9 @@ async function download(url, file) {
 
 async function install(dir, key) {
   const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
-  const base = (
-    process.env.T3CODE_RELEASE_BASE_URL || "https://github.com/pingdotgg/t3code/releases/download"
-  ).replace(/\/+$/, "");
-  const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
+  const base =
+    process.env.T3CODE_RELEASE_BASE_URL || "https://github.com/rankangkang/kode/releases/download";
+  const sums = await (await get(releaseAssetUrl(base, `v${version}`, "SHA256SUMS"))).text();
   const expected = /^([0-9a-f]{64})\s+\*?(.+)$/im;
   const line = sums
     .split(/\r?\n/)
@@ -93,7 +95,10 @@ async function install(dir, key) {
   const staging = fs.mkdtempSync(`${dir}.staging-`);
   try {
     const file = path.join(staging, archive);
-    if ((await download(`${base}/v${version}/${archive}`, file)) !== line[1].toLowerCase()) {
+    if (
+      (await download(releaseAssetUrl(base, `v${version}`, archive), file)) !==
+      line[1].toLowerCase()
+    ) {
       throw new Error(`checksum mismatch for ${archive}`);
     }
     // Windows' own tar.exe reads zip; a Git-for-Windows tar on PATH cannot.
@@ -104,73 +109,80 @@ async function install(dir, key) {
     });
     if (extract.status !== 0) throw new Error(`could not extract ${archive}`);
     fs.rmSync(file);
+    if (!isKodeRuntime(staging))
+      throw new Error(`the archive does not contain the requested Kode runtime (${version})`);
     const validate = spawnSync(
       path.join(staging, process.platform === "win32" ? "t3.exe" : "t3"),
       ["--version"],
       {
-        stdio: ["ignore", "ignore", "pipe"],
+        stdio: ["ignore", "pipe", "pipe"],
         encoding: "utf8",
         timeout: 30_000,
         killSignal: "SIGKILL",
       },
     );
-    if (validate.status !== 0) {
+    if (validate.status !== 0 || validate.stdout?.trim() !== `t3 v${version}`) {
       throw executableError(
         key,
-        validate.error?.message ||
-          validate.stderr?.trim() ||
-          `--version exited with ${validate.signal || validate.status}`,
+        validate.stderr?.trim() ||
+          validate.error?.message ||
+          `--version did not confirm ${version}`,
       );
     }
     fs.writeFileSync(path.join(staging, ".install-complete"), `${version}\n`);
-    publish(staging, dir);
+    await publish(staging, dir);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
 }
 
+const isKodeRuntime = (dir) => {
+  try {
+    return fs.readFileSync(path.join(dir, ".kode-runtime"), "utf8").trim() === version;
+  } catch {
+    return false;
+  }
+};
+
 const isComplete = (dir) => {
   try {
-    return fs.readFileSync(path.join(dir, ".install-complete"), "utf8").trim() === version;
+    return (
+      fs.readFileSync(path.join(dir, ".install-complete"), "utf8").trim() === version &&
+      isKodeRuntime(dir) &&
+      fs.existsSync(path.join(dir, process.platform === "win32" ? "t3.exe" : "t3"))
+    );
   } catch {
     return false;
   }
 };
 
 /** Preserve concurrently published complete installs; replace only incomplete folders without the completion marker. */
-function publish(staging, dir) {
-  try {
-    fs.renameSync(staging, dir);
-    return;
-  } catch (error) {
-    if (isComplete(dir)) return;
-    if (!fs.existsSync(dir)) throw error;
-  }
-  const lock = `${dir}.lock`;
-  try {
-    fs.mkdirSync(lock);
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    throw new Error(
-      `another t3 is installing ${version}. If none is running, delete ${lock} and try again.`,
-      { cause: error },
-    );
-  }
+async function publish(staging, dir) {
+  const release = await acquireKodeRuntimePublishLock(dir);
   const stale = `${staging}.stale`;
   try {
-    // A peer may have published between our marker check and taking the lock.
     if (isComplete(dir)) return;
-    // Move it aside rather than deleting in place: once the folder is empty, a
-    // peer's first rename can land in it.
+    try {
+      fs.renameSync(staging, dir);
+      return;
+    } catch (error) {
+      if (isComplete(dir)) return;
+      if (!fs.existsSync(dir)) throw error;
+    }
+    // An older installer may not hold the shared publication lock.
+    if (isComplete(dir)) return;
     fs.renameSync(dir, stale);
     try {
       fs.renameSync(staging, dir);
     } catch (error) {
-      if (!isComplete(dir)) throw error;
+      if (!fs.existsSync(dir)) fs.renameSync(stale, dir);
+      throw error;
     }
+    try {
+      fs.rmSync(stale, { recursive: true, force: true });
+    } catch {}
   } finally {
-    fs.rmSync(lock, { recursive: true, force: true });
-    fs.rmSync(stale, { recursive: true, force: true });
+    release();
   }
 }
 
@@ -178,11 +190,13 @@ async function main() {
   const key = `${process.platform}-${process.arch}`;
   if (!SUPPORTED.includes(key)) {
     throw new Error(
-      `no T3 Code CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
-        "The desktop app is at https://github.com/pingdotgg/t3code/releases",
+      `no Kode CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
+        "The desktop app is at https://github.com/rankangkang/kode/releases",
     );
   }
-  const dir = path.join(t3Home(), "runtime", "versions", version);
+  const home = t3Home();
+  assertSeparateKodeHome(home, os.homedir());
+  const dir = path.join(home, "runtime", "versions", version);
   if (!isComplete(dir)) await install(dir, key);
 
   // Service IPC and signals must reach the child; terminal Ctrl-C already does, so do not forward SIGINT twice.
@@ -240,7 +254,7 @@ function killTree(child) {
 
 function executableError(key, detail) {
   return new Error(
-    `could not run T3 Code ${version} for ${key}: ${detail}` +
+    `could not run Kode ${version} for ${key}: ${detail}` +
       (process.platform === "linux"
         ? "\nThe Linux release requires glibc; musl-based systems such as Alpine are not supported. Use a glibc-based Linux environment."
         : ""),
@@ -248,7 +262,7 @@ function executableError(key, detail) {
 }
 
 function fail(error) {
-  process.stderr.write(`t3: ${error.message}\n`);
+  process.stderr.write(`kode: ${error.message}\n`);
   process.exit(1);
 }
 

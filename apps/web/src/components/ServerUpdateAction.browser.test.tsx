@@ -15,6 +15,7 @@ const testState = vi.hoisted(() => ({
   clipboard: vi.fn(),
   sessionAtom: null as unknown,
   serverVersions: new Map<string, string>(),
+  products: new Map<string, string>(),
 }));
 
 vi.mock(import("~/hooks/useCopyToClipboard"), async (original) => ({
@@ -43,7 +44,7 @@ vi.mock(import("~/state/entities"), async (original) => ({
     new Map(
       [...testState.serverVersions].map(([id, serverVersion]) => [
         id,
-        { environment: { serverVersion } },
+        { environment: { serverVersion, product: testState.products.get(id) } },
       ]),
     )) as never,
 }));
@@ -96,6 +97,11 @@ function setup(): Disposable {
   testState.toast.mockReset();
   testState.clipboard.mockReset();
   testState.serverVersions.clear();
+  testState.products.clear();
+  for (const id of ["env-test", "batch-a", "batch-b", "batch-c"]) {
+    testState.serverVersions.set(id, "0.0.30");
+    testState.products.set(id, "kode");
+  }
   sessionAtom = Atom.make<SessionResult>(AsyncResult.success(currentSession));
   testState.sessionAtom = sessionAtom;
   resetConfirmDialogForTests();
@@ -179,6 +185,14 @@ describe("ServerUpdateAction", () => {
     await click(screen, "Update");
     expect(testState.updateServer).not.toHaveBeenCalled();
   });
+
+  it("does not offer an update or an install command for an unidentified host", async () => {
+    using _state = setup();
+    testState.products.delete("env-test");
+    await using screen = await renderAction({ selfUpdate: null });
+    expect(button(screen)).toBeUndefined();
+    expect(testState.clipboard).not.toHaveBeenCalled();
+  });
 });
 
 describe("ServerUpdatesAction", () => {
@@ -236,5 +250,17 @@ describe("ServerUpdatesAction", () => {
     expect(testState.toast).toHaveBeenCalledWith(
       expect.objectContaining({ type: "success", title: "Office updated" }),
     );
+  });
+
+  it("never sends a Kode update to another product in a batch", async () => {
+    using _state = setup();
+    testState.products.set("batch-a", "t3");
+    testState.updateServer.mockResolvedValue(success());
+    await using screen = await mount();
+    await click(screen, "Update all");
+    expect(testState.updateServer).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "batch-b",
+      input: { targetVersion: "0.0.31" },
+    });
   });
 });

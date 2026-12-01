@@ -1233,6 +1233,50 @@ describe("EnvironmentRegistry", () => {
     }),
   );
 
+  it.effect("keeping an old SSH environment does not disconnect its newly paired identity", () =>
+    Effect.gen(function* () {
+      const newer = new SshConnectionTarget({
+        ...SSH_CONNECTION,
+        environmentId: EnvironmentId.make("new-ssh-environment"),
+        connectionId: "ssh:new-environment",
+      });
+      const newerProfile = new SshConnectionProfile({
+        ...SSH_PROFILE,
+        environmentId: newer.environmentId,
+        connectionId: newer.connectionId,
+        target: { ...SSH_PROFILE.target, hostname: "new-ssh-host.example.test" },
+      });
+      const harness = yield* makeHarness([SSH_CONNECTION], [SSH_PROFILE]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.setEnabled(SSH_CONNECTION.environmentId, false);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([SSH_TARGET]);
+
+        yield* registry.register(
+          new SshConnectionRegistration({
+            target: newer,
+            profile: newerProfile,
+            credential: BEARER_CREDENTIAL,
+          }),
+        );
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        expect(entries.get(SSH_CONNECTION.environmentId)?.enabled).toBe(false);
+        expect(entries.get(newer.environmentId)?.enabled).toBe(true);
+        yield* registry.remove(SSH_CONNECTION.environmentId);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([SSH_TARGET]);
+        expect(
+          (yield* SubscriptionRef.get(registry.entries)).get(newer.environmentId)?.target,
+        ).toEqual(newer);
+
+        yield* registry.setEnabled(newer.environmentId, false);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([
+          SSH_TARGET,
+          newerProfile.target,
+        ]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
   it.effect("moves durable streams to a replacement supervisor", () =>
     Effect.gen(function* () {
       const replacement = new RelayConnectionTarget({

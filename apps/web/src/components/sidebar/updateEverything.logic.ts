@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/contract-labels";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import {
+  isKodeEnvironment,
   type DesktopUpdateChannel,
   type EnvironmentId,
   type ServerConfig,
@@ -94,6 +95,14 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
+    if (config !== null && !isKodeEnvironment(config.environment)) {
+      skipped.push({
+        environmentId: machine.environmentId,
+        label: machine.label,
+        reason: resolve(msg("not a Kode environment")),
+      });
+      continue;
+    }
     if (
       config !== null &&
       resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
@@ -127,6 +136,16 @@ export function collectServerUpdateTargets(
       continue;
     }
     const serverChannel = cliReleaseChannelOf(config.environment.serverVersion);
+    if (serverChannel === "preview" || cliReleaseChannelOf(targetVersion) === "preview") {
+      skip(
+        resolve(
+          serverChannel === "preview"
+            ? msg("runs a preview build")
+            : msg("target version is a preview build"),
+        ),
+      );
+      continue;
+    }
     // A desktop app installs its own track's newest release. Nightly builds run ahead of Stable, so a
     // Nightly host behind a Stable target has something newer; a Stable host may not.
     if (
@@ -404,7 +423,7 @@ export function collectChannelSwitchTargets(
       skip(
         resolve(
           msg("run `{command}` there", {
-            command: `t3 update --channel ${release.channel === "nightly" ? "nightly" : "stable"} --allow-downgrade`,
+            command: `kode update --channel ${release.channel === "nightly" ? "nightly" : "stable"} --allow-downgrade`,
           }),
         ),
       );
@@ -439,6 +458,9 @@ function trackSwitchMove(
   sameTrack: boolean,
   resolve: MessageResolver,
 ): { readonly selfUpdate: ServerSelfUpdateCapability } | { readonly skip: string } {
+  if (!isKodeEnvironment(config.environment)) {
+    return { skip: resolve(msg("not a Kode environment")) };
+  }
   if (cliReleaseChannelOf(config.environment.serverVersion) === "preview") {
     return { skip: resolve(msg("runs a preview build")) };
   }

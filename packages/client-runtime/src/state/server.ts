@@ -17,6 +17,7 @@ import {
   type ServerLifecycleStreamReadyEvent,
   type ServerProviderWorkspaceSnapshot,
   ServerSelfUpdateError,
+  isKodeEnvironment,
   applyWorkflowRunsUpdate,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
@@ -26,6 +27,7 @@ import {
   type WorkflowRunsSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -1147,6 +1149,27 @@ export function createServerEnvironmentAtoms<R, E>(
           target,
           Effect.gen(function* () {
             const currentConfig = atomRegistry.get(configValueAtom(target.environmentId));
+            if (!isKodeEnvironment(currentConfig?.environment)) {
+              return yield* withI18nMessage(
+                new ServerSelfUpdateError({
+                  reason:
+                    "This environment does not identify itself as Kode. Update it on its own machine.",
+                }),
+                msg(
+                  "This environment does not identify itself as Kode. Update it on its own machine.",
+                ),
+              );
+            }
+            if (
+              cliReleaseChannelOf(targetVersion) === "preview" ||
+              (currentConfig !== null &&
+                cliReleaseChannelOf(currentConfig.environment.serverVersion) === "preview")
+            ) {
+              return yield* withI18nMessage(
+                new ServerSelfUpdateError({ reason: "Preview builds must be updated manually." }),
+                msg("Preview builds must be updated manually."),
+              );
+            }
             fromVersion = currentConfig?.environment.serverVersion ?? targetVersion;
             atomRegistry.set(stateAtom, {
               status: "running",

@@ -31,7 +31,7 @@ git merge --no-ff --no-commit upstream/main
 Resolve conflicts on the sync branch and stage the resolved files. Check for remaining conflicts with `git diff --name-only --diff-filter=U`. To abandon an in-progress merge, run `git merge --abort` on the sync branch.
 
 - Merge translation catalogs by key. Keep upstream additions, edits, and removals alongside Kode's brand strings. Follow the [i18n guide](../internals/14_i18n.md#regenerating-catalogs) to regenerate catalogs if source strings change during conflict resolution.
-- Review `git diff --cached upstream/main` for Kode's app name, icons, application IDs, release configuration, and fork attribution.
+- Review `git diff --cached upstream/main` for Kode's app name, icons, application IDs, local macOS signing, release configuration, SSH runtime home and product marker, and fork attribution.
 - Follow the [client verification guidance](../../AGENTS.md#verifying) for user-visible changes.
 
 ```sh

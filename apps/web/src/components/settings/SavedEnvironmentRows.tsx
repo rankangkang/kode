@@ -6,11 +6,13 @@ import {
   EllipsisIcon,
   PencilIcon,
   RouteIcon,
+  TerminalIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import {
   AuthRelayWriteScope,
+  type DesktopSshEnvironmentTarget,
   type EnvironmentId,
   connectReachabilityHelpUrl,
   formatConnectReachable,
@@ -86,6 +88,7 @@ type SavedBackendListRowProps = {
   onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
   onRemove: (environment: EnvironmentPresentation) => void;
   onAddRoute: (environment: EnvironmentPresentation) => void;
+  onConnectSshAsNew: (environmentId: EnvironmentId, target: DesktopSshEnvironmentTarget) => void;
   /** The map's details open on a machine's routes; the list keeps them folded. */
   initialRoutesOpen?: boolean;
 };
@@ -167,6 +170,7 @@ export function SavedBackendListRow({
   onSetEnabled,
   onRemove,
   onAddRoute,
+  onConnectSshAsNew,
   initialRoutesOpen = false,
 }: SavedBackendListRowProps) {
   const messages = useMessages();
@@ -234,6 +238,14 @@ export function SavedBackendListRow({
     relayOnly,
   } = useConnectionDiagnosis(environment);
   const diagnosis = resumingServerUpdate ? null : currentDiagnosis;
+  const savedSshProfile = connectionRoutes(environment.entry)
+    .map((route) => Option.getOrNull(route.profile))
+    .find((profile) => profile?._tag === "SshConnectionProfile");
+  const canConnectSshAsNew =
+    !isConnected && window.desktopBridge !== undefined && savedSshProfile !== undefined;
+  const connectSshAsNew = () => {
+    if (savedSshProfile) onConnectSshAsNew(environmentId, savedSshProfile.target);
+  };
   const prepared = usePreparedConnection(environmentId);
   const connectedTarget = isConnected && prepared._tag === "Some" ? prepared.value.target : null;
   const mcpUrl = environmentMcpUrl({
@@ -362,6 +374,12 @@ export function SavedBackendListRow({
               onToggle={() => setDiagnosisOpen((open) => !open)}
             />
           ) : null}
+          {canConnectSshAsNew &&
+          connectionState.lastFailure?.failureCause === "ssh_environment_changed" ? (
+            <Button size="xs" variant="outline" className="mt-1" onClick={connectSshAsNew}>
+              <T>Connect as new environment</T>
+            </Button>
+          ) : null}
           {serverUpdateState.status !== "idle" ? (
             <div className="mt-1 max-w-md">
               <ServerUpdateProgress state={serverUpdateState} />
@@ -474,6 +492,12 @@ export function SavedBackendListRow({
             <RouteIcon />
             {routesOpen ? gt("Hide routes") : gt("Routes")}
           </MenuItem>
+          {canConnectSshAsNew ? (
+            <MenuItem onClick={connectSshAsNew}>
+              <TerminalIcon />
+              <T>Connect as new environment</T>
+            </MenuItem>
+          ) : null}
           {mcpUrl ? (
             <MenuItem onClick={() => copyMcpUrl(mcpUrl, { url: mcpUrl })}>
               <T>Copy MCP URL</T>
@@ -847,13 +871,15 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("t3-connect").title}
           description={gt(
-            "This environment was removed from T3 Connect. Run `t3 connect link` on the host to link it again.",
+            "This environment was removed from T3 Connect. Link it again in Sharing & access on the host.",
           )}
         />
       ) : (
         <SettingsRow
           title={setting("t3-connect").title}
-          description={gt("Run `t3 connect link` on the host, then restart T3 Code there.")}
+          description={gt(
+            "Link this environment in Sharing & access on the host, then restart it.",
+          )}
         />
       )}
       {signedOut && showSwitch ? null : (

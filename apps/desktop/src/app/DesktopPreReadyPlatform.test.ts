@@ -54,6 +54,9 @@ vi.mock("node:fs", () => ({
   writeFileSync: writeFileSyncMock,
   copyFileSync: copyFileSyncMock,
   symlinkSync: symlinkSyncMock,
+  lstatSync: () => undefined,
+  realpathSync: { native: (path: string) => path },
+  readdirSync: () => [],
 }));
 
 vi.mock("node:child_process", () => ({

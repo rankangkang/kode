@@ -1422,6 +1422,25 @@ describe("DesktopUpdates under a managed policy", () => {
     ...policy,
   });
 
+  it.effect("does not check any update feed for an unpublished test build", () => {
+    const harness = makeHarness({
+      appVersion: "1.2.4-kode.20261201",
+      policy: managed({ feedUrl: "https://updates.example.com/kode" }),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        const state = yield* updates.getState;
+        assert.equal(state.status, "disabled");
+        assert.include(state.message ?? "", "preview builds");
+        assert.isFalse((yield* updates.check("menu")).checked);
+        assert.equal(harness.checkCount(), 0);
+        assert.equal(harness.listenerCount(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("never checks when updates are off", () => {
     const harness = makeHarness({ policy: managed({ mode: "off" }) });
 

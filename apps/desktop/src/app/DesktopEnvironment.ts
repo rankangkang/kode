@@ -4,12 +4,14 @@ import type {
   DesktopRuntimeArch,
   DesktopRuntimeInfo,
 } from "@t3tools/contracts";
+import { assertSeparateKodeHome, KODE_HOME_CONFLICT_MESSAGE } from "@t3tools/shared/kodeHome";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
@@ -28,6 +30,15 @@ export interface MakeDesktopEnvironmentInput {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
+}
+
+class DesktopHomeIsolationError extends Schema.TaggedError<DesktopHomeIsolationError>()(
+  "DesktopHomeIsolationError",
+  { cause: Schema.Defect() },
+) {
+  override get message() {
+    return KODE_HOME_CONFLICT_MESSAGE;
+  }
 }
 
 export class DesktopEnvironment extends Context.Service<
@@ -143,7 +154,11 @@ function resolveDesktopRuntimeInfo(input: {
 
 const make = Effect.fn("desktop.environment.make")(function* (
   input: MakeDesktopEnvironmentInput,
-): Effect.fn.Return<DesktopEnvironment["Service"], Config.ConfigError, Path.Path> {
+): Effect.fn.Return<
+  DesktopEnvironment["Service"],
+  Config.ConfigError | DesktopHomeIsolationError,
+  Path.Path
+> {
   const path = yield* Path.Path;
   const config = yield* DesktopConfig.DesktopConfig;
   const homeDirectory = input.homeDirectory;
@@ -161,6 +176,10 @@ const make = Effect.fn("desktop.environment.make")(function* (
     homeDirectory,
     joinPath: path.join,
     t3Home: config.t3Home,
+  });
+  yield* Effect.try({
+    try: () => assertSeparateKodeHome(baseDir, homeDirectory),
+    catch: (cause) => new DesktopHomeIsolationError({ cause }),
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;

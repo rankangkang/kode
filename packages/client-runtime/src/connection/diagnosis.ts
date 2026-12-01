@@ -112,6 +112,8 @@ function headline(
       return resolve(msg("{host} is waiting for someone to approve this device", { host }));
     case "outdated":
       return resolve(msg("{host} runs an older T3 Code", { host }));
+    case "ssh_environment_changed":
+      return resolve(msg("The SSH host for {host} now reaches a different environment", { host }));
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
     case "not_linked":
@@ -206,6 +208,14 @@ function steps(
     }
     case "outdated":
       return [resolve(msg("Update T3 Code on {host}.", { host }))];
+    case "ssh_environment_changed":
+      return [
+        resolve(
+          msg(
+            "Use Connect as new environment in Settings to pair it separately. The original environment and its data are kept.",
+          ),
+        ),
+      ];
     case "clock_skew":
       return [
         resolve(
