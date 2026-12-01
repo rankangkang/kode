@@ -28,10 +28,12 @@ New services bind to localhost only. Run `kode up --lan` (sets `T3CODE_LAN=true`
 
 ## Configure the service environment
 
+Kode tries port `3721` first. If it is busy, Kode picks an available port. Set `T3CODE_PORT` to require a specific port.
+
 Add `KEY=VALUE` entries to `service.env` in your T3 home directory (`~/.kode/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
 
 ```dotenv
-T3CODE_PORT=3773
+T3CODE_PORT=3721
 T3CODE_HOST=127.0.0.1
 ```
 

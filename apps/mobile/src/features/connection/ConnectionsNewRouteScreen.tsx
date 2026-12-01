@@ -1,3 +1,4 @@
+import { DEFAULT_BACKEND_PORT } from "@t3tools/shared/backendPort";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react-native";
 import { ListRow } from "../../components/ui/ListRow";
@@ -256,7 +257,7 @@ function PairingForm({
               <PairingInputRow
                 label={gt("Address")}
                 keyboardType="url"
-                placeholder="192.168.1.100:3773"
+                placeholder={`192.168.1.100:${DEFAULT_BACKEND_PORT}`}
                 value={hostInput}
                 onChangeText={handleHostChange}
               />
