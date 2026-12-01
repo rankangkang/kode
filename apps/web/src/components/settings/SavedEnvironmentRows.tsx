@@ -248,6 +248,9 @@ export function SavedBackendListRow({
   const routeCount = connectionRoutes(environment.entry).length;
   const subtitleText = [
     environmentTransportLabel(environment, connectedTarget, messages),
+    environment.entry.target._tag === "KodeConnectConnectionTarget"
+      ? environment.entry.target.source.serviceId
+      : null,
     // The headline below names the failure in full.
     diagnosis ? null : resumingServerUpdate ? gt("Restarting") : status.text,
     enabled && versionMismatch ? serverVersion : null,

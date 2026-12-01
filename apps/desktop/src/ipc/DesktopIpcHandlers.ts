@@ -1,6 +1,12 @@
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
+import {
+  setConnectRequest,
+  reserveConnectAuth,
+  receiveConnectAuth,
+  cancelConnectAuth,
+} from "./methods/connectAuth.ts";
 import { receiveProviderAuthCallback, cancelProviderAuthCallback } from "./methods/providerAuth.ts";
 import {
   appleSpeechAvailable,
@@ -14,7 +20,19 @@ import {
   readT3CodeAppearance,
   setClientSettings,
 } from "./methods/clientSettings.ts";
-import { getConnectionCatalog, setConnectionCatalog } from "./methods/connectionCatalog.ts";
+import {
+  getConnectionCatalog,
+  setConnectionCatalog,
+  connectCatalogV2Mode,
+  readConnectCatalogV2,
+  readLegacyConnectCatalog,
+  compareAndSetConnectCatalogV2,
+  markConnectCatalogMigrated,
+  createConnectProofKey,
+  loadConnectProofKey,
+  signConnectProof,
+  removeConnectProofKey,
+} from "./methods/connectionCatalog.ts";
 import {
   getHostEnvironmentId,
   getLocalEnvironmentEnabled,
@@ -129,6 +147,15 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(readT3CodeAppearance);
   yield* ipc.handle(setClientSettings);
   yield* ipc.handle(getConnectionCatalog);
+  yield* ipc.handle(connectCatalogV2Mode);
+  yield* ipc.handle(readConnectCatalogV2);
+  yield* ipc.handle(readLegacyConnectCatalog);
+  yield* ipc.handle(compareAndSetConnectCatalogV2);
+  yield* ipc.handle(markConnectCatalogMigrated);
+  yield* ipc.handle(createConnectProofKey);
+  yield* ipc.handle(loadConnectProofKey);
+  yield* ipc.handle(signConnectProof);
+  yield* ipc.handle(removeConnectProofKey);
   yield* ipc.handle(getSnapShotState);
   yield* ipc.handle(setupSnapShot);
   yield* ipc.handle(previewSnapShotConfig);
@@ -171,6 +198,10 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(showContextMenu);
   yield* ipc.handle(openExternal);
   yield* ipc.handle(readMedia);
+  yield* ipc.handle(setConnectRequest);
+  yield* ipc.handle(reserveConnectAuth);
+  yield* ipc.handle(receiveConnectAuth);
+  yield* ipc.handle(cancelConnectAuth);
   yield* ipc.handle(receiveProviderAuthCallback);
   yield* ipc.handle(cancelProviderAuthCallback);
   yield* ipc.handle(openSystemSettings);

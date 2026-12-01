@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Alert, AlertDescription } from "../ui/alert";
 import type { AuthSessionState } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -135,6 +136,11 @@ export function PairingRouteSurface({
         </div>
       </form>
 
+      <div className="mt-4">
+        <Button render={<Link to="/connect-services" />} size="sm" variant="outline">
+          <T>Manage Connect services</T>
+        </Button>
+      </div>
       <div className="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
         {describeSupportedMethods(auth.bootstrapMethods, messages)}
       </div>

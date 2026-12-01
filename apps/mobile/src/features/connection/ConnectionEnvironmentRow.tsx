@@ -143,6 +143,11 @@ export function ConnectionEnvironmentRow(props: {
               {props.environment.environmentLabel}
             </Text>
           </View>
+          {props.environment.connectServiceId ? (
+            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+              {props.environment.connectServiceId}
+            </Text>
+          ) : null}
           {!props.environment.isRelayManaged && props.environment.displayUrl.trim() ? (
             <Text className="text-xs text-foreground-muted" numberOfLines={1}>
               {props.environment.displayUrl}
@@ -227,7 +232,13 @@ export function ConnectionEnvironmentRow(props: {
               diagnosis={diagnosis}
             />
           ) : null}
-          {props.environment.isRelayManaged ? (
+          {props.environment.connectServiceId ? (
+            <Text className="text-sm text-foreground-muted">
+              {gt("Managed by {service}. Change the source in Connect services.", {
+                service: props.environment.connectServiceId,
+              })}
+            </Text>
+          ) : props.environment.isRelayManaged ? (
             <Text className="text-sm text-foreground-muted">
               {gt("Managed by {product}. Tunnel details update automatically.", {
                 product: "T3 Connect",
@@ -258,7 +269,7 @@ export function ConnectionEnvironmentRow(props: {
 
           {Platform.OS === "android" ? (
             <View className="flex-row items-center justify-end gap-2">
-              {props.environment.isRelayManaged ? null : (
+              {props.environment.isRelayManaged || props.environment.connectServiceId ? null : (
                 <View className="flex-1">
                   <Button
                     label={gt("Save")}
@@ -286,7 +297,7 @@ export function ConnectionEnvironmentRow(props: {
             </View>
           ) : (
             <View className="flex-row justify-end gap-2">
-              {props.environment.isRelayManaged ? null : (
+              {props.environment.isRelayManaged || props.environment.connectServiceId ? null : (
                 <Pressable
                   className="min-h-[42px] flex-1 flex-row items-center justify-center gap-1.5 rounded-[14px] bg-primary px-3.5 py-2.5 active:opacity-70"
                   onPress={handleSave}

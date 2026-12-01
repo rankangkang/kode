@@ -111,6 +111,7 @@ const persistedToken = (
   new TokenStore.RemoteDpopAccessToken({
     environmentId: input.environmentId ?? ENVIRONMENT_ID,
     accountId: "account-1",
+    relayUrl: "https://relay.example.test",
     label: DESCRIPTOR.label,
     endpoint: ENDPOINT,
     accessToken: input.accessToken ?? "cached-access-token",
@@ -615,6 +616,7 @@ describe("RemoteEnvironmentAuthorization", () => {
       const cached = new TokenStore.RemoteDpopAccessToken({
         environmentId: ENVIRONMENT_ID,
         accountId: "account-1",
+        relayUrl: "https://relay.example.test",
         label: DESCRIPTOR.label,
         endpoint: ENDPOINT,
         accessToken: "cached-access-token",
@@ -651,6 +653,7 @@ describe("RemoteEnvironmentAuthorization", () => {
       const cached = new TokenStore.RemoteDpopAccessToken({
         environmentId: ENVIRONMENT_ID,
         accountId: "account-1",
+        relayUrl: "https://relay.example.test",
         label: DESCRIPTOR.label,
         endpoint: ENDPOINT,
         accessToken: "cached-access-token",
@@ -751,6 +754,7 @@ describe("RemoteEnvironmentAuthorization", () => {
       const expired = new TokenStore.RemoteDpopAccessToken({
         environmentId: ENVIRONMENT_ID,
         accountId: "account-1",
+        relayUrl: "https://relay.example.test",
         label: DESCRIPTOR.label,
         endpoint: ENDPOINT,
         accessToken: "expired-access-token",
@@ -964,6 +968,7 @@ describe("RemoteEnvironmentAuthorization", () => {
       const cached = new TokenStore.RemoteDpopAccessToken({
         environmentId: ENVIRONMENT_ID,
         accountId: "account-1",
+        relayUrl: "https://relay.example.test",
         label: DESCRIPTOR.label,
         endpoint: ENDPOINT,
         accessToken: "invalid-access-token",
@@ -1004,6 +1009,7 @@ describe("RemoteEnvironmentAuthorization", () => {
       const cached = new TokenStore.RemoteDpopAccessToken({
         environmentId: ENVIRONMENT_ID,
         accountId: "account-1",
+        relayUrl: "https://relay.example.test",
         label: DESCRIPTOR.label,
         endpoint: ENDPOINT,
         accessToken: "cached-access-token",
@@ -1298,6 +1304,24 @@ describe("RemoteEnvironmentAuthorization", () => {
         expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
         expect(harness.fetch.calls).toHaveLength(2);
       }),
+  );
+
+  it.effect("rejects a prepared official credential after a login generation changes", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ initialToken: persistedToken(), responses: [] });
+      yield* Effect.gen(function* () {
+        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+        const initial = yield* remote.authorizeDpopHttp({ expectedEnvironmentId: ENVIRONMENT_ID });
+        const source = initial.httpAuthorization.relaySource!;
+        expect(source.relayUrl).toBe("https://relay.example.test");
+        yield* Ref.set(harness.session, Option.some({ accountId: "account-1" }));
+        const failure = yield* remote
+          .authorizeDpopHttp({ expectedEnvironmentId: ENVIRONMENT_ID, source })
+          .pipe(Effect.flip);
+        expect(failure).toMatchObject({ reason: "authentication" });
+        expect(yield* Ref.get(harness.bootstrapCalls)).toBe(0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect("renews a legacy unowned token once and reuses its account-bound replacement", () =>

@@ -1,8 +1,15 @@
 import { ClerkProvider, getClerkInstance } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { connectManagement } from "../../connection/connect";
 
-import { cloudAccountService, deactivateCloudRelayAccount } from "./cloudAccountService";
+import {
+  cloudAccountService,
+  deactivateCloudRelayAccount,
+  syncOfficialNotificationAccess,
+} from "./cloudAccountService";
 import { resolveCloudPublicConfig } from "./publicConfig";
 
 const cloudConfig = resolveCloudPublicConfig();
@@ -19,6 +26,18 @@ if (publishableKey) {
   deactivateCloudRelayAccount();
 }
 
+function OfficialNotificationGate({ children }: { readonly children: ReactNode }) {
+  const enabled = AsyncResult.getOrElse(
+    useAtomValue(connectManagement.officialEnabled),
+    () => null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sync the official adapter's persisted enablement with the native notification registration
+  useEffect(() => {
+    if (enabled !== null) syncOfficialNotificationAccess(enabled);
+  }, [enabled]);
+  return children;
+}
+
 export function CloudAuthProvider(props: { readonly children: ReactNode }) {
   if (!publishableKey) {
     return props.children;
@@ -26,7 +45,7 @@ export function CloudAuthProvider(props: { readonly children: ReactNode }) {
 
   return (
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-      {props.children}
+      <OfficialNotificationGate>{props.children}</OfficialNotificationGate>
     </ClerkProvider>
   );
 }

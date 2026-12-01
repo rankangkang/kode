@@ -1,3 +1,6 @@
+import { ConnectProofKeyId, ConnectProofKeyStore } from "@t3tools/client-runtime/platform";
+import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
+import * as Option from "effect/Option";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -22,6 +25,8 @@ export class CloudDpopError extends Schema.TaggedError<CloudDpopError>()("CloudD
 function cloudDpopError(message: string) {
   return (cause: unknown) => new CloudDpopError({ message, cause });
 }
+
+const isConnectProofKeyId = Schema.is(ConnectProofKeyId);
 
 const DpopPrivateJwkSchema = Schema.Struct({
   ...DpopPublicJwk.fields,
@@ -143,45 +148,57 @@ export const generateDpopProofKeyPair = Effect.fn("dpop.generateDpopProofKeyPair
   },
 );
 
+const readDpopProofKeyPair = Effect.fn("dpop.readDpopProofKeyPair")(function* (
+  storageKey: string,
+): Effect.fn.Return<DpopProofKeyPair | null, CloudDpopError> {
+  const stored = yield* Effect.tryPromise({
+    try: () => SecureStore.getItemAsync(storageKey),
+    catch: cloudDpopError(m(msg("Could not read the DPoP proof key."))),
+  });
+  if (stored === null) return null;
+  const storedPrivateJwk = yield* decodeDpopPrivateJwkJson(stored).pipe(
+    Effect.mapError(cloudDpopError(m(msg("Stored DPoP proof key is invalid.")))),
+  );
+  const { d, ...publicJwk } = storedPrivateJwk;
+  const matches = yield* Effect.tryPromise({
+    try: async () =>
+      (await nativeDpopKeys()).dpopKeyMatches(
+        base64UrlToBytes(d),
+        uncompressedPublicKeyFromJwk(publicJwk),
+      ),
+    catch: cloudDpopError(m(msg("Stored DPoP proof key is invalid."))),
+  });
+  if (!matches) {
+    return yield* new CloudDpopError({ message: m(msg("Stored DPoP proof key is invalid.")) });
+  }
+  return { privateJwk: storedPrivateJwk, publicJwk };
+});
+
+const createDpopProofKeyPair = Effect.fn("dpop.createDpopProofKeyPair")(function* (
+  storageKey: string,
+) {
+  const generated = yield* generateDpopProofKeyPair();
+  const encoded = yield* encodeDpopPrivateJwkJson(generated.privateJwk).pipe(
+    Effect.mapError(cloudDpopError(m(msg("Could not encode the DPoP proof key.")))),
+  );
+  yield* Effect.tryPromise({
+    try: () => SecureStore.setItemAsync(storageKey, encoded),
+    catch: cloudDpopError(m(msg("Could not store the DPoP proof key."))),
+  });
+  return generated;
+});
+
 export const loadOrCreateDpopProofKeyPair = Effect.fn("dpop.loadOrCreateDpopProofKeyPair")(
   function* (): Effect.fn.Return<DpopProofKeyPair, CloudDpopError> {
-    const stored = yield* Effect.tryPromise({
-      try: () => SecureStore.getItemAsync(DPOP_PROOF_KEY_STORAGE_KEY),
-      catch: cloudDpopError(m(msg("Could not read the DPoP proof key."))),
-    });
-    if (stored) {
-      const storedPrivateJwk = yield* decodeDpopPrivateJwkJson(stored).pipe(
-        Effect.mapError(cloudDpopError(m(msg("Stored DPoP proof key is invalid.")))),
-      );
-      const { d, ...publicJwk } = storedPrivateJwk;
-      const matches = yield* Effect.tryPromise({
-        try: async () =>
-          (await nativeDpopKeys()).dpopKeyMatches(
-            base64UrlToBytes(d),
-            uncompressedPublicKeyFromJwk(publicJwk),
-          ),
-        catch: cloudDpopError(m(msg("Stored DPoP proof key is invalid."))),
-      });
-      if (!matches) {
-        return yield* new CloudDpopError({ message: m(msg("Stored DPoP proof key is invalid.")) });
-      }
-      return { privateJwk: storedPrivateJwk, publicJwk };
-    }
-    const generated = yield* generateDpopProofKeyPair();
-    const encodedPrivateJwk = yield* encodeDpopPrivateJwkJson(generated.privateJwk).pipe(
-      Effect.mapError(cloudDpopError(m(msg("Could not encode the DPoP proof key.")))),
+    return (
+      (yield* readDpopProofKeyPair(DPOP_PROOF_KEY_STORAGE_KEY)) ??
+      (yield* createDpopProofKeyPair(DPOP_PROOF_KEY_STORAGE_KEY))
     );
-    yield* Effect.tryPromise({
-      try: () => SecureStore.setItemAsync(DPOP_PROOF_KEY_STORAGE_KEY, encodedPrivateJwk),
-      catch: cloudDpopError(m(msg("Could not store the DPoP proof key."))),
-    });
-    return generated;
   },
 );
 
 /** The installation's DPoP key, signing with the platform's P-256. */
-export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* () {
-  const keyPair = yield* loadOrCreateDpopProofKeyPair();
+const proofKeyFromPair = Effect.fn("dpop.proofKeyFromPair")(function* (keyPair: DpopProofKeyPair) {
   const privateKey = yield* Effect.try({
     try: () => base64UrlToBytes(keyPair.privateJwk.d),
     catch: cloudDpopError(m(msg("Could not import DPoP private key."))),
@@ -196,3 +213,51 @@ export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(funct
       }),
   } satisfies DpopProof.DpopProofKey;
 });
+
+export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* () {
+  return yield* proofKeyFromPair(yield* loadOrCreateDpopProofKeyPair());
+});
+
+export const CONNECT_PROOF_KEY_PREFIX = "t3code.connect-proof-key.v2.";
+
+const connectKeyFailure = () =>
+  new ConnectionBlockedError({
+    reason: "authentication",
+    detail: "The saved Connect proof key is unavailable. Sign in again.",
+  });
+const connectKeyStorageName = (keyId: string) =>
+  isConnectProofKeyId(keyId)
+    ? Effect.succeed(CONNECT_PROOF_KEY_PREFIX + keyId)
+    : Effect.fail(connectKeyFailure());
+
+export const makeConnectProofKeyStore = (): ConnectProofKeyStore["Service"] => {
+  const load = Effect.fn("mobile.connectProofKeys.load")(function* (keyId: string) {
+    const keyPair = yield* readDpopProofKeyPair(yield* connectKeyStorageName(keyId)).pipe(
+      Effect.mapError(connectKeyFailure),
+    );
+    return keyPair === null
+      ? Option.none<DpopProof.DpopProofKey>()
+      : Option.some(yield* proofKeyFromPair(keyPair).pipe(Effect.mapError(connectKeyFailure)));
+  });
+  return ConnectProofKeyStore.of({
+    create: Effect.gen(function* () {
+      const keyId = ExpoCrypto.randomUUID();
+      yield* createDpopProofKeyPair(yield* connectKeyStorageName(keyId)).pipe(
+        Effect.mapError(connectKeyFailure),
+      );
+      const saved = yield* load(keyId);
+      if (Option.isNone(saved)) return yield* connectKeyFailure();
+      return { keyId, key: saved.value };
+    }),
+    load,
+    remove: Effect.fn("ConnectProofKeyStore.remove")(function* (keyId) {
+      const name = yield* connectKeyStorageName(keyId);
+      yield* Effect.tryPromise({
+        try: () => SecureStore.deleteItemAsync(name),
+        catch: connectKeyFailure,
+      });
+    }),
+  });
+};
+
+export const connectProofKeyLayer = Layer.succeed(ConnectProofKeyStore, makeConnectProofKeyStore());

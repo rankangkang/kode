@@ -102,6 +102,12 @@ export const RevokeAuthSessionsByProofKeyInput = Schema.Struct({
 });
 export type RevokeAuthSessionsByProofKeyInput = typeof RevokeAuthSessionsByProofKeyInput.Type;
 
+const RevokeAuthSessionsBySourceInput = Schema.Struct({
+  subject: Schema.String,
+  proofKeyThumbprint: Schema.optionalKey(Schema.String),
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+
 export const SetAuthSessionLastConnectedAtInput = Schema.Struct({
   sessionId: AuthSessionId,
   lastConnectedAt: Schema.DateTimeUtcFromString,
@@ -142,6 +148,9 @@ export class AuthSessionRepository extends Context.Service<
     readonly getProofKeyThumbprint: (
       input: GetAuthSessionByIdInput,
     ) => Effect.Effect<Option.Option<string>, AuthSessionRepositoryError>;
+    readonly revokeBySource: (
+      input: typeof RevokeAuthSessionsBySourceInput.Type,
+    ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
     readonly revokeByProofKey: (
       input: RevokeAuthSessionsByProofKeyInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
@@ -402,6 +411,20 @@ export const make = Effect.gen(function* () {
       `,
   });
 
+  const revokeBySourceRows = SqlSchema.findAll({
+    Request: RevokeAuthSessionsBySourceInput,
+    Result: Schema.Struct({ sessionId: AuthSessionId }),
+    execute: ({ subject, proofKeyThumbprint, revokedAt }) =>
+      sql`
+        UPDATE auth_sessions
+        SET revoked_at = ${revokedAt}
+        WHERE subject = ${subject}
+          AND (${proofKeyThumbprint ?? null} IS NULL OR proof_key_thumbprint = ${proofKeyThumbprint ?? null})
+          AND revoked_at IS NULL
+        RETURNING session_id AS "sessionId"
+      `,
+  });
+
   const revokeOtherSessionRows = SqlSchema.findAll({
     Request: RevokeOtherAuthSessionsInput,
     Result: Schema.Struct({ sessionId: AuthSessionId }),
@@ -597,6 +620,16 @@ export const make = Effect.gen(function* () {
     revokeAllExcept,
     setLastConnectedAt,
     getProofKeyThumbprint,
+    revokeBySource: (input) =>
+      revokeBySourceRows(input).pipe(
+        Effect.map((rows) => rows.map((row) => row.sessionId)),
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthSessionRepository.revokeBySource:query",
+            "AuthSessionRepository.revokeBySource:decodeRows",
+          ),
+        ),
+      ),
     revokeByProofKey,
   } satisfies AuthSessionRepository["Service"];
 });

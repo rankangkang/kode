@@ -1,4 +1,5 @@
 import {
+  ConnectCatalogStore,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   removeConnectionFromCatalog,
@@ -24,6 +25,7 @@ import * as Option from "effect/Option";
 
 import { mobileThreadTriageOutboxStore } from "../state/thread-triage-outbox-storage";
 import * as CatalogStore from "./catalog-store";
+import { resolveCloudPublicConfig } from "../features/cloud/publicConfig";
 
 function targetPersistenceError(
   operation:
@@ -43,7 +45,7 @@ function targetPersistenceError(
 
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
-    const catalog = yield* CatalogStore.make();
+    const catalog = yield* CatalogStore.make(resolveCloudPublicConfig().relay.url);
     const githubRoutingPermissions = yield* makePullRequestRoutingPermissions({
       read: catalog.read.pipe(Effect.map((document) => document.githubRoutingPermissions ?? [])),
       write: (githubRoutingPermissions) =>
@@ -161,6 +163,7 @@ export const layer = Layer.effectContext(
         })),
     });
     return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
+      Context.add(ConnectCatalogStore, catalog.store),
       Context.add(PullRequestRoutingPermissions, githubRoutingPermissions),
       Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),

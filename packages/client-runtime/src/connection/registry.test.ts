@@ -2278,6 +2278,30 @@ describe("EnvironmentRegistry routes", () => {
     }),
   );
 
+  it.effect(
+    "removing the selected managed source leaves a differently authorized saved route switched off",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(
+          [RELAY_TARGET, LAN_TARGET],
+          [LAN_PROFILE],
+          [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+        );
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.removeRelayEnvironments();
+          const saved = (yield* SubscriptionRef.get(registry.entries)).get(
+            LAN_TARGET.environmentId,
+          )!;
+          expect(saved.target).toEqual(LAN_TARGET);
+          expect(saved.enabled).toBe(false);
+          expect((yield* Ref.get(harness.storedCredentials)).get(LAN_TARGET.connectionId)).toEqual(
+            BEARER_CREDENTIAL,
+          );
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
+
   it.effect("reorders routes and rejects an order that drops one", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness(

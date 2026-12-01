@@ -205,6 +205,30 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   dismissSnapShotAnimation: (id) =>
     ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
   acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
+  connectAuth: {
+    setRequestActive: (url, active) =>
+      ipcRenderer.invoke(IpcChannels.SET_CONNECT_REQUEST_ACTIVE_CHANNEL, { url, active }),
+    reserve: () => ipcRenderer.invoke(IpcChannels.RESERVE_CONNECT_AUTH_CHANNEL),
+    receive: (input) => ipcRenderer.invoke(IpcChannels.RECEIVE_CONNECT_AUTH_CHANNEL, input),
+    cancel: (id) => ipcRenderer.invoke(IpcChannels.CANCEL_CONNECT_AUTH_CHANNEL, id),
+  },
+  connectStorageV2: {
+    mode: () => ipcRenderer.invoke(IpcChannels.CONNECT_CATALOG_V2_MODE_CHANNEL),
+    readCatalog: () => ipcRenderer.invoke(IpcChannels.READ_CONNECT_CATALOG_V2_CHANNEL),
+    readLegacy: () => ipcRenderer.invoke(IpcChannels.READ_LEGACY_CONNECT_CATALOG_CHANNEL),
+    compareAndSet: (expected, next, sshTunnelClaim) =>
+      ipcRenderer.invoke(IpcChannels.CAS_CONNECT_CATALOG_V2_CHANNEL, {
+        expected,
+        next,
+        ...(sshTunnelClaim === undefined ? {} : { sshTunnelClaim }),
+      }),
+    markMigrated: () => ipcRenderer.invoke(IpcChannels.MARK_CONNECT_CATALOG_V2_CHANNEL),
+    createKey: () => ipcRenderer.invoke(IpcChannels.CREATE_CONNECT_PROOF_KEY_CHANNEL),
+    loadKey: (keyId) => ipcRenderer.invoke(IpcChannels.LOAD_CONNECT_PROOF_KEY_CHANNEL, keyId),
+    sign: (keyId, input) =>
+      ipcRenderer.invoke(IpcChannels.SIGN_CONNECT_PROOF_CHANNEL, { keyId, input }),
+    removeKey: (keyId) => ipcRenderer.invoke(IpcChannels.REMOVE_CONNECT_PROOF_KEY_CHANNEL, keyId),
+  },
   getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
   setConnectionCatalog: (catalog, sshTunnelClaim) =>
     ipcRenderer.invoke(

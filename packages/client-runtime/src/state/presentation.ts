@@ -211,6 +211,7 @@ export interface EnvironmentConnectionSummary {
   readonly environmentLabel: string;
   readonly displayUrl: string;
   readonly isRelayManaged: boolean;
+  readonly connectServiceId?: string;
   readonly isEnabled: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
@@ -228,6 +229,9 @@ export function projectEnvironmentConnectionSummary(
     environmentLabel: environment.entry.target.label,
     displayUrl: connectionCatalogDisplayUrl(environment.entry) ?? "",
     isRelayManaged: hasRelayRoute(environment.entry),
+    ...(environment.entry.target._tag === "KodeConnectConnectionTarget"
+      ? { connectServiceId: environment.entry.target.source.serviceId }
+      : {}),
     isEnabled: environment.entry.enabled,
     connectionState: environment.connection.phase,
     connectionError: environment.connection.error,
@@ -283,6 +287,7 @@ export function createEnvironmentSummaryAtoms(input: {
         previous.environmentLabel === next.environmentLabel &&
         previous.displayUrl === next.displayUrl &&
         previous.isRelayManaged === next.isRelayManaged &&
+        previous.connectServiceId === next.connectServiceId &&
         previous.isEnabled === next.isEnabled &&
         previous.connectionState === next.connectionState &&
         previous.connectionError === next.connectionError &&

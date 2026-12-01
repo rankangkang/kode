@@ -5,8 +5,33 @@ import type * as Electron from "electron";
 // `*://` matches only http and https, so WebSocket schemes are listed separately.
 const REMOTE_REQUEST_URL_PATTERNS = ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"];
 
+type RequestFrame = Pick<Electron.WebFrameMain, "routingId">;
+const controlPlaneRequests = new WeakMap<RequestFrame, Map<string, number>>();
+
+export function setConnectRequestActive(frame: RequestFrame, url: string, active: boolean) {
+  let requests = controlPlaneRequests.get(frame);
+  if (!requests) {
+    if (!active) return;
+    requests = new Map();
+    controlPlaneRequests.set(frame, requests);
+  }
+  const count = requests.get(url) ?? 0;
+  if (active) requests.set(url, count + 1);
+  else if (count > 1) requests.set(url, count - 1);
+  else requests.delete(url);
+}
+
+export function clearConnectRequests(frame: RequestFrame) {
+  controlPlaneRequests.delete(frame);
+}
+
+export function hasActiveConnectRequest(frame: RequestFrame, url: string) {
+  return controlPlaneRequests.get(frame)?.has(url) === true;
+}
+
 export interface MainWindowRequestHeaderPolicy {
   readonly desktopOrigin: string;
+  readonly isConnectRequest?: (url: string) => boolean;
   readonly mainWebContentsId: number;
   readonly clerkFrontendApiHostname?: string | undefined;
   readonly devServerOrigin?: string | undefined;
@@ -99,7 +124,11 @@ export function stripDesktopOriginHeaders(
   }
 
   const parsedUrl = URL.parse(details.url);
-  if (parsedUrl === null || shouldPreserveOriginHeader(policy, parsedUrl)) {
+  if (
+    parsedUrl === null ||
+    policy.isConnectRequest?.(parsedUrl.href) ||
+    shouldPreserveOriginHeader(policy, parsedUrl)
+  ) {
     return undefined;
   }
 

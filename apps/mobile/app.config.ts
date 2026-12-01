@@ -115,6 +115,9 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 }
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
+const connectScheme =
+  "com.cmkk.kode-connect" +
+  (APP_VARIANT === "development" ? "-dev" : APP_VARIANT === "preview" ? "-preview" : "");
 const hostedAppHost = repoEnv.KODE_HOSTED_APP_HOST?.trim();
 const authHost = repoEnv.KODE_AUTH_HOST?.trim();
 const easProjectId = repoEnv.KODE_EAS_PROJECT_ID?.trim();
@@ -242,7 +245,7 @@ const config: ExpoConfig = {
   slug: "kode",
   description: "An unofficial fork of T3 Code, not affiliated with T3 Tools, Inc.",
   platforms: ["ios", "android"],
-  scheme: variant.scheme,
+  scheme: [variant.scheme, connectScheme],
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.4.0",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
@@ -492,6 +495,7 @@ const config: ExpoConfig = {
   ],
   extra: {
     appVariant: APP_VARIANT,
+    connectScheme,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,

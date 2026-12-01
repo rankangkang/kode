@@ -2,6 +2,8 @@ import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/con
 import { RelayEnvironmentEndpointFailure } from "@t3tools/contracts/relay";
 import * as Schema from "effect/Schema";
 
+import type { CloudSessionIdentity } from "../platform/capabilities.ts";
+import { KodeConnectRouteReference } from "../connect/source.ts";
 import { MarkedText } from "../errors/translatable.ts";
 
 const ConnectionTargetBase = {
@@ -33,6 +35,14 @@ export class RelayConnectionTarget extends Schema.TaggedClass<RelayConnectionTar
   },
 ) {}
 
+export class KodeConnectConnectionTarget extends Schema.TaggedClass<KodeConnectConnectionTarget>()(
+  "KodeConnectConnectionTarget",
+  {
+    ...ConnectionTargetBase,
+    ...KodeConnectRouteReference,
+  },
+) {}
+
 export class SshConnectionTarget extends Schema.TaggedClass<SshConnectionTarget>()(
   "SshConnectionTarget",
   {
@@ -45,6 +55,7 @@ export const ConnectionTarget = Schema.Union([
   PrimaryConnectionTarget,
   BearerConnectionTarget,
   RelayConnectionTarget,
+  KodeConnectConnectionTarget,
   SshConnectionTarget,
 ]);
 export type ConnectionTarget = typeof ConnectionTarget.Type;
@@ -155,7 +166,14 @@ export type PreparedHttpAuthorization =
       readonly expiresAtEpochMs: number;
       /** Set when the token renews directly with the host instead of through T3 Connect. */
       readonly directConnection?: DirectDpopConnection;
+      readonly relaySource?: RelayAuthorizationSource;
     };
+
+export interface RelayAuthorizationSource {
+  readonly relayUrl: string;
+  readonly identity: CloudSessionIdentity;
+  readonly proofKeyThumbprint: string;
+}
 
 export interface DirectDpopConnection {
   /** The credential store key. */
@@ -170,6 +188,7 @@ export interface PreparedConnection {
   readonly socketUrl: string;
   readonly httpAuthorization: PreparedHttpAuthorization | null;
   readonly target: ConnectionTarget;
+  readonly authorityKey?: string;
   /** What the server said about itself while this connection was prepared. */
   readonly descriptor?: ExecutionEnvironmentDescriptor;
 }

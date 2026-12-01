@@ -1,7 +1,15 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+// @effect-diagnostics nodeBuiltinImport:off - Independent AES-GCM keyring fixture and ES256 verification.
+import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ConnectionCatalogDocument } from "@t3tools/client-runtime/platform";
+import {
+  ConnectionCatalogDocument,
+  makeConnectCatalogStore,
+  updateLegacyConnections,
+  removeConnectionFromCatalog,
+} from "@t3tools/client-runtime/platform";
+import * as NodeCrypto from "node:crypto";
+import baseline from "../../../../packages/client-runtime/src/connect/legacyCatalog.fixture.json" with { type: "json" };
 import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -61,6 +69,7 @@ function layerFor(
   encryptionAvailable = true,
   key: Ref.Ref<string> | null = null,
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = NodeServices.layer,
+  safeStorageLayer = layerSafeStorageFor(encryptionAvailable, key),
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
@@ -77,12 +86,12 @@ function layerFor(
       Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ T3CODE_HOME: baseDir })),
     ),
   );
-  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, key);
+  const layerSafeStorage = safeStorageLayer;
   const layerDependencies = Layer.mergeAll(
     layerEnvironment,
     layerSafeStorage,
     NodeServices.layer,
-    NodeCrypto.layer,
+    EffectNodeCrypto.layer,
     fileSystemLayer,
   );
   const layerSavedEnvironments = DesktopSavedEnvironments.layer.pipe(
@@ -127,6 +136,7 @@ describe("DesktopConnectionCatalogStore", () => {
     withStore(
       Effect.gen(function* () {
         const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+        assert.equal(yield* store.storageMode, "legacy");
         assert.isFalse(yield* store.set("{}"));
         assert.deepStrictEqual(yield* store.get, Option.none());
       }),
@@ -494,5 +504,123 @@ describe("DesktopConnectionCatalogStore", () => {
       assert.isTrue(backups[0]?.endsWith(".undecryptable"));
       assert.deepStrictEqual(yield* store.get, Option.some(emptyCatalog));
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("Desktop Connect v2 secure directory", () => {
+  const legacyRaw = JSON.stringify(baseline);
+  it.effect(
+    "migrates encrypted v1 records, keeps old writes isolated, and restores independently signed keys after reopening",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const base = yield* fs.makeTempDirectoryScoped({ prefix: "kode-desktop-v2-" });
+        const encryptionKey = NodeCrypto.randomBytes(32);
+        const safeStorageLayer = Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
+          isEncryptionAvailable: Effect.succeed(true),
+          selectedStorageBackend: Effect.succeedNone,
+          encryptString: (value) =>
+            Effect.sync(() => {
+              const iv = NodeCrypto.randomBytes(12);
+              const cipher = NodeCrypto.createCipheriv("aes-256-gcm", encryptionKey, iv);
+              return Buffer.concat([
+                iv,
+                cipher.update(value, "utf8"),
+                cipher.final(),
+                cipher.getAuthTag(),
+              ]);
+            }),
+          decryptString: (data) =>
+            Effect.try({
+              try: () => {
+                const bytes = Buffer.from(data);
+                const decipher = NodeCrypto.createDecipheriv(
+                  "aes-256-gcm",
+                  encryptionKey,
+                  bytes.subarray(0, 12),
+                );
+                decipher.setAuthTag(bytes.subarray(-16));
+                return Buffer.concat([
+                  decipher.update(bytes.subarray(12, -16)),
+                  decipher.final(),
+                ]).toString("utf8");
+              },
+              catch: (cause) => new ElectronSafeStorage.ElectronSafeStorageDecryptError({ cause }),
+            }),
+        });
+        const open = () =>
+          DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+            Effect.provide(layerFor(base, true, null, NodeServices.layer, safeStorageLayer)),
+          );
+        const first = yield* open();
+        yield* first.set(legacyRaw);
+        const catalog = makeConnectCatalogStore(
+          {
+            read: first.readV2,
+            readLegacy: first.readLegacyForV2,
+            compareAndSet: (expected, next) => first.compareAndSetV2(expected, next),
+            markMigrated: first.markMigratedV2,
+          },
+          null,
+        );
+        const imported = yield* catalog.read;
+        assert.lengthOf(imported.connections.targets, 4);
+        assert.lengthOf(imported.connections.credentials, 3);
+        assert.isTrue((yield* first.readV2).migrated);
+        const a = yield* first.createConnectKey;
+        const b = yield* first.createConnectKey;
+        assert.notDeepEqual(a.publicJwk, b.publicJwk);
+        const file = path.join(base, "userdata", "connection-catalog-v2.json");
+        const ciphertext = yield* fs.readFileString(file);
+        assert.notInclude(ciphertext, "fixture-direct-dpop");
+        assert.notInclude(ciphertext, "fixture-ssh");
+        yield* catalog.update((document) =>
+          updateLegacyConnections(
+            document,
+            removeConnectionFromCatalog(
+              document.connections,
+              EnvironmentId.make("baseline-direct"),
+            ),
+          ),
+        );
+        yield* first.set(legacyRaw);
+        const reopened = yield* open();
+        assert.deepEqual(yield* reopened.get, Option.some(legacyRaw));
+        const migrated = makeConnectCatalogStore(
+          {
+            read: reopened.readV2,
+            readLegacy: reopened.readLegacyForV2,
+            compareAndSet: (expected, next) => reopened.compareAndSetV2(expected, next),
+            markMigrated: reopened.markMigratedV2,
+          },
+          null,
+        );
+        assert.lengthOf((yield* migrated.read).connections.targets, 2);
+        assert.deepEqual(yield* reopened.loadConnectKey(a.keyId), a.publicJwk);
+        const input = new TextEncoder().encode("test Connect proof");
+        const signature = yield* reopened.signConnectProof(a.keyId, input);
+        const publicKey = NodeCrypto.createPublicKey({ key: a.publicJwk, format: "jwk" });
+        assert.isTrue(
+          NodeCrypto.verify(
+            "sha256",
+            input,
+            { key: publicKey, dsaEncoding: "ieee-p1363" },
+            signature,
+          ),
+        );
+        yield* reopened.removeConnectKey(a.keyId);
+        assert.isNull(yield* reopened.loadConnectKey(a.keyId));
+        assert.deepEqual(yield* reopened.loadConnectKey(b.keyId), b.publicJwk);
+        const current = (yield* reopened.readV2).raw;
+        yield* Effect.flip(reopened.compareAndSetV2(current, '{"schemaVersion":99}'));
+        assert.equal((yield* reopened.readV2).raw, current);
+        assert.isFalse(yield* reopened.compareAndSetV2("stale snapshot", current!));
+        const locked = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+          Effect.provide(layerFor(base, false)),
+        );
+        assert.equal(yield* locked.storageMode, "v2");
+        yield* Effect.flip(locked.readV2);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

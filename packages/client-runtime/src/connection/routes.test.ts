@@ -251,21 +251,26 @@ describe("learned routes", () => {
     ).toBeNull();
   });
 
-  it("leaves user routes alone and does not learn an address already saved", () => {
+  it("keeps an independently paired address and a managed route to that address distinct", () => {
     const entry: ConnectionCatalogEntry = {
       target: LAN.target,
       profile: LAN.profile,
       alternateRoutes: [RELAY],
       enabled: true,
     };
-    expect(
-      mergeLearnedRoutes({
-        entry,
-        activeRoute: RELAY,
-        reported: [{ httpBaseUrl: "http://192.168.1.10:3773" }],
-        allowInsecure: true,
-      }),
-    ).toBeNull();
+    const routes = mergeLearnedRoutes({
+      entry,
+      activeRoute: RELAY,
+      reported: [{ httpBaseUrl: "http://192.168.1.10:3773" }],
+      allowInsecure: true,
+    })!;
+    expect(ids(routes)).toEqual([
+      "lan",
+      `learned:${ENVIRONMENT_ID}:http://192.168.1.10:3773`,
+      "relay",
+    ]);
+    expect(profileOf(routes[1]!)).toMatchObject({ authorization: "t3-connect" });
+    expect(ids(routesAfterRemoving(routes, "relay"))).toEqual(["lan"]);
     expect(
       mergeLearnedRoutes({ entry, activeRoute: RELAY, reported: [], allowInsecure: true }),
     ).toBeNull();
@@ -313,7 +318,7 @@ describe("learned routes", () => {
     const stale = learned(`learned:${ENVIRONMENT_ID}:${lanOrigin}@public`, `${lanOrigin}/`);
     const entry = entryWithRoutes(relayOnly, [stale, PUBLIC, RELAY]);
     expect(sendsTokenInClear([stale, PUBLIC, RELAY], stale)).toBe(true);
-    expect(ids(usableRoutes(entry))).toEqual(["public", "relay"]);
+    expect(ids(usableRoutes(entry))).toEqual(["public"]);
     const routes = mergeLearnedRoutes({
       entry,
       activeRoute: RELAY,
@@ -321,8 +326,8 @@ describe("learned routes", () => {
       allowInsecure: true,
     });
     // The stale route is gone; the address is learned again with T3 Connect's credential.
-    expect(ids(routes)).toEqual([`learned:${ENVIRONMENT_ID}:${lanOrigin}`, "public", "relay"]);
-    expect(profileOf(routes![0]!)).toMatchObject({ authorization: "t3-connect" });
+    expect(ids(routes)).toEqual(["public", `learned:${ENVIRONMENT_ID}:${lanOrigin}`, "relay"]);
+    expect(profileOf(routes![1]!)).toMatchObject({ authorization: "t3-connect" });
   });
 
   it("keeps plain HTTP routes that don't borrow the active HTTPS-paired token", () => {

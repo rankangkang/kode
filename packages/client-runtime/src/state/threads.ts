@@ -1,3 +1,4 @@
+import { authorityScopedAtom, followAuthorityStream } from "./environmentAuthority.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
@@ -49,7 +50,6 @@ import {
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
-import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
 import {
@@ -200,6 +200,7 @@ interface ThreadResumeSnapshot {
 }
 
 interface ThreadResumeCache {
+  authority?: string | undefined;
   snapshot: ThreadResumeSnapshot | undefined;
   owner: object | undefined;
 }
@@ -265,6 +266,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  const authority =
+    supervisor.authorityKey ??
+    (supervisor.target._tag === "KodeConnectConnectionTarget"
+      ? supervisor.target.selectionId
+      : undefined);
+  if (resumeCache && resumeCache.authority !== authority) {
+    resumeCache.owner = undefined;
+    resumeCache.snapshot = undefined;
+    resumeCache.authority = authority;
+  }
   const candidate = resumeCache?.snapshot;
   const retained =
     candidate &&
@@ -1275,10 +1286,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 function threadStateChanges(
   environmentId: EnvironmentIdType,
   threadId: ThreadIdType,
-  resumeCache?: ThreadResumeCache,
+  resumeCache: ThreadResumeCache | undefined,
+  authority: string,
 ) {
-  return followStreamInEnvironment(
+  return followAuthorityStream(
     environmentId,
+    authority,
     Stream.unwrap(
       makeEnvironmentThreadState(threadId, resumeCache).pipe(Effect.map(SubscriptionRef.changes)),
     ),
@@ -1296,24 +1309,24 @@ export function createEnvironmentThreadStateAtoms<R, E>(
 ) {
   // Cache definitions must outlive collectible live-atom definitions. The
   // registry retains these nodes without retaining environment or RPC scopes.
-  const resumeFamily = Atom.family((key: string) =>
+  const resumeFamily = Atom.family(([key, authority]: readonly [string, string]) =>
     Atom.make((): ThreadResumeCache => ({
       snapshot: undefined,
       owner: undefined,
     })).pipe(
       Atom.setIdleTTL(THREAD_SNAPSHOT_IDLE_TTL_MS),
-      Atom.withLabel(`environment-thread-resume:${key}`),
+      Atom.withLabel(`environment-thread-resume:${key}:${authority}`),
     ),
   );
-  const family = Atom.family((key: string) => {
+  const family = Atom.family(([key, authority]: readonly [string, string]) => {
     const { environmentId, threadId } = parseThreadKey(key);
-    const resumeAtom = resumeFamily(key);
+    const resumeAtom = resumeFamily([key, authority]);
     return runtime
       .atom(
         (get) => {
           get.mount(resumeAtom);
           const resume = get.once(resumeAtom);
-          const live = threadStateChanges(environmentId, threadId, resume);
+          const live = threadStateChanges(environmentId, threadId, resume, authority);
           return resume.snapshot === undefined
             ? live
             : Stream.concat(Stream.succeed(cachedThreadState(resume.snapshot.state)), live);
@@ -1325,9 +1338,14 @@ export function createEnvironmentThreadStateAtoms<R, E>(
       .pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-state:${key}`));
   });
 
+  const scoped = Atom.family((key: string) =>
+    authorityScopedAtom(runtime, parseThreadKey(key).environmentId, (authority) =>
+      family([key, authority]),
+    ),
+  );
   return {
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
-      family(threadKey({ environmentId, threadId })),
+      scoped(threadKey({ environmentId, threadId })),
   };
 }
 

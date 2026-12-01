@@ -29,7 +29,48 @@ import { resolveRelayClerkTokenOptions } from "./publicConfig";
 
 type ClerkInstance = ReturnType<typeof getClerkInstance>;
 
+let notificationAccount: { accountId: string; tokenProvider: () => Promise<string | null> } | null =
+  null;
+let notificationAccess: boolean | null = null;
+let notificationTransition = Promise.resolve();
+
+function attachOfficialNotifications() {
+  const account = notificationAccount;
+  if (!account || notificationAccess !== true) return;
+  void notificationTransition.then(() => {
+    if (notificationAccount === account && notificationAccess === true)
+      setAgentAwarenessRelayTokenProvider(account.tokenProvider, account.accountId);
+  });
+}
+
+function detachOfficialNotifications() {
+  const account = notificationAccount;
+  setAgentAwarenessRelayTokenProvider(null);
+  if (account) {
+    notificationTransition = notificationTransition
+      .then(async () => {
+        await runtime.runPromise(
+          unregisterAgentAwarenessDeviceForCurrentUser(async () => {
+            if (notificationAccount !== account) return null;
+            const token = await account.tokenProvider();
+            return notificationAccount === account ? token : null;
+          }),
+        );
+      })
+      .catch(() => undefined);
+  }
+}
+
+/** Connection enablement gates the official notification registration, not the Clerk account. */
+export function syncOfficialNotificationAccess(enabled: boolean) {
+  if (notificationAccess === enabled) return;
+  notificationAccess = enabled;
+  if (enabled) attachOfficialNotifications();
+  else detachOfficialNotifications();
+}
+
 export function deactivateCloudRelayAccount(): void {
+  notificationAccount = null;
   setAgentAwarenessRelayTokenProvider(null);
   setManagedRelaySession(appAtomRegistry, null);
 }
@@ -38,7 +79,9 @@ export function activateCloudRelayAccount(
   accountId: string,
   tokenProvider: () => Promise<string | null>,
 ): void {
-  setAgentAwarenessRelayTokenProvider(tokenProvider, accountId);
+  notificationAccount = { accountId, tokenProvider };
+  if (notificationAccess === false) detachOfficialNotifications();
+  else attachOfficialNotifications();
   setManagedRelaySession(appAtomRegistry, {
     accountId,
     readClerkToken: tokenProvider,
@@ -86,6 +129,7 @@ export const cloudAccountService = createCloudAccountService<ClerkInstance>({
   // Detaching is not a sign-out: the user is usually still signed in, so keep
   // lock-screen activities and the persisted registration for the next attach.
   detach: () => {
+    notificationAccount = null;
     releaseAgentAwarenessRelayTokenProvider();
     setManagedRelaySession(appAtomRegistry, null);
   },

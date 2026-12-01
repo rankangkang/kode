@@ -93,6 +93,7 @@ import {
   RELAY_URL_SECRET,
 } from "./config.ts";
 import { EnvironmentSigningKey } from "./environmentKeys.ts";
+import { hasLiveKodeConnectBinding } from "./kodeConnectBindingState.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
@@ -417,6 +418,7 @@ export class CloudLink extends Context.Service<
     ) => Effect.Effect<
       RelayEnvironmentLinkProof,
       | CloudLinkOriginInvalidError
+      | CloudLinkAccountMismatchError
       | CloudLinkInternalError
       | EnvironmentAuth.ServerAuthInternalError
       | ManagedLimits.ManagedPolicyRefusedError
@@ -647,6 +649,8 @@ const make = Effect.gen(function* () {
 
   const linkProof = Effect.fn("environment.cloud.linkProof")(
     function* (request: RelayLinkProofRequest) {
+      if (yield* hasLiveKodeConnectBinding(secrets))
+        return yield* new CloudLinkAccountMismatchError({});
       return yield* makeCloudLinkProof(request);
     },
     Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("generate-link-proof")),
@@ -764,6 +768,8 @@ const make = Effect.gen(function* () {
     },
   ) {
     const apply = Effect.gen(function* () {
+      if (yield* hasLiveKodeConnectBinding(secrets))
+        return yield* new CloudLinkAccountMismatchError({});
       yield* validateRelayConfigPayload(payload);
       yield* validateCloudMintPublicKey(payload.cloudMintPublicKey);
       // Reject unsupported runtimes before they can stop a healthy tunnel.
@@ -941,6 +947,12 @@ const make = Effect.gen(function* () {
         if (!(yield* readCliDesiredCloudLink.pipe(withSecrets))) {
           return null;
         }
+        if (
+          yield* hasLiveKodeConnectBinding(secrets).pipe(
+            Effect.catch(internalError("read-relay-config")),
+          )
+        )
+          return null;
         return yield* reconcileDesiredCloudLinkWith(localOrigin);
       }),
     );
@@ -1584,6 +1596,9 @@ const make = Effect.gen(function* () {
 
   const mintCredential = Effect.fn("environment.cloud.mintCredential")(
     function* (request: RelayCloudMintCredentialRequest) {
+      if (yield* hasLiveKodeConnectBinding(secrets)) {
+        return yield* new CloudLinkProofRejectedError({ request: "mint" });
+      }
       const cloudMintPublicKey = yield* secrets
         .get(CLOUD_MINT_PUBLIC_KEY)
         .pipe(
@@ -1684,6 +1699,7 @@ const make = Effect.gen(function* () {
         proof: responseProof,
       } satisfies RelayEnvironmentMintResponse;
     },
+    endpointRuntime.withLinkStateLock,
     Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("issue-credential")),
   );
 

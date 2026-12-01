@@ -1,3 +1,10 @@
+import {
+  authorityScopedAtom,
+  environmentAuthorityAtom,
+  followAuthorityStream,
+  LEGACY_AUTHORITY,
+  targetMatchesAuthority,
+} from "./environmentAuthority.ts";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import type { QueryPersistence } from "./queryPersistence.ts";
@@ -768,7 +775,7 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
   const connectionAtom = environmentConnectionAtoms(runtime);
   // `Atom.family` holds members weakly and the mounted layer has no TTL, so each member lives
   // as long as its cache: keyed weakly, this lets both go once the cache's TTL ends.
-  const cacheFamily = Atom.family((key: string) => {
+  const cacheFamily = Atom.family(([key, authority]: readonly [string, string]) => {
     const target = parseEnvironmentRpcKey<Input>(key);
     const idleTtlMs = options.idleTtlMs ?? 5 * 60_000;
     const queryAtom = runtime
@@ -779,6 +786,8 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
         | EnvironmentRegistry.EnvironmentNotRegisteredError
         | EnvironmentRpcUnavailableError
       >((get) => {
+        if (get(environmentAuthorityAtom(runtime, target.environmentId)) !== authority)
+          return Effect.never;
         const connection = AsyncResult.getOrElse(
           get(connectionAtom(target.environmentId)),
           () => null,
@@ -817,16 +826,20 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
               return Option.isSome(session)
                 ? runInEnvironment(
                     target.environmentId,
-                    options
-                      .execute(
-                        target.input,
-                        emit,
-                        Option.flatMap(
-                          get.self<AsyncResult.AsyncResult<A, unknown>>(),
-                          AsyncResult.value,
-                        ),
-                      )
-                      .pipe(pendingOnceSessionReplaced(session.value)),
+                    Effect.flatMap(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
+                      targetMatchesAuthority(supervisor, authority)
+                        ? options
+                            .execute(
+                              target.input,
+                              emit,
+                              Option.flatMap(
+                                get.self<AsyncResult.AsyncResult<A, unknown>>(),
+                                AsyncResult.value,
+                              ),
+                            )
+                            .pipe(pendingOnceSessionReplaced(session.value))
+                        : Effect.never,
+                    ),
                   )
                 : Effect.never;
             case "connecting":
@@ -875,9 +888,14 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
             ? execute().pipe(Effect.map(share))
             : execute().pipe(
                 Effect.map(share),
-                Effect.tap((value) => onAnswer(target, value, get.registry)),
+                Effect.tap((value) =>
+                  get.registry.get(environmentAuthorityAtom(runtime, target.environmentId)) ===
+                  authority
+                    ? onAnswer(target, value, get.registry)
+                    : Effect.void,
+                ),
               );
-        if (!options.persistence) return answer();
+        if (!options.persistence || authority !== LEGACY_AUTHORITY) return answer();
         const persistence = options.persistence;
         const cacheKey = queryPersistenceKey(options.label, target.input);
         const previous = Option.flatMap(
@@ -887,7 +905,10 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
         return Effect.gen(function* () {
           const cached = Option.isSome(previous)
             ? previous
-            : yield* persistence.load(target.environmentId, cacheKey);
+            : yield* runInEnvironment(
+                target.environmentId,
+                persistence.load(target.environmentId, cacheKey),
+              ).pipe(Effect.orElseSucceed(() => Option.none<A>()));
           if (
             Option.isSome(cached) &&
             (connection === null || connection[0].phase !== "connected")
@@ -899,7 +920,10 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
           // The save ends with the query, so a removed environment's cache stays cleared.
           return yield* answer().pipe(
             Effect.tap((value) =>
-              persistence.save(target.environmentId, cacheKey, value).pipe(Effect.forkScoped),
+              runInEnvironment(
+                target.environmentId,
+                persistence.save(target.environmentId, cacheKey, value),
+              ).pipe(Effect.ignore, Effect.forkScoped),
             ),
           );
         });
@@ -920,9 +944,8 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
   });
   type QueryAtom = ReturnType<typeof cacheFamily>;
   const membersByCache = new WeakMap<QueryAtom, Map<string | undefined, QueryAtom>>();
-  return (target, mountScope) => {
-    const key = environmentRpcKey(target);
-    const cache = cacheFamily(key);
+  const memberFor = (key: string, authority: string, mountScope?: string) => {
+    const cache = cacheFamily([key, authority]);
     let members = membersByCache.get(cache);
     if (members === undefined) {
       members = new Map();
@@ -937,6 +960,12 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
     members.set(mountScope, member);
     return member;
   };
+  const scoped = Atom.family(([key, mountScope]: readonly [string, string | undefined]) =>
+    authorityScopedAtom(runtime, parseEnvironmentRpcKey<Input>(key).environmentId, (authority) =>
+      memberFor(key, authority, mountScope),
+    ),
+  );
+  return (target, mountScope) => scoped([environmentRpcKey(target), mountScope]);
 }
 
 export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
@@ -953,41 +982,51 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
     options.sensitiveInput
       ? `${options.label}:${parseEnvironmentRpcKey<Input>(key).environmentId}`
       : `${options.label}:${key}`;
-  const live = Atom.family((key: string) => {
+  const live = Atom.family(([key, authority]: readonly [string, string]) => {
     const target = parseEnvironmentRpcKey<Input>(key);
     return runtime
       .atom(
         Stream.suspend(() =>
-          followStreamInEnvironment(target.environmentId, options.subscribe(target.input)),
+          followAuthorityStream(target.environmentId, authority, options.subscribe(target.input)),
         ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream),
       )
       .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));
   });
   const { completeWhen, completedTtlMs } = options;
   if (completeWhen === undefined || completedTtlMs === undefined) {
+    const scoped = Atom.family((key: string) =>
+      authorityScopedAtom(runtime, parseEnvironmentRpcKey<Input>(key).environmentId, (authority) =>
+        live([key, authority]),
+      ),
+    );
     return (target: { readonly environmentId: EnvironmentIdType; readonly input: Input }) =>
-      live(environmentRpcKey(target));
+      scoped(environmentRpcKey(target));
   }
-  const completed = Atom.family((key: string) =>
+  const completed = Atom.family(([key]: readonly [string, string]) =>
     Atom.make(Option.none<A>()).pipe(
       Atom.setIdleTTL(completedTtlMs),
       Atom.withLabel(`${label(key)}:completed`),
     ),
   );
   // Reading `completed` first drops the live subscription once its value is final.
-  const family = Atom.family((key: string) =>
+  const family = Atom.family(([key, authority]: readonly [string, string]) =>
     Atom.make((get) => {
-      const done = get(completed(key));
+      const done = get(completed([key, authority]));
       if (Option.isSome(done)) return AsyncResult.success(done.value);
-      const result = get(live(key));
+      const result = get(live([key, authority]));
       if (AsyncResult.isSuccess(result) && !result.waiting && completeWhen(result.value)) {
-        get.set(completed(key), Option.some(result.value));
+        get.set(completed([key, authority]), Option.some(result.value));
       }
       return result;
     }).pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key))),
   );
+  const scoped = Atom.family((key: string) =>
+    authorityScopedAtom(runtime, parseEnvironmentRpcKey<Input>(key).environmentId, (authority) =>
+      family([key, authority]),
+    ),
+  );
   return (target: { readonly environmentId: EnvironmentIdType; readonly input: Input }) =>
-    family(environmentRpcKey(target));
+    scoped(environmentRpcKey(target));
 }
 
 export function createEnvironmentCommand<R, ER, Input, A, E>(

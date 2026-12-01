@@ -1,6 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  clearConnectRequests,
+  hasActiveConnectRequest,
+  setConnectRequestActive,
   stripDesktopOriginHeaders,
   type MainWindowRequestHeaderPolicy,
 } from "./RemoteRequestHeaders.ts";
@@ -63,6 +66,34 @@ describe("RemoteRequestHeaders", () => {
     assert.deepEqual(headers, {
       Upgrade: "websocket",
     });
+  });
+
+  it("preserves CORS only for the active Connect URL in this renderer document", () => {
+    const frame = { routingId: 71 };
+    const url = "https://enterprise.example.com/tenant/token?resource=one";
+    const policy = {
+      ...packagedPolicy,
+      isConnectRequest: (target: string) => hasActiveConnectRequest(frame, target),
+    };
+    const headers = (target: string) =>
+      stripDesktopOriginHeaders(policy, {
+        url: target,
+        webContentsId: 42,
+        frame: { parent: null },
+        requestHeaders: { Origin: policy.desktopOrigin, "Access-Control-Request-Method": "POST" },
+      });
+    setConnectRequestActive(frame, url, true);
+    setConnectRequestActive(frame, url, true);
+    assert.isUndefined(headers(url));
+    assert.isDefined(headers(url.replace("one", "two")));
+    assert.isFalse(hasActiveConnectRequest({ routingId: 72 }, url));
+    setConnectRequestActive(frame, url, false);
+    assert.isUndefined(headers(url));
+    setConnectRequestActive(frame, url, false);
+    assert.isDefined(headers(url));
+    setConnectRequestActive(frame, url, true);
+    clearConnectRequests(frame);
+    assert.isDefined(headers(url));
   });
 
   it("preserves headers for Clerk frontend API requests", () => {

@@ -1,5 +1,10 @@
 import {
   ConnectionCatalogDocument,
+  ConnectCatalogStore,
+  ConnectProofKeyStore,
+  type ConnectCatalogBackend,
+  makeConnectCatalogStore,
+  updateLegacyConnections,
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
@@ -46,8 +51,12 @@ import * as Stream from "effect/Stream";
 import { m } from "../i18n/messages";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
+import { resolveCloudPublicConfig } from "../cloud/publicConfig";
+import { makeConnectProofKeyStore } from "../cloud/dpop";
 
-const DATABASE_NAME = "t3code:connection-runtime";
+export const LEGACY_DATABASE_NAME = "t3code:connection-runtime";
+const CONNECT_DATABASE_NAME = "t3code:connection-runtime:v2";
+const MIGRATION_KEY = "migrated";
 const DATABASE_VERSION = 5;
 const CATALOG_STORE_NAME = "catalog";
 const SHELL_STORE_NAME = "shell";
@@ -146,7 +155,9 @@ function persistenceError(operation: keyof typeof PERSISTENCE_FAILURE, cause: un
   });
 }
 
-const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* () {
+const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
+  databaseName: string,
+) {
   return yield* Effect.callback<IDBDatabase, ConnectionTransientError>((resume) => {
     if (typeof indexedDB === "undefined") {
       resume(
@@ -157,7 +168,7 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
       return;
     }
     try {
-      const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+      const request = indexedDB.open(databaseName, DATABASE_VERSION);
       request.addEventListener("upgradeneeded", () => {
         if (!request.result.objectStoreNames.contains(CATALOG_STORE_NAME)) {
           request.result.createObjectStore(CATALOG_STORE_NAME);
@@ -199,7 +210,9 @@ interface DatabaseHandle {
   readonly invalidate: (database: IDBDatabase) => Effect.Effect<void>;
 }
 
-const makeDatabaseHandle = Effect.fn("web.connectionStorage.makeDatabaseHandle")(function* () {
+const makeDatabaseHandle = Effect.fn("web.connectionStorage.makeDatabaseHandle")(function* (
+  databaseName = CONNECT_DATABASE_NAME,
+) {
   const lock = yield* Semaphore.make(1);
   let current: IDBDatabase | null = null;
   const forget = (database: IDBDatabase) => {
@@ -211,7 +224,7 @@ const makeDatabaseHandle = Effect.fn("web.connectionStorage.makeDatabaseHandle")
       : lock.withPermits(1)(
           Effect.gen(function* () {
             if (current !== null) return current;
-            const opened = yield* openDatabase();
+            const opened = yield* openDatabase(databaseName);
             current = opened;
             opened.addEventListener("close", () => forget(opened));
             // Another tab upgrading the schema waits on this connection.
@@ -556,6 +569,174 @@ export function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
   };
 }
 
+// The old database and its schema version are never upgraded by the new catalog.
+function catalogSnapshotOnConnection(database: IDBDatabase) {
+  return Effect.callback<{ raw: string | null; migrated: boolean }, ConnectionTransientError>(
+    (resume) => {
+      try {
+        const transaction = database.transaction(CATALOG_STORE_NAME, "readonly");
+        const store = transaction.objectStore(CATALOG_STORE_NAME);
+        const catalog = store.get(CATALOG_KEY);
+        const marker = store.get(MIGRATION_KEY);
+        transaction.addEventListener("abort", () =>
+          resume(Effect.fail(catalogError("read", "Connect catalog transaction aborted"))),
+        );
+        transaction.addEventListener("complete", () => {
+          const raw: unknown = catalog.result;
+          const migrated: unknown = marker.result;
+          if (
+            (raw !== undefined && typeof raw !== "string") ||
+            (migrated !== undefined && migrated !== true)
+          ) {
+            resume(
+              Effect.fail(catalogError("read", "Invalid Connect catalog or migration marker")),
+            );
+            return;
+          }
+          resume(
+            Effect.succeed({
+              raw: typeof raw === "string" ? raw : null,
+              migrated: migrated === true,
+            }),
+          );
+        });
+      } catch (cause) {
+        resume(Effect.fail(catalogError("read", cause)));
+      }
+    },
+  );
+}
+
+function compareAndSetCatalogOnConnection(
+  database: IDBDatabase,
+  expected: string | null,
+  next: string,
+) {
+  return Effect.callback<boolean, ConnectionTransientError>((resume) => {
+    try {
+      const transaction = database.transaction(CATALOG_STORE_NAME, "readwrite");
+      const store = transaction.objectStore(CATALOG_STORE_NAME);
+      const request = store.get(CATALOG_KEY);
+      let saved = false;
+      transaction.addEventListener("abort", () =>
+        resume(Effect.fail(catalogError("write", "Connect catalog transaction aborted"))),
+      );
+      transaction.addEventListener("complete", () => resume(Effect.succeed(saved)));
+      request.addEventListener("success", () => {
+        if ((request.result ?? null) !== expected) return;
+        const write = () => {
+          store.put(next, CATALOG_KEY);
+          saved = true;
+        };
+        if (expected !== null) {
+          write();
+          return;
+        }
+        const marker = store.get(MIGRATION_KEY);
+        marker.addEventListener("success", () => {
+          if (marker.result !== undefined) transaction.abort();
+          else write();
+        });
+      });
+    } catch (cause) {
+      resume(Effect.fail(catalogError("write", cause)));
+    }
+  });
+}
+
+function makeConnectCatalogBackend(
+  database: DatabaseHandle,
+  legacyDatabase: DatabaseHandle,
+): ConnectCatalogBackend {
+  const bridge = window.desktopBridge?.connectStorageV2;
+  if (bridge !== undefined) {
+    const call = <A>(run: () => Promise<A>) =>
+      Effect.tryPromise({
+        try: run,
+        catch: () => catalogError("load", "Desktop Connect secure storage is unavailable"),
+      });
+    return {
+      read: call(() => bridge.readCatalog()),
+      readLegacy: call(() => bridge.readLegacy()),
+      compareAndSet: (expected, next, sshTunnelClaim) =>
+        call(() => bridge.compareAndSet(expected, next, sshTunnelClaim)),
+      markMigrated: call(() => bridge.markMigrated()),
+    };
+  }
+  return {
+    read: withDatabase(database, catalogSnapshotOnConnection),
+    readLegacy: readDatabaseValue(legacyDatabase, CATALOG_STORE_NAME, CATALOG_KEY).pipe(
+      Effect.flatMap((raw) =>
+        raw === undefined || typeof raw === "string"
+          ? Effect.succeed(raw ?? null)
+          : Effect.fail(catalogError("decode", "Invalid legacy catalog")),
+      ),
+    ),
+    compareAndSet: (expected, next) =>
+      withDatabase(database, (opened) => compareAndSetCatalogOnConnection(opened, expected, next)),
+    markMigrated: writeDatabaseValue(database, CATALOG_STORE_NAME, MIGRATION_KEY, true),
+  };
+}
+
+const makeVersionedCatalog = Effect.fn("web.connectionStorage.makeVersionedCatalog")(function* (
+  database: DatabaseHandle,
+  legacyDatabase: DatabaseHandle,
+) {
+  const backend = makeConnectCatalogBackend(database, legacyDatabase);
+  const channel =
+    typeof BroadcastChannel === "undefined"
+      ? null
+      : yield* Effect.acquireRelease(
+          Effect.sync(() => new BroadcastChannel("t3code:connect-catalog:v2")),
+          (channel) => Effect.sync(() => channel.close()),
+        );
+  const externalChanges =
+    channel === null
+      ? Stream.never
+      : Stream.callback<void>((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              const listener = () => Queue.offerUnsafe(queue, undefined);
+              channel.addEventListener("message", listener);
+              return listener;
+            }),
+            (listener) => Effect.sync(() => channel.removeEventListener("message", listener)),
+          ).pipe(Effect.asVoid),
+        );
+  const notify = channel?.postMessage.bind(channel);
+  const store = makeConnectCatalogStore(
+    {
+      ...backend,
+      externalChanges,
+      compareAndSet: (expected, next, claim) =>
+        backend.compareAndSet(expected, next, claim).pipe(
+          Effect.tap((saved) =>
+            Effect.sync(() => {
+              if (saved) notify?.("changed");
+            }),
+          ),
+        ),
+    },
+    resolveCloudPublicConfig().relayUrl,
+  );
+  return {
+    store,
+    catalog: {
+      read: store.read.pipe(Effect.map((document) => document.connections)),
+      update: (
+        transform: (catalog: ConnectionCatalogDocumentType) => ConnectionCatalogDocumentType,
+        claim?: string,
+      ) =>
+        store
+          .update(
+            (document) => updateLegacyConnections(document, transform(document.connections)),
+            claim,
+          )
+          .pipe(Effect.asVoid),
+    } satisfies CatalogStore,
+  };
+});
+
 interface CatalogStore {
   readonly read: Effect.Effect<ConnectionCatalogDocumentType, ConnectionTransientError>;
   readonly update: (
@@ -626,10 +807,9 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
   return { read, update } satisfies CatalogStore;
 });
 
-// The stored names predate the rename and stay, so a tab still on an older version and an
-// updated one read and revoke the same grants.
-const PULL_REQUEST_ROUTING_KEY_PREFIX = "t3code:github-routing:";
-const PULL_REQUEST_ROUTING_CHANGED = "t3code:github-routing-changed";
+// Old tabs cannot restore routing grants into this authority namespace.
+const PULL_REQUEST_ROUTING_KEY_PREFIX = "t3code:github-routing.v2:";
+const PULL_REQUEST_ROUTING_CHANGED = "t3code:github-routing.v2-changed";
 const isStoredPullRequestRoutingPermission = Schema.is(StoredPullRequestRoutingPermission);
 const encodeStoredPullRequestRoutingPermission = Schema.encodeSync(
   Schema.fromJsonString(StoredPullRequestRoutingPermission),
@@ -749,11 +929,28 @@ const yieldToBrowserTask = Effect.callback<void>((resume) => {
 
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
+    const bridge = window.desktopBridge;
+    const legacyDesktop =
+      bridge !== undefined &&
+      (bridge.connectStorageV2 === undefined ||
+        (yield* Effect.tryPromise({
+          try: () => bridge.connectStorageV2!.mode(),
+          catch: () => catalogError("load", "Desktop Connect secure storage is unavailable"),
+        })) === "legacy");
     const { handle: database } = yield* Effect.acquireRelease(
-      makeDatabaseHandle(),
+      makeDatabaseHandle(
+        legacyDesktop ? "t3code:connection-runtime:desktop-v1-compat" : CONNECT_DATABASE_NAME,
+      ),
       (owned) => owned.close,
     );
-    const catalog = yield* makeCatalogStore(makeCatalogBackend(database));
+    const { handle: legacyDatabase } = yield* Effect.acquireRelease(
+      makeDatabaseHandle(LEGACY_DATABASE_NAME),
+      (owned) => owned.close,
+    );
+    const versioned = legacyDesktop ? null : yield* makeVersionedCatalog(database, legacyDatabase);
+    // A new renderer on an older Electron main keeps the old direct/T3 capability only.
+    const catalog =
+      versioned?.catalog ?? (yield* makeCatalogStore(makeCatalogBackend(legacyDatabase)));
     const pullRequestRoutingPermissions = makeBrowserPullRequestRoutingPermissions();
     // Remembers each thread row's encoding, so a save only encodes rows that changed.
     const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
@@ -1145,7 +1342,7 @@ export const layer = Layer.effectContext(
         ),
     };
 
-    return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
+    const context = Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
       Context.add(PullRequestRoutingPermissions, pullRequestRoutingPermissions),
       Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),
@@ -1155,5 +1352,11 @@ export const layer = Layer.effectContext(
       Context.add(ThreadTriageOutboxStore, browserThreadTriageOutboxStore),
       Context.add(EnvironmentQueryStore, queryStore),
     );
+    return versioned === null
+      ? context
+      : context.pipe(
+          Context.add(ConnectCatalogStore, versioned.store),
+          Context.add(ConnectProofKeyStore, makeConnectProofKeyStore()),
+        );
   }),
 );

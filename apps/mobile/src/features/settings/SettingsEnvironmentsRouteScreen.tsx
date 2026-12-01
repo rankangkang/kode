@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ConnectManagement } from "./ConnectManagement";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
@@ -130,6 +131,7 @@ export function SettingsEnvironmentsRouteScreen() {
           ) : undefined
         }
       >
+        <ConnectManagement />
         {/* Its empty state would claim nothing is connected while saved T3 Connect rows are listed below. */}
         {localEnvironments.length > 0 || connectedCloudEnvironments.length === 0 ? (
           <LocalEnvironmentList

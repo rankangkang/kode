@@ -1543,6 +1543,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
+    id: "connect-services",
+    title: msg("Connect services"),
+    to: "/settings/connections",
+    searchTerms: [msg("add Connect service company OAuth sign in environments")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",

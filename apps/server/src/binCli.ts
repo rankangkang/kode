@@ -5,7 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Argument, Command } from "effect/cli";
+import { Command } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import * as NetService from "@t3tools/shared/Net";
@@ -41,6 +41,7 @@ import { servicePreflightCommand } from "./cli/servicePreflight.ts";
 import { themeCommand } from "./cli/theme.ts";
 import { traceCommand } from "./cli/trace.ts";
 import { triageCommand } from "./cli/triage.ts";
+import { kodeConnectSubcommands } from "./cli/connect.ts";
 import { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
 
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
@@ -54,19 +55,25 @@ class ConnectPublicConfigMissingError extends CliError.UserError {
   }
 }
 
-const connectUnavailableCommand = Command.make("connect", {
-  command: Argument.String("command").pipe(Argument.variadic),
-}).pipe(
-  Command.withDescription("T3 Connect is unavailable in builds without public configuration."),
-  Command.unlisted,
-  Command.withHandler(() =>
-    Effect.fail(
-      new CliError.ShowHelp({
-        commandPath: ["t3", "connect"],
-        errors: [new ConnectPublicConfigMissingError({ cause: connectPublicConfigMissingMessage })],
-      }),
-    ),
+const refuseOfficialConnect = () =>
+  Effect.fail(
+    new CliError.ShowHelp({
+      commandPath: ["t3", "connect"],
+      errors: [new ConnectPublicConfigMissingError({ cause: connectPublicConfigMissingMessage })],
+    }),
+  );
+
+const connectUnavailableCommand = Command.make("connect").pipe(
+  Command.withDescription(
+    "Manage Kode Connect V1. Official T3 Connect is unavailable in this build.",
   ),
+  Command.withHandler(refuseOfficialConnect),
+  Command.withSubcommands([
+    ...kodeConnectSubcommands,
+    ...["login", "link", "status", "publish", "unlink", "logout"].map((name) =>
+      Command.make(name).pipe(Command.unlisted, Command.withHandler(refuseOfficialConnect)),
+    ),
+  ]),
 );
 
 export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>

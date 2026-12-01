@@ -66,6 +66,15 @@ export const DISMISS_SNAP_SHOT_ANIMATION_CHANNEL = "desktop:dismiss-snap-shot-an
 export const ACKNOWLEDGE_SNAP_SHOT_CHANNEL = "desktop:acknowledge-snap-shot";
 export const GET_CONNECTION_CATALOG_CHANNEL = "desktop:get-connection-catalog";
 export const SET_CONNECTION_CATALOG_CHANNEL = "desktop:set-connection-catalog";
+export const CONNECT_CATALOG_V2_MODE_CHANNEL = "desktop:connect-catalog-v2-mode";
+export const READ_CONNECT_CATALOG_V2_CHANNEL = "desktop:read-connect-catalog-v2";
+export const READ_LEGACY_CONNECT_CATALOG_CHANNEL = "desktop:read-legacy-connect-catalog-v2";
+export const CAS_CONNECT_CATALOG_V2_CHANNEL = "desktop:cas-connect-catalog-v2";
+export const MARK_CONNECT_CATALOG_V2_CHANNEL = "desktop:mark-connect-catalog-v2";
+export const CREATE_CONNECT_PROOF_KEY_CHANNEL = "desktop:create-connect-proof-key-v2";
+export const LOAD_CONNECT_PROOF_KEY_CHANNEL = "desktop:load-connect-proof-key-v2";
+export const SIGN_CONNECT_PROOF_CHANNEL = "desktop:sign-connect-proof-v2";
+export const REMOVE_CONNECT_PROOF_KEY_CHANNEL = "desktop:remove-connect-proof-key-v2";
 export const DISCOVER_SSH_HOSTS_CHANNEL = "desktop:discover-ssh-hosts";
 export const RESOLVE_SSH_HOST_CHANNEL = "desktop:resolve-ssh-host";
 export const RELEASE_SSH_TUNNEL_CLAIM_CHANNEL = "desktop:release-ssh-tunnel-claim";
@@ -158,3 +167,8 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+
+export const SET_CONNECT_REQUEST_ACTIVE_CHANNEL = "desktop:set-connect-request-active";
+export const RESERVE_CONNECT_AUTH_CHANNEL = "desktop:reserve-connect-auth";
+export const RECEIVE_CONNECT_AUTH_CHANNEL = "desktop:receive-connect-auth";
+export const CANCEL_CONNECT_AUTH_CHANNEL = "desktop:cancel-connect-auth";

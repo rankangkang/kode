@@ -44,6 +44,8 @@ import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
+import { ConnectHostSettings } from "./ConnectHostSettings";
+import { ConnectManagement } from "./ConnectManagement";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
@@ -1413,6 +1415,15 @@ function ConnectionsSettingsContent({
                 }
               />
             ) : null}
+            {canReadRelay &&
+            accessEnvironmentId !== null &&
+            accessServerConfig?.environment.capabilities.kodeConnectV1Host ? (
+              <ConnectHostSettings
+                environmentId={accessEnvironmentId}
+                label={accessServerConfig.environment.label}
+                config={accessServerConfig}
+              />
+            ) : null}
             {isPrimaryAccess && accessEnvironment ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
             ) : null}
@@ -1836,6 +1847,7 @@ function ConnectionsSettingsContent({
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}
+      <ConnectManagement />
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt("Environments")}

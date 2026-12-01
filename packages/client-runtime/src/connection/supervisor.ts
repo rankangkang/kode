@@ -38,6 +38,9 @@ import * as ConnectionWakeups from "./wakeups.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
+  routeAuthorizationKey,
+  selectedAuthorizationKey,
+  usableRoutes,
   connectionRoutes,
   type ConnectionRouteKind,
   entryWithRoutes,
@@ -278,6 +281,7 @@ export class EnvironmentSupervisor extends Context.Service<
   EnvironmentSupervisor,
   {
     readonly target: ConnectionTarget;
+    readonly authorityKey?: string;
     readonly state: SubscriptionRef.SubscriptionRef<SupervisorConnectionState>;
     readonly session: SubscriptionRef.SubscriptionRef<Option.Option<RpcSession.RpcSession>>;
     readonly prepared: SubscriptionRef.SubscriptionRef<Option.Option<PreparedConnection>>;
@@ -299,9 +303,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   | ConnectionWakeups.ConnectionWakeups
 > {
   const target = entry.target;
-  const usesRelay = connectionRoutes(entry).some(
-    (route) => route.target._tag === "RelayConnectionTarget",
-  );
+  const usesRelay = selectedAuthorizationKey(entry) === "relay";
   const setupTimeout = msg("{host} did not respond during connection setup.", {
     host: target.label,
   });
@@ -338,7 +340,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   // Learned routes arrive while a session is live, so the route list is read
   // fresh by each attempt and check instead of being fixed at creation.
   const currentEntry = yield* Ref.make(entry);
-  const currentRoutes = Ref.get(currentEntry).pipe(Effect.map(connectionRoutes));
+  const currentRoutes = Ref.get(currentEntry).pipe(Effect.map(usableRoutes));
   const preferredRouteId = yield* Ref.make(Option.none<string>());
   const routeCooldowns = yield* Ref.make<ReadonlyMap<string, bigint>>(new Map());
   // Outlives sessions so a reconnect shows a refusal seen earlier; a route leaves once it connects.
@@ -356,7 +358,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   const attemptEntry = Effect.gen(function* () {
     const latest = yield* Ref.get(currentEntry);
-    const routes = connectionRoutes(latest);
+    const routes = usableRoutes(latest);
     const preferred = yield* Ref.getAndSet(preferredRouteId, Option.none());
     if (Option.isNone(preferred)) return latest;
     const route = routes.find(
@@ -364,7 +366,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
     return route === undefined
       ? latest
-      : entryWithRoutes(latest, [route, ...routes.filter((candidate) => candidate !== route)]);
+      : entryWithRoutes(latest, [
+          route,
+          ...connectionRoutes(latest).filter(
+            (candidate) => connectionRouteId(candidate.target) !== connectionRouteId(route.target),
+          ),
+        ]);
   });
 
   const learnRoutesFrom = Effect.fnUntraced(function* (
@@ -442,7 +449,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const now = yield* Clock.monotonicTimeNanos;
     const cooldowns = yield* Ref.get(routeCooldowns);
     const silent = yield* Ref.get(silentRoutes);
-    const better = connectionRoutes(latest)
+    const better = usableRoutes(latest)
       .slice(0, current)
       .filter((route) => {
         const id = connectionRouteId(route.target);
@@ -715,12 +722,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }
   });
 
-  const isRelayLease = (lease: ConnectionDriver.EnvironmentConnectionLease) =>
-    lease.prepared.target._tag === "RelayConnectionTarget";
+  const isRelayLease = (lease: ConnectedLease) =>
+    lease.prepared.target._tag === "RelayConnectionTarget" ||
+    (lease.activeRoute !== undefined && routeAuthorizationKey(lease.activeRoute) === "relay");
 
   const connectedLeaseEnd = Effect.fnUntraced(function* (
     next: ConnectedLeaseSignal,
-    lease: ConnectionDriver.EnvironmentConnectionLease,
+    lease: ConnectedLease,
   ) {
     if (next._tag === "DisconnectRequested") {
       return "end" as const;
@@ -1507,6 +1515,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   return EnvironmentSupervisor.of({
     target,
+    ...(entry.authorityKey === undefined ? {} : { authorityKey: entry.authorityKey }),
     state,
     session,
     prepared,

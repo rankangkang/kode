@@ -15,6 +15,7 @@ import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection, PreparedHttpAuthorization } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
+import { KodeConnectInstances } from "../connect/instances.ts";
 import {
   executeEnvironmentHttpRequest,
   makeEnvironmentHttpApiGroupClient,
@@ -109,7 +110,8 @@ export const executeAuthenticatedEnvironmentHttpRequest = <
 >(
   input: Parameters<typeof executeEnvironmentRequest<Group, A, E, R>>[0],
 ) =>
-  input.prepared.httpAuthorization?._tag === "Dpop"
+  input.prepared.httpAuthorization?._tag === "Dpop" &&
+  input.prepared.target._tag !== "KodeConnectConnectionTarget"
     ? executeEnvironmentRequest(input).pipe(
         Effect.withSpan(ENVIRONMENT_REQUEST_SPAN, { root: true }),
         withRelayClientTracing,
@@ -153,7 +155,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
 >(input: {
   readonly prepared: Pick<
     PreparedConnection,
-    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target"
+    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target" | "authorityKey"
   >;
   readonly signer: Option.Option<ManagedRelay.ManagedRelayDpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<
@@ -181,14 +183,103 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
   RemoteEnvironmentRequestError,
   Effect.Services<ReturnType<typeof makeEnvironmentHttpApiGroupClient<Group>>> | R
 > {
+  return yield* executeEnvironmentRequestCore<
+    A,
+    unknown,
+    Effect.Services<ReturnType<typeof makeEnvironmentHttpApiGroupClient<Group>>> | R
+  >({
+    ...input,
+    url: (baseUrl) => input.url(makeEnvironmentHttpApiUrlBuilder(baseUrl)[input.group]),
+    request: ({ baseUrl, headers }) =>
+      makeEnvironmentHttpApiGroupClient(baseUrl, input.group).pipe(
+        Effect.flatMap((client) => input.request({ client, headers })),
+      ),
+  });
+});
+
+export const executeConnectedEnvironmentRawRequest = Effect.fn("EnvironmentHttpAuth.raw")(
+  function* <A, E, R>(
+    input: Omit<RawRequest<A, E, R>, "prepared" | "signer" | "remoteAuthorization">,
+  ) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+    if (Option.isNone(prepared)) {
+      return yield* new RemoteEnvironmentAuthFetchError({
+        ...translatableMessage(msg("The environment is not connected.")),
+        cause: supervisor.target._tag,
+      });
+    }
+    return yield* executeEnvironmentRequestCore<A, E, R>({
+      ...input,
+      prepared: prepared.value,
+      signer: yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner),
+      remoteAuthorization: yield* Effect.serviceOption(
+        RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+      ),
+      requestInit: { ...input.requestInit, redirect: "error" },
+    });
+  },
+);
+
+interface RawRequest<A, E, R> {
+  readonly prepared: Pick<
+    PreparedConnection,
+    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target" | "authorityKey"
+  >;
+  readonly signer: Option.Option<ManagedRelay.ManagedRelayDpopSigner["Service"]>;
+  readonly remoteAuthorization?: Option.Option<
+    RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]
+  >;
+  readonly method: HttpMethod.HttpMethod;
+  readonly timeoutMs: number;
+  readonly requestInit?: RequestInit;
+  readonly url: (baseUrl: string) => string;
+  readonly request: (input: {
+    baseUrl: string;
+    headers: EnvironmentHttpAuthHeaders;
+  }) => Effect.Effect<A, E, R>;
+  readonly isUnauthorizedResponse?: (response: NoInfer<A>) => boolean;
+}
+
+const executeEnvironmentRequestCore = Effect.fnUntraced(function* <A, E, R>(
+  input: RawRequest<A, E, R>,
+): Effect.fn.Return<A, RemoteEnvironmentRequestError, R> {
+  const kodeTarget =
+    input.prepared.target._tag === "KodeConnectConnectionTarget"
+      ? input.prepared.target
+      : undefined;
+  const instances = yield* Effect.serviceOption(KodeConnectInstances);
+  const kode = kodeTarget === undefined ? Option.none() : instances;
+  const authFetchError = (cause: unknown) =>
+    new RemoteEnvironmentAuthFetchError({
+      ...translatableMessage(msg("Could not authorize the environment request.")),
+      cause,
+    });
+  const authorityKey = input.prepared.authorityKey ?? kodeTarget?.selectionId ?? "legacy";
+  const assertAuthority = Effect.gen(function* () {
+    if (
+      Option.isSome(instances) &&
+      ((yield* SubscriptionRef.get(instances.value.authorities)).get(
+        input.prepared.environmentId,
+      ) ?? "legacy") !== authorityKey
+    )
+      return yield* authFetchError("The environment authorization changed.");
+  });
   let httpBaseUrl = input.prepared.httpBaseUrl;
-  const requestUrlFor = (baseUrl: string) =>
-    input.url(makeEnvironmentHttpApiUrlBuilder(baseUrl)[input.group]);
+  const requestUrlFor = input.url;
   return yield* Effect.gen(function* () {
     let rejectedAccessToken: string | undefined;
     for (;;) {
+      yield* assertAuthority;
       let authorization = input.prepared.httpAuthorization;
-      if (authorization?._tag === "Dpop") {
+      if (kodeTarget !== undefined) {
+        if (Option.isNone(kode)) return yield* authFetchError("Kode Connect runtime unavailable");
+        const current = yield* kode.value
+          .authorizeHttp(kodeTarget, rejectedAccessToken)
+          .pipe(Effect.mapError(authFetchError));
+        authorization = current.httpAuthorization;
+        httpBaseUrl = current.httpBaseUrl;
+      } else if (authorization?._tag === "Dpop") {
         const remote = input.remoteAuthorization;
         if (remote === undefined || Option.isNone(remote)) {
           return yield* new RemoteEnvironmentAuthFetchError({
@@ -198,11 +289,6 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
             cause: input.prepared.target._tag,
           });
         }
-        const authFetchError = (cause: unknown) =>
-          new RemoteEnvironmentAuthFetchError({
-            ...translatableMessage(msg("Could not authorize the environment request.")),
-            cause,
-          });
         const direct = authorization.directConnection;
         if (direct !== undefined) {
           authorization = yield* remote.value
@@ -212,6 +298,9 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
           const current = yield* remote.value
             .authorizeDpopHttp({
               expectedEnvironmentId: input.prepared.environmentId,
+              ...(authorization.relaySource === undefined
+                ? {}
+                : { source: authorization.relaySource }),
               ...(rejectedAccessToken === undefined ? {} : { rejectedAccessToken }),
             })
             .pipe(Effect.mapError(authFetchError));
@@ -224,23 +313,44 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
       }
 
       const requestUrl = requestUrlFor(httpBaseUrl);
-      const client = yield* makeEnvironmentHttpApiGroupClient(httpBaseUrl, input.group);
-      const headers = yield* buildEnvironmentAuthHeaders(
-        authorization,
-        input.method,
-        requestUrl,
-        input.signer,
-      );
+      const headers =
+        kodeTarget !== undefined && Option.isSome(kode) && authorization?._tag === "Dpop"
+          ? {
+              authorization: `DPoP ${authorization.accessToken}`,
+              dpop: yield* kode.value
+                .signProof(kodeTarget, {
+                  method: input.method,
+                  url: requestUrl,
+                  accessToken: authorization.accessToken,
+                })
+                .pipe(Effect.mapError(authFetchError)),
+            }
+          : yield* buildEnvironmentAuthHeaders(
+              authorization,
+              input.method,
+              requestUrl,
+              input.signer,
+            );
+      yield* assertAuthority;
       const result = yield* executeEnvironmentHttpRequest(
         requestUrl,
         input.timeoutMs,
         withEnvironmentRequestInit(
           authorization,
-          input.requestInit,
-          input.request({ client, headers }),
+          kodeTarget === undefined
+            ? input.requestInit
+            : { ...input.requestInit, redirect: "error" },
+          input.request({ baseUrl: httpBaseUrl, headers }),
         ),
       ).pipe(Effect.result);
 
+      yield* assertAuthority;
+      if (
+        kodeTarget !== undefined &&
+        Option.isSome(kode) &&
+        !(yield* kode.value.isCurrent(kodeTarget))
+      )
+        return yield* authFetchError("Kode Connect authorization changed");
       if (Result.isFailure(result)) {
         if (
           authorization?._tag === "Dpop" &&

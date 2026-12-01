@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "_tag": "BearerConnectionTarget",
+      "environmentId": "baseline-direct",
+      "label": "Saved LAN",
+      "connectionId": "learned:baseline-direct:https://tailnet.example.test@bearer:baseline-direct"
+    },
+    {
+      "_tag": "BearerConnectionTarget",
+      "environmentId": "baseline-direct",
+      "label": "Saved LAN",
+      "connectionId": "bearer:baseline-direct"
+    },
+    {
+      "_tag": "BearerConnectionTarget",
+      "environmentId": "baseline-bearer",
+      "label": "Independent bearer",
+      "connectionId": "bearer:baseline-bearer"
+    },
+    {
+      "_tag": "SshConnectionTarget",
+      "environmentId": "baseline-ssh",
+      "label": "SSH",
+      "connectionId": "ssh:baseline-ssh"
+    },
+    {
+      "_tag": "BearerConnectionTarget",
+      "environmentId": "baseline-relay",
+      "label": "Old official",
+      "connectionId": "learned:baseline-relay:https://official-lan.example.test"
+    },
+    {
+      "_tag": "RelayConnectionTarget",
+      "environmentId": "baseline-relay",
+      "label": "Old official"
+    }
+  ],
+  "profiles": [
+    {
+      "_tag": "BearerConnectionProfile",
+      "connectionId": "bearer:baseline-direct",
+      "environmentId": "baseline-direct",
+      "label": "Saved LAN",
+      "httpBaseUrl": "https://lan.example.test/",
+      "wsBaseUrl": "wss://lan.example.test/"
+    },
+    {
+      "_tag": "BearerConnectionProfile",
+      "connectionId": "learned:baseline-direct:https://tailnet.example.test@bearer:baseline-direct",
+      "environmentId": "baseline-direct",
+      "label": "Saved LAN",
+      "httpBaseUrl": "https://tailnet.example.test/",
+      "wsBaseUrl": "wss://tailnet.example.test/",
+      "learned": true,
+      "network": "tailscale"
+    },
+    {
+      "_tag": "BearerConnectionProfile",
+      "connectionId": "bearer:baseline-bearer",
+      "environmentId": "baseline-bearer",
+      "label": "Independent bearer",
+      "httpBaseUrl": "https://paired.example.test/",
+      "wsBaseUrl": "wss://paired.example.test/"
+    },
+    {
+      "_tag": "SshConnectionProfile",
+      "connectionId": "ssh:baseline-ssh",
+      "environmentId": "baseline-ssh",
+      "label": "SSH",
+      "target": {
+        "alias": "fixture",
+        "hostname": "ssh.example.test",
+        "username": "test",
+        "port": 2222
+      }
+    },
+    {
+      "_tag": "BearerConnectionProfile",
+      "connectionId": "learned:baseline-relay:https://official-lan.example.test",
+      "environmentId": "baseline-relay",
+      "label": "Old official",
+      "httpBaseUrl": "https://official-lan.example.test/",
+      "wsBaseUrl": "wss://official-lan.example.test/",
+      "learned": true,
+      "authorization": "t3-connect"
+    }
+  ],
+  "credentials": [
+    {
+      "connectionId": "bearer:baseline-direct",
+      "credential": {
+        "_tag": "DpopConnectionCredential",
+        "accessToken": "fixture-direct-dpop",
+        "expiresAtEpochMs": 1900000000000
+      }
+    },
+    {
+      "connectionId": "bearer:baseline-bearer",
+      "credential": {
+        "_tag": "BearerConnectionCredential",
+        "token": "fixture-bearer"
+      }
+    },
+    {
+      "connectionId": "ssh:baseline-ssh",
+      "credential": {
+        "_tag": "BearerConnectionCredential",
+        "token": "fixture-ssh"
+      }
+    }
+  ],
+  "remoteDpopTokens": [
+    {
+      "environmentId": "baseline-relay",
+      "accountId": "fixture-account",
+      "label": "Old official",
+      "endpoint": {
+        "httpBaseUrl": "https://official.example.test",
+        "wsBaseUrl": "wss://official.example.test",
+        "providerKind": "cloudflare_tunnel"
+      },
+      "accessToken": "fixture-unproven-relay",
+      "expiresAtEpochMs": 1900000000000,
+      "dpopThumbprint": "fixture-old-key-id"
+    }
+  ],
+  "disabledEnvironmentIds": ["baseline-ssh"]
+}

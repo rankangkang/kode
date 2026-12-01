@@ -1,0 +1,299 @@
+{
+  "description": "Public deterministic test vectors. All credentials and signing identities are fixtures only.",
+  "nowSeconds": 1796083200,
+  "vectors": [
+    {
+      "name": "linkChallenge",
+      "schema": "KodeConnectLinkChallengeClaims",
+      "identity": {
+        "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+        "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+      },
+      "typ": "kode-connect-link-challenge+jwt",
+      "payload": {
+        "iss": "https://connect.example.test",
+        "aud": "urn:kode-connect:environment:employee-a-host",
+        "jti": "challenge-a-1",
+        "iat": 1796083200,
+        "exp": 1796083800,
+        "binding": {
+          "environmentId": "employee-a-host",
+          "label": "Developer A",
+          "hostIdentity": {
+            "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+          },
+          "endpoint": {
+            "httpBaseUrl": "https://host-a.example.test",
+            "wsBaseUrl": "wss://host-a.example.test"
+          },
+          "bindingId": "binding-a-1",
+          "serviceId": "https://connect.example.test",
+          "owner": {
+            "issuer": "https://issuer.example.test",
+            "subject": "employee-a"
+          },
+          "serviceIdentity": {
+            "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+          }
+        },
+        "transactionId": "transaction-a-1"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6ImtvZGUtY29ubmVjdC1saW5rLWNoYWxsZW5nZStqd3QifQ.eyJpc3MiOiJodHRwczovL2Nvbm5lY3QuZXhhbXBsZS50ZXN0IiwiYXVkIjoidXJuOmtvZGUtY29ubmVjdDplbnZpcm9ubWVudDplbXBsb3llZS1hLWhvc3QiLCJqdGkiOiJjaGFsbGVuZ2UtYS0xIiwiaWF0IjoxNzk2MDgzMjAwLCJleHAiOjE3OTYwODM4MDAsImJpbmRpbmciOnsiZW52aXJvbm1lbnRJZCI6ImVtcGxveWVlLWEtaG9zdCIsImxhYmVsIjoiRGV2ZWxvcGVyIEEiLCJob3N0SWRlbnRpdHkiOnsia2V5SWQiOiIzckxlMDUzQ2I4NE9ZSVcyX0RTX2ExbEJrVHVfNHVwaFFSUFAtZUFFd1hBIiwicHVibGljS2V5IjoiLS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS1cbk1Db3dCUVlESzJWd0F5RUFQVUFYdytoRGlWcVN0d3FuVFJ0K3ZKeVlMTTh1eEphTXdNMVY4U3IwWmd3PVxuLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tXG4ifSwiZW5kcG9pbnQiOnsiaHR0cEJhc2VVcmwiOiJodHRwczovL2hvc3QtYS5leGFtcGxlLnRlc3QiLCJ3c0Jhc2VVcmwiOiJ3c3M6Ly9ob3N0LWEuZXhhbXBsZS50ZXN0In0sImJpbmRpbmdJZCI6ImJpbmRpbmctYS0xIiwic2VydmljZUlkIjoiaHR0cHM6Ly9jb25uZWN0LmV4YW1wbGUudGVzdCIsIm93bmVyIjp7Imlzc3VlciI6Imh0dHBzOi8vaXNzdWVyLmV4YW1wbGUudGVzdCIsInN1YmplY3QiOiJlbXBsb3llZS1hIn0sInNlcnZpY2VJZGVudGl0eSI6eyJrZXlJZCI6IkJ1UDlqOW9wdTJDcldWVjk1aDdiQ3V6Ykl4RTB2akRuVzBWZmpodDVMNmsiLCJwdWJsaWNLZXkiOiItLS0tLUJFR0lOIFBVQkxJQyBLRVktLS0tLVxuTUNvd0JRWURLMlZ3QXlFQTExcVlBWUt4Q3JmVlMvN1R5V1FIT2c3aGN2UGFwaU1scndJYWFQY0hVUm89XG4tLS0tLUVORCBQVUJMSUMgS0VZLS0tLS1cbiJ9fSwidHJhbnNhY3Rpb25JZCI6InRyYW5zYWN0aW9uLWEtMSJ9.JL5YC3P5tUQmzw6b1Ie5bm2aYcqSPgDwmf42tHExodWSu1TrbrSY6ONM7jLYKB1xTBDDgDK3pTvxD-A4Nt2UCQ"
+    },
+    {
+      "name": "hostLink",
+      "schema": "KodeConnectHostLinkClaims",
+      "identity": {
+        "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+        "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+      },
+      "typ": "kode-connect-host-link+jwt",
+      "payload": {
+        "iss": "urn:kode-connect:environment:employee-a-host",
+        "aud": "https://connect.example.test",
+        "jti": "link-a-1",
+        "iat": 1796083200,
+        "exp": 1796083230,
+        "binding": {
+          "environmentId": "employee-a-host",
+          "label": "Developer A",
+          "hostIdentity": {
+            "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+          },
+          "endpoint": {
+            "httpBaseUrl": "https://host-a.example.test",
+            "wsBaseUrl": "wss://host-a.example.test"
+          },
+          "bindingId": "binding-a-1",
+          "serviceId": "https://connect.example.test",
+          "owner": {
+            "issuer": "https://issuer.example.test",
+            "subject": "employee-a"
+          },
+          "serviceIdentity": {
+            "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+          }
+        },
+        "challengeId": "challenge-a-1"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6ImtvZGUtY29ubmVjdC1ob3N0LWxpbmsrand0In0.eyJpc3MiOiJ1cm46a29kZS1jb25uZWN0OmVudmlyb25tZW50OmVtcGxveWVlLWEtaG9zdCIsImF1ZCI6Imh0dHBzOi8vY29ubmVjdC5leGFtcGxlLnRlc3QiLCJqdGkiOiJsaW5rLWEtMSIsImlhdCI6MTc5NjA4MzIwMCwiZXhwIjoxNzk2MDgzMjMwLCJiaW5kaW5nIjp7ImVudmlyb25tZW50SWQiOiJlbXBsb3llZS1hLWhvc3QiLCJsYWJlbCI6IkRldmVsb3BlciBBIiwiaG9zdElkZW50aXR5Ijp7ImtleUlkIjoiM3JMZTA1M0NiODRPWUlXMl9EU19hMWxCa1R1XzR1cGhRUlBQLWVBRXdYQSIsInB1YmxpY0tleSI6Ii0tLS0tQkVHSU4gUFVCTElDIEtFWS0tLS0tXG5NQ293QlFZREsyVndBeUVBUFVBWHcraERpVnFTdHdxblRSdCt2SnlZTE04dXhKYU13TTFWOFNyMFpndz1cbi0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLVxuIn0sImVuZHBvaW50Ijp7Imh0dHBCYXNlVXJsIjoiaHR0cHM6Ly9ob3N0LWEuZXhhbXBsZS50ZXN0Iiwid3NCYXNlVXJsIjoid3NzOi8vaG9zdC1hLmV4YW1wbGUudGVzdCJ9LCJiaW5kaW5nSWQiOiJiaW5kaW5nLWEtMSIsInNlcnZpY2VJZCI6Imh0dHBzOi8vY29ubmVjdC5leGFtcGxlLnRlc3QiLCJvd25lciI6eyJpc3N1ZXIiOiJodHRwczovL2lzc3Vlci5leGFtcGxlLnRlc3QiLCJzdWJqZWN0IjoiZW1wbG95ZWUtYSJ9LCJzZXJ2aWNlSWRlbnRpdHkiOnsia2V5SWQiOiJCdVA5ajlvcHUyQ3JXVlY5NWg3YkN1emJJeEUwdmpEblcwVmZqaHQ1TDZrIiwicHVibGljS2V5IjoiLS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS1cbk1Db3dCUVlESzJWd0F5RUExMXFZQVlLeENyZlZTLzdUeVdRSE9nN2hjdlBhcGlNbHJ3SWFhUGNIVVJvPVxuLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tXG4ifX0sImNoYWxsZW5nZUlkIjoiY2hhbGxlbmdlLWEtMSJ9.BL66Wtmpj1A6aEvNyFbZfCIoJtvtE_fUWphAcRL0E9dykF3QMMiF5cWijxVAVusvl2yhqFjcZ7BiKCFjBN5HAA"
+    },
+    {
+      "name": "mintRequest",
+      "schema": "KodeConnectHostCommand",
+      "identity": {
+        "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+        "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+      },
+      "typ": "kode-connect-host-command+jwt",
+      "payload": {
+        "iss": "https://connect.example.test",
+        "aud": "urn:kode-connect:environment:employee-a-host",
+        "jti": "mint-a-1",
+        "iat": 1796083200,
+        "exp": 1796083230,
+        "binding": {
+          "environmentId": "employee-a-host",
+          "label": "Developer A",
+          "hostIdentity": {
+            "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+          },
+          "endpoint": {
+            "httpBaseUrl": "https://host-a.example.test",
+            "wsBaseUrl": "wss://host-a.example.test"
+          },
+          "bindingId": "binding-a-1",
+          "serviceId": "https://connect.example.test",
+          "owner": {
+            "issuer": "https://issuer.example.test",
+            "subject": "employee-a"
+          },
+          "serviceIdentity": {
+            "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+          }
+        },
+        "operation": "mint",
+        "clientKeyThumbprint": "22ESUAzQKGJVpm1cJ7AbaQIvP9LqjJpsnvBPAwkgNqk",
+        "nonce": "connect-nonce-a-1",
+        "grantNotAfter": "2026-12-01T00:59:55.000Z"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6ImtvZGUtY29ubmVjdC1ob3N0LWNvbW1hbmQrand0In0.eyJpc3MiOiJodHRwczovL2Nvbm5lY3QuZXhhbXBsZS50ZXN0IiwiYXVkIjoidXJuOmtvZGUtY29ubmVjdDplbnZpcm9ubWVudDplbXBsb3llZS1hLWhvc3QiLCJqdGkiOiJtaW50LWEtMSIsImlhdCI6MTc5NjA4MzIwMCwiZXhwIjoxNzk2MDgzMjMwLCJiaW5kaW5nIjp7ImVudmlyb25tZW50SWQiOiJlbXBsb3llZS1hLWhvc3QiLCJsYWJlbCI6IkRldmVsb3BlciBBIiwiaG9zdElkZW50aXR5Ijp7ImtleUlkIjoiM3JMZTA1M0NiODRPWUlXMl9EU19hMWxCa1R1XzR1cGhRUlBQLWVBRXdYQSIsInB1YmxpY0tleSI6Ii0tLS0tQkVHSU4gUFVCTElDIEtFWS0tLS0tXG5NQ293QlFZREsyVndBeUVBUFVBWHcraERpVnFTdHdxblRSdCt2SnlZTE04dXhKYU13TTFWOFNyMFpndz1cbi0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLVxuIn0sImVuZHBvaW50Ijp7Imh0dHBCYXNlVXJsIjoiaHR0cHM6Ly9ob3N0LWEuZXhhbXBsZS50ZXN0Iiwid3NCYXNlVXJsIjoid3NzOi8vaG9zdC1hLmV4YW1wbGUudGVzdCJ9LCJiaW5kaW5nSWQiOiJiaW5kaW5nLWEtMSIsInNlcnZpY2VJZCI6Imh0dHBzOi8vY29ubmVjdC5leGFtcGxlLnRlc3QiLCJvd25lciI6eyJpc3N1ZXIiOiJodHRwczovL2lzc3Vlci5leGFtcGxlLnRlc3QiLCJzdWJqZWN0IjoiZW1wbG95ZWUtYSJ9LCJzZXJ2aWNlSWRlbnRpdHkiOnsia2V5SWQiOiJCdVA5ajlvcHUyQ3JXVlY5NWg3YkN1emJJeEUwdmpEblcwVmZqaHQ1TDZrIiwicHVibGljS2V5IjoiLS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS1cbk1Db3dCUVlESzJWd0F5RUExMXFZQVlLeENyZlZTLzdUeVdRSE9nN2hjdlBhcGlNbHJ3SWFhUGNIVVJvPVxuLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tXG4ifX0sIm9wZXJhdGlvbiI6Im1pbnQiLCJjbGllbnRLZXlUaHVtYnByaW50IjoiMjJFU1VBelFLR0pWcG0xY0o3QWJhUUl2UDlMcWpKcHNudkJQQXdrZ05xayIsIm5vbmNlIjoiY29ubmVjdC1ub25jZS1hLTEiLCJncmFudE5vdEFmdGVyIjoiMjAyNi0xMi0wMVQwMDo1OTo1NS4wMDBaIn0.1pqFFScEk1NNX-jlxpT19a6LEBiQ6QgwbIN-qHpnCg1ASwMfbfQE6SdSgUPh0ToJ6gq-ywZ3GGZ-x_hKpIc7Bg"
+    },
+    {
+      "name": "mintReceipt",
+      "schema": "KodeConnectHostReceipt",
+      "identity": {
+        "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+        "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+      },
+      "typ": "kode-connect-host-receipt+jwt",
+      "payload": {
+        "iss": "urn:kode-connect:environment:employee-a-host",
+        "aud": "https://connect.example.test",
+        "jti": "receipt-a-1",
+        "iat": 1796083200,
+        "exp": 1796083230,
+        "binding": {
+          "environmentId": "employee-a-host",
+          "label": "Developer A",
+          "hostIdentity": {
+            "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+          },
+          "endpoint": {
+            "httpBaseUrl": "https://host-a.example.test",
+            "wsBaseUrl": "wss://host-a.example.test"
+          },
+          "bindingId": "binding-a-1",
+          "serviceId": "https://connect.example.test",
+          "owner": {
+            "issuer": "https://issuer.example.test",
+            "subject": "employee-a"
+          },
+          "serviceIdentity": {
+            "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+          }
+        },
+        "requestId": "mint-a-1",
+        "operation": "mint",
+        "clientKeyThumbprint": "22ESUAzQKGJVpm1cJ7AbaQIvP9LqjJpsnvBPAwkgNqk",
+        "nonce": "connect-nonce-a-1",
+        "environmentId": "employee-a-host",
+        "bindingId": "binding-a-1",
+        "hostKeyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+        "endpoint": {
+          "httpBaseUrl": "https://host-a.example.test",
+          "wsBaseUrl": "wss://host-a.example.test"
+        },
+        "credential": "public-example-only",
+        "expiresAt": "2026-12-01T00:02:00.000Z",
+        "grantNotAfter": "2026-12-01T00:59:55.000Z"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6ImtvZGUtY29ubmVjdC1ob3N0LXJlY2VpcHQrand0In0.eyJpc3MiOiJ1cm46a29kZS1jb25uZWN0OmVudmlyb25tZW50OmVtcGxveWVlLWEtaG9zdCIsImF1ZCI6Imh0dHBzOi8vY29ubmVjdC5leGFtcGxlLnRlc3QiLCJqdGkiOiJyZWNlaXB0LWEtMSIsImlhdCI6MTc5NjA4MzIwMCwiZXhwIjoxNzk2MDgzMjMwLCJiaW5kaW5nIjp7ImVudmlyb25tZW50SWQiOiJlbXBsb3llZS1hLWhvc3QiLCJsYWJlbCI6IkRldmVsb3BlciBBIiwiaG9zdElkZW50aXR5Ijp7ImtleUlkIjoiM3JMZTA1M0NiODRPWUlXMl9EU19hMWxCa1R1XzR1cGhRUlBQLWVBRXdYQSIsInB1YmxpY0tleSI6Ii0tLS0tQkVHSU4gUFVCTElDIEtFWS0tLS0tXG5NQ293QlFZREsyVndBeUVBUFVBWHcraERpVnFTdHdxblRSdCt2SnlZTE04dXhKYU13TTFWOFNyMFpndz1cbi0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLVxuIn0sImVuZHBvaW50Ijp7Imh0dHBCYXNlVXJsIjoiaHR0cHM6Ly9ob3N0LWEuZXhhbXBsZS50ZXN0Iiwid3NCYXNlVXJsIjoid3NzOi8vaG9zdC1hLmV4YW1wbGUudGVzdCJ9LCJiaW5kaW5nSWQiOiJiaW5kaW5nLWEtMSIsInNlcnZpY2VJZCI6Imh0dHBzOi8vY29ubmVjdC5leGFtcGxlLnRlc3QiLCJvd25lciI6eyJpc3N1ZXIiOiJodHRwczovL2lzc3Vlci5leGFtcGxlLnRlc3QiLCJzdWJqZWN0IjoiZW1wbG95ZWUtYSJ9LCJzZXJ2aWNlSWRlbnRpdHkiOnsia2V5SWQiOiJCdVA5ajlvcHUyQ3JXVlY5NWg3YkN1emJJeEUwdmpEblcwVmZqaHQ1TDZrIiwicHVibGljS2V5IjoiLS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS1cbk1Db3dCUVlESzJWd0F5RUExMXFZQVlLeENyZlZTLzdUeVdRSE9nN2hjdlBhcGlNbHJ3SWFhUGNIVVJvPVxuLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tXG4ifX0sInJlcXVlc3RJZCI6Im1pbnQtYS0xIiwib3BlcmF0aW9uIjoibWludCIsImNsaWVudEtleVRodW1icHJpbnQiOiIyMkVTVUF6UUtHSlZwbTFjSjdBYmFRSXZQOUxxakpwc252QlBBd2tnTnFrIiwibm9uY2UiOiJjb25uZWN0LW5vbmNlLWEtMSIsImVudmlyb25tZW50SWQiOiJlbXBsb3llZS1hLWhvc3QiLCJiaW5kaW5nSWQiOiJiaW5kaW5nLWEtMSIsImhvc3RLZXlJZCI6IjNyTGUwNTNDYjg0T1lJVzJfRFNfYTFsQmtUdV80dXBoUVJQUC1lQUV3WEEiLCJlbmRwb2ludCI6eyJodHRwQmFzZVVybCI6Imh0dHBzOi8vaG9zdC1hLmV4YW1wbGUudGVzdCIsIndzQmFzZVVybCI6IndzczovL2hvc3QtYS5leGFtcGxlLnRlc3QifSwiY3JlZGVudGlhbCI6InB1YmxpYy1leGFtcGxlLW9ubHkiLCJleHBpcmVzQXQiOiIyMDI2LTEyLTAxVDAwOjAyOjAwLjAwMFoiLCJncmFudE5vdEFmdGVyIjoiMjAyNi0xMi0wMVQwMDo1OTo1NS4wMDBaIn0.7jYsgpL7UCqcIP7DztjPNn3qxEQtz5Z5nDP_XlxH5T0wO9qVaEXSTO8QdizpGn6rF9pwq0OydhI1jYwW56uACA"
+    },
+    {
+      "name": "identity",
+      "schema": "KodeConnectHostIdentityClaims",
+      "identity": {
+        "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+        "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+      },
+      "typ": "kode-connect-host-identity+jwt",
+      "payload": {
+        "iss": "urn:kode-connect:environment:employee-a-host",
+        "aud": "https://connect.example.test",
+        "jti": "identity-a-1",
+        "iat": 1796083200,
+        "exp": 1796083230,
+        "environmentId": "employee-a-host",
+        "bindingId": "binding-a-1",
+        "hostKeyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+        "endpoint": {
+          "httpBaseUrl": "https://host-a.example.test",
+          "wsBaseUrl": "wss://host-a.example.test"
+        },
+        "nonce": "host-check-a-1"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6ImtvZGUtY29ubmVjdC1ob3N0LWlkZW50aXR5K2p3dCJ9.eyJpc3MiOiJ1cm46a29kZS1jb25uZWN0OmVudmlyb25tZW50OmVtcGxveWVlLWEtaG9zdCIsImF1ZCI6Imh0dHBzOi8vY29ubmVjdC5leGFtcGxlLnRlc3QiLCJqdGkiOiJpZGVudGl0eS1hLTEiLCJpYXQiOjE3OTYwODMyMDAsImV4cCI6MTc5NjA4MzIzMCwiZW52aXJvbm1lbnRJZCI6ImVtcGxveWVlLWEtaG9zdCIsImJpbmRpbmdJZCI6ImJpbmRpbmctYS0xIiwiaG9zdEtleUlkIjoiM3JMZTA1M0NiODRPWUlXMl9EU19hMWxCa1R1XzR1cGhRUlBQLWVBRXdYQSIsImVuZHBvaW50Ijp7Imh0dHBCYXNlVXJsIjoiaHR0cHM6Ly9ob3N0LWEuZXhhbXBsZS50ZXN0Iiwid3NCYXNlVXJsIjoid3NzOi8vaG9zdC1hLmV4YW1wbGUudGVzdCJ9LCJub25jZSI6Imhvc3QtY2hlY2stYS0xIn0.RB5ALFP2zX41BGwkpJ9pa-C0HwtLPIEmNh4cmIlE_EkvkqcLoB__TXSSEdUudgjqHtUKKScwbDm0zifc81NMAQ"
+    },
+    {
+      "name": "revocationRequest",
+      "schema": "KodeConnectHostCommand",
+      "identity": {
+        "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+        "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+      },
+      "typ": "kode-connect-host-command+jwt",
+      "payload": {
+        "iss": "https://connect.example.test",
+        "aud": "urn:kode-connect:environment:employee-a-host",
+        "jti": "revoke-request-a-1",
+        "iat": 1796083200,
+        "exp": 1796083230,
+        "binding": {
+          "environmentId": "employee-a-host",
+          "label": "Developer A",
+          "hostIdentity": {
+            "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+          },
+          "endpoint": {
+            "httpBaseUrl": "https://host-a.example.test",
+            "wsBaseUrl": "wss://host-a.example.test"
+          },
+          "bindingId": "binding-a-1",
+          "serviceId": "https://connect.example.test",
+          "owner": {
+            "issuer": "https://issuer.example.test",
+            "subject": "employee-a"
+          },
+          "serviceIdentity": {
+            "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+          }
+        },
+        "operation": "revoke",
+        "revocationId": "revoke-a-1",
+        "target": {
+          "kind": "device",
+          "clientKeyThumbprint": "22ESUAzQKGJVpm1cJ7AbaQIvP9LqjJpsnvBPAwkgNqk"
+        }
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6ImtvZGUtY29ubmVjdC1ob3N0LWNvbW1hbmQrand0In0.eyJpc3MiOiJodHRwczovL2Nvbm5lY3QuZXhhbXBsZS50ZXN0IiwiYXVkIjoidXJuOmtvZGUtY29ubmVjdDplbnZpcm9ubWVudDplbXBsb3llZS1hLWhvc3QiLCJqdGkiOiJyZXZva2UtcmVxdWVzdC1hLTEiLCJpYXQiOjE3OTYwODMyMDAsImV4cCI6MTc5NjA4MzIzMCwiYmluZGluZyI6eyJlbnZpcm9ubWVudElkIjoiZW1wbG95ZWUtYS1ob3N0IiwibGFiZWwiOiJEZXZlbG9wZXIgQSIsImhvc3RJZGVudGl0eSI6eyJrZXlJZCI6IjNyTGUwNTNDYjg0T1lJVzJfRFNfYTFsQmtUdV80dXBoUVJQUC1lQUV3WEEiLCJwdWJsaWNLZXkiOiItLS0tLUJFR0lOIFBVQkxJQyBLRVktLS0tLVxuTUNvd0JRWURLMlZ3QXlFQVBVQVh3K2hEaVZxU3R3cW5UUnQrdkp5WUxNOHV4SmFNd00xVjhTcjBaZ3c9XG4tLS0tLUVORCBQVUJMSUMgS0VZLS0tLS1cbiJ9LCJlbmRwb2ludCI6eyJodHRwQmFzZVVybCI6Imh0dHBzOi8vaG9zdC1hLmV4YW1wbGUudGVzdCIsIndzQmFzZVVybCI6IndzczovL2hvc3QtYS5leGFtcGxlLnRlc3QifSwiYmluZGluZ0lkIjoiYmluZGluZy1hLTEiLCJzZXJ2aWNlSWQiOiJodHRwczovL2Nvbm5lY3QuZXhhbXBsZS50ZXN0Iiwib3duZXIiOnsiaXNzdWVyIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZS50ZXN0Iiwic3ViamVjdCI6ImVtcGxveWVlLWEifSwic2VydmljZUlkZW50aXR5Ijp7ImtleUlkIjoiQnVQOWo5b3B1MkNyV1ZWOTVoN2JDdXpiSXhFMHZqRG5XMFZmamh0NUw2ayIsInB1YmxpY0tleSI6Ii0tLS0tQkVHSU4gUFVCTElDIEtFWS0tLS0tXG5NQ293QlFZREsyVndBeUVBMTFxWUFZS3hDcmZWUy83VHlXUUhPZzdoY3ZQYXBpTWxyd0lhYVBjSFVSbz1cbi0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLVxuIn19LCJvcGVyYXRpb24iOiJyZXZva2UiLCJyZXZvY2F0aW9uSWQiOiJyZXZva2UtYS0xIiwidGFyZ2V0Ijp7ImtpbmQiOiJkZXZpY2UiLCJjbGllbnRLZXlUaHVtYnByaW50IjoiMjJFU1VBelFLR0pWcG0xY0o3QWJhUUl2UDlMcWpKcHNudkJQQXdrZ05xayJ9fQ.p_tUEGLoSIevfVXMAixBz-uFXTOYZ4cOX5iDWrdcJKSsyM5s6uHfjRxjMaAJiN1Jfp734VLo40bw3e6DulfFBQ"
+    },
+    {
+      "name": "revocationReceipt",
+      "schema": "KodeConnectHostReceipt",
+      "identity": {
+        "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+        "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+      },
+      "typ": "kode-connect-host-receipt+jwt",
+      "payload": {
+        "iss": "urn:kode-connect:environment:employee-a-host",
+        "aud": "https://connect.example.test",
+        "jti": "revoke-receipt-a-1",
+        "iat": 1796083200,
+        "exp": 1796083230,
+        "binding": {
+          "environmentId": "employee-a-host",
+          "label": "Developer A",
+          "hostIdentity": {
+            "keyId": "3rLe053Cb84OYIW2_DS_a1lBkTu_4uphQRPP-eAEwXA",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\n-----END PUBLIC KEY-----\n"
+          },
+          "endpoint": {
+            "httpBaseUrl": "https://host-a.example.test",
+            "wsBaseUrl": "wss://host-a.example.test"
+          },
+          "bindingId": "binding-a-1",
+          "serviceId": "https://connect.example.test",
+          "owner": {
+            "issuer": "https://issuer.example.test",
+            "subject": "employee-a"
+          },
+          "serviceIdentity": {
+            "keyId": "BuP9j9opu2CrWVV95h7bCuzbIxE0vjDnW0Vfjht5L6k",
+            "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n"
+          }
+        },
+        "requestId": "revoke-request-a-1",
+        "operation": "revoke",
+        "revocationId": "revoke-a-1",
+        "target": {
+          "kind": "device",
+          "clientKeyThumbprint": "22ESUAzQKGJVpm1cJ7AbaQIvP9LqjJpsnvBPAwkgNqk"
+        },
+        "status": "confirmed"
+      },
+      "proof": "eyJhbGciOiJFZERTQSIsInR5cCI6ImtvZGUtY29ubmVjdC1ob3N0LXJlY2VpcHQrand0In0.eyJpc3MiOiJ1cm46a29kZS1jb25uZWN0OmVudmlyb25tZW50OmVtcGxveWVlLWEtaG9zdCIsImF1ZCI6Imh0dHBzOi8vY29ubmVjdC5leGFtcGxlLnRlc3QiLCJqdGkiOiJyZXZva2UtcmVjZWlwdC1hLTEiLCJpYXQiOjE3OTYwODMyMDAsImV4cCI6MTc5NjA4MzIzMCwiYmluZGluZyI6eyJlbnZpcm9ubWVudElkIjoiZW1wbG95ZWUtYS1ob3N0IiwibGFiZWwiOiJEZXZlbG9wZXIgQSIsImhvc3RJZGVudGl0eSI6eyJrZXlJZCI6IjNyTGUwNTNDYjg0T1lJVzJfRFNfYTFsQmtUdV80dXBoUVJQUC1lQUV3WEEiLCJwdWJsaWNLZXkiOiItLS0tLUJFR0lOIFBVQkxJQyBLRVktLS0tLVxuTUNvd0JRWURLMlZ3QXlFQVBVQVh3K2hEaVZxU3R3cW5UUnQrdkp5WUxNOHV4SmFNd00xVjhTcjBaZ3c9XG4tLS0tLUVORCBQVUJMSUMgS0VZLS0tLS1cbiJ9LCJlbmRwb2ludCI6eyJodHRwQmFzZVVybCI6Imh0dHBzOi8vaG9zdC1hLmV4YW1wbGUudGVzdCIsIndzQmFzZVVybCI6IndzczovL2hvc3QtYS5leGFtcGxlLnRlc3QifSwiYmluZGluZ0lkIjoiYmluZGluZy1hLTEiLCJzZXJ2aWNlSWQiOiJodHRwczovL2Nvbm5lY3QuZXhhbXBsZS50ZXN0Iiwib3duZXIiOnsiaXNzdWVyIjoiaHR0cHM6Ly9pc3N1ZXIuZXhhbXBsZS50ZXN0Iiwic3ViamVjdCI6ImVtcGxveWVlLWEifSwic2VydmljZUlkZW50aXR5Ijp7ImtleUlkIjoiQnVQOWo5b3B1MkNyV1ZWOTVoN2JDdXpiSXhFMHZqRG5XMFZmamh0NUw2ayIsInB1YmxpY0tleSI6Ii0tLS0tQkVHSU4gUFVCTElDIEtFWS0tLS0tXG5NQ293QlFZREsyVndBeUVBMTFxWUFZS3hDcmZWUy83VHlXUUhPZzdoY3ZQYXBpTWxyd0lhYVBjSFVSbz1cbi0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLVxuIn19LCJyZXF1ZXN0SWQiOiJyZXZva2UtcmVxdWVzdC1hLTEiLCJvcGVyYXRpb24iOiJyZXZva2UiLCJyZXZvY2F0aW9uSWQiOiJyZXZva2UtYS0xIiwidGFyZ2V0Ijp7ImtpbmQiOiJkZXZpY2UiLCJjbGllbnRLZXlUaHVtYnByaW50IjoiMjJFU1VBelFLR0pWcG0xY0o3QWJhUUl2UDlMcWpKcHNudkJQQXdrZ05xayJ9LCJzdGF0dXMiOiJjb25maXJtZWQifQ.iR-uYBtDWtwPR0FpPZKD1XxemH7qyTzv1rl4kg2ve0iwS88uB9rgAhNhQJIUgoMSksJG0t6L7f45jgyUf1buDQ"
+    }
+  ]
+}

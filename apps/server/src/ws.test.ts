@@ -1032,7 +1032,7 @@ it.live.each([
         Layer.mock(SessionStore.SessionStore)({
           cookieName: "compression-test",
           legacyCookieName: undefined,
-          markConnected: () => Effect.void,
+          markConnected: () => Effect.succeed(true),
           markDisconnected: () => Effect.void,
           awaitInvalidation: () => Effect.never,
         }),

@@ -78,6 +78,10 @@ export const Route = createRootRoute({
       };
     }
 
+    if (location.pathname === "/connect-services") {
+      return { authGateState: { status: "hosted-static" } as const };
+    }
+
     if (location.pathname === "/pair" && hasHostedPairingRequest(new URL(window.location.href))) {
       return {
         authGateState: {
@@ -175,6 +179,7 @@ function RootRouteBranch() {
   if (
     pathname === "/pair" ||
     pathname === "/connect" ||
+    pathname === "/connect-services" ||
     pathname === "/connect-agent" ||
     pathname === "/approve-agent"
   ) {

@@ -50,7 +50,11 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
-import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
+import {
+  clearConnectRequests,
+  hasActiveConnectRequest,
+  installMainWindowRemoteRequestHeaderPolicy,
+} from "./RemoteRequestHeaders.ts";
 import { requestWorkspaceClose } from "./WorkspaceClose.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
@@ -1093,11 +1097,16 @@ export const make = Effect.gen(function* () {
 
     // Desktop IPC only answers the main window, so register it before its renderer can call in.
     yield* electronWindow.setMain(window);
+    window.webContents.on("did-start-navigation", (event) => {
+      if (event.isMainFrame && !event.isSameDocument)
+        clearConnectRequests(window.webContents.mainFrame);
+    });
     remoteRequestHeaderOwner = window;
     const detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
       window.webContents.session,
       {
         desktopOrigin: getDesktopOrigin(environment.isDevelopment),
+        isConnectRequest: (url) => hasActiveConnectRequest(window.webContents.mainFrame, url),
         mainWebContentsId: window.webContents.id,
         clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
         devServerOrigin: Option.getOrUndefined(

@@ -20,7 +20,11 @@ import {
 } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
-import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
+import {
+  authenticateMediaRequest,
+  failEnvironmentInternal,
+  trackManagedSocket,
+} from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { assetResponseHeaders } from "../http.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
@@ -215,14 +219,18 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
     }),
     Effect.orElseSucceed(() => HttpServerResponse.empty()),
   );
-  return yield* Effect.raceFirst(
-    stream,
-    sessions.awaitInvalidation(session.sessionId).pipe(
-      Effect.as(HttpServerResponse.empty()),
-      Effect.catchTags({
-        SessionCredentialVerificationError: (error) =>
-          failEnvironmentInternal("internal_error", error),
-      }),
+  return yield* trackManagedSocket(
+    session,
+    sessions,
+    Effect.raceFirst(
+      stream,
+      sessions.awaitInvalidation(session.sessionId).pipe(
+        Effect.as(HttpServerResponse.empty()),
+        Effect.catchTags({
+          SessionCredentialVerificationError: (error) =>
+            failEnvironmentInternal("internal_error", error),
+        }),
+      ),
     ),
   );
 });

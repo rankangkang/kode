@@ -6,6 +6,7 @@ import {
   activateCloudRelayAccount,
   cloudAccountService,
   deactivateCloudRelayAccount,
+  syncOfficialNotificationAccess,
 } from "./cloudAccountService";
 import { setAgentAwarenessRelayTokenProvider } from "../agent-awareness/remoteRegistration";
 import { requestConnectOnboarding } from "./connectOnboarding";
@@ -23,6 +24,7 @@ vi.mock("@clerk/expo/token-cache", () => ({
 vi.mock("../../lib/runtime", () => ({
   runtime: {
     runPromiseExit: vi.fn(),
+    runPromise: vi.fn(async () => undefined),
   },
 }));
 
@@ -79,6 +81,24 @@ afterEach(() => {
 });
 
 describe("CloudAuthProvider relay account isolation", () => {
+  it("disables only the official notification registration without signing out its account", async () => {
+    const provider = async () => "official-token";
+    syncOfficialNotificationAccess(false);
+    activateCloudRelayAccount("account-1", provider);
+    expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1");
+    expect(vi.mocked(setAgentAwarenessRelayTokenProvider)).toHaveBeenLastCalledWith(null);
+    syncOfficialNotificationAccess(true);
+    await vi.waitFor(() =>
+      expect(vi.mocked(setAgentAwarenessRelayTokenProvider)).toHaveBeenLastCalledWith(
+        provider,
+        "account-1",
+      ),
+    );
+    syncOfficialNotificationAccess(false);
+    expect(vi.mocked(setAgentAwarenessRelayTokenProvider)).toHaveBeenLastCalledWith(null);
+    expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1");
+  });
+
   it("clears relay and agent-awareness credentials before cleanup can fail", async () => {
     const tokenProvider = async () => "account-1-token";
     activateCloudRelayAccount("account-1", tokenProvider);

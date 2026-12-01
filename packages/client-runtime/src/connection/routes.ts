@@ -16,9 +16,11 @@ import {
   BearerConnectionTarget,
   type ConnectionTarget,
   PrimaryConnectionTarget,
+  KodeConnectConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
+import { kodeConnectSourceKey } from "../connect/source.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -39,6 +41,8 @@ export function connectionRouteId(target: ConnectionTarget): string {
       return "primary";
     case "RelayConnectionTarget":
       return RELAY_ROUTE_ID;
+    case "KodeConnectConnectionTarget":
+      return `kode-connect:${kodeConnectSourceKey(target.source)}`;
     case "BearerConnectionTarget":
     case "SshConnectionTarget":
       return target.connectionId;
@@ -81,6 +85,8 @@ export function targetWithLabel(target: ConnectionTarget, label: string): Connec
       return new BearerConnectionTarget({ ...target, label });
     case "RelayConnectionTarget":
       return new RelayConnectionTarget({ ...target, label });
+    case "KodeConnectConnectionTarget":
+      return new KodeConnectConnectionTarget({ ...target, label });
     case "SshConnectionTarget":
       return new SshConnectionTarget({ ...target, label });
   }
@@ -88,6 +94,7 @@ export function targetWithLabel(target: ConnectionTarget, label: string): Connec
 
 export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
   if (route.target._tag === "PrimaryConnectionTarget") return route.target.httpBaseUrl;
+  if (route.target._tag === "KodeConnectConnectionTarget") return route.target.endpoint.httpBaseUrl;
   const profile = Option.getOrNull(route.profile);
   return profile?._tag === "BearerConnectionProfile" ? profile.httpBaseUrl : null;
 }
@@ -116,6 +123,7 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
     case "SshConnectionTarget":
       return "ssh";
     case "PrimaryConnectionTarget":
+    case "KodeConnectConnectionTarget":
     case "BearerConnectionTarget": {
       const hostname = routeHostname(route);
       if (hostname === null) return "public";
@@ -208,9 +216,11 @@ function routeAddressKey(route: ConnectionRoute): string | null {
 }
 
 const T3_CONNECT_NAME = "T3 Connect";
+const KODE_CONNECT_NAME = "Kode Connect";
 
 /** The route's label in English. Display sites use `connectionRouteLabelText`. */
 export function connectionRouteLabel(route: ConnectionRoute): string {
+  if (route.target._tag === "KodeConnectConnectionTarget") return KODE_CONNECT_NAME;
   switch (connectionRouteKind(route)) {
     case "relay":
       return T3_CONNECT_NAME;
@@ -242,6 +252,7 @@ export function connectionRouteLabelText(
   route: ConnectionRoute,
   resolve: MFunctionType = mFallback,
 ): string {
+  if (route.target._tag === "KodeConnectConnectionTarget") return KODE_CONNECT_NAME;
   switch (connectionRouteKind(route)) {
     case "loopback":
       return resolve(msg("This device"));
@@ -272,6 +283,39 @@ export function hasRelayRoute(
   );
 }
 
+/** A learned route keeps the authorization it borrowed, even at an address paired independently. */
+export function routeAuthorizationKey(route: ConnectionRoute): string {
+  const profile = Option.getOrNull(route.profile);
+  switch (route.target._tag) {
+    case "KodeConnectConnectionTarget":
+      return connectionRouteId(route.target);
+    case "RelayConnectionTarget":
+      return RELAY_ROUTE_ID;
+    case "BearerConnectionTarget":
+      return profile?._tag === "BearerConnectionProfile" && profile.authorization === "t3-connect"
+        ? RELAY_ROUTE_ID
+        : `pairing:${credentialConnectionId(route.target.connectionId)}`;
+    case "SshConnectionTarget":
+      return `ssh:${route.target.connectionId}`;
+    case "PrimaryConnectionTarget":
+      return "primary";
+  }
+}
+
+export function selectedAuthorizationKey(entry: ConnectionCatalogEntry): string {
+  return routeAuthorizationKey({ target: entry.target, profile: entry.profile });
+}
+
+export function prioritizeAuthorization(
+  routes: ReadonlyArray<ConnectionRoute>,
+  authorization: string,
+): ReadonlyArray<ConnectionRoute> {
+  return [
+    ...routes.filter((route) => routeAuthorizationKey(route) === authorization),
+    ...routes.filter((route) => routeAuthorizationKey(route) !== authorization),
+  ];
+}
+
 export function mergeLearnedRoutes(input: {
   readonly entry: ConnectionCatalogEntry;
   readonly activeRoute: ConnectionRoute;
@@ -286,6 +330,7 @@ export function mergeLearnedRoutes(input: {
     return null;
   }
   const activeProfile = Option.getOrNull(input.activeRoute.profile);
+  const owner = routeAuthorizationKey(input.activeRoute);
   const authorization =
     active._tag === "RelayConnectionTarget" ||
     (activeProfile?._tag === "BearerConnectionProfile" &&
@@ -316,10 +361,14 @@ export function mergeLearnedRoutes(input: {
   const known = new Set(
     saved.flatMap((route) => {
       const url = routeHttpBaseUrl(route);
-      return url === null || isLearned(route) ? [] : [normalized(url)];
+      return url === null || isLearned(route) || routeAuthorizationKey(route) !== owner
+        ? []
+        : [normalized(url)];
     }),
   );
   const kept = saved.flatMap((route): ReadonlyArray<ConnectionRoute> => {
+    if (routeAuthorizationKey(route) !== owner)
+      return sendsTokenInClear(saved, route) ? [] : [route];
     const url = routeHttpBaseUrl(route);
     if (!isLearned(route)) {
       return [
@@ -370,6 +419,7 @@ export function mergeLearnedRoutes(input: {
       ),
     });
   }
+  next = prioritizeAuthorization(next, selectedAuthorizationKey(entry));
   const signature = (routes: ReadonlyArray<ConnectionRoute>) =>
     routes
       .map(
@@ -422,7 +472,10 @@ export function sendsTokenInClear(
 /** Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. */
 export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
   const routes = connectionRoutes(entry);
-  return routes.filter((route) => !sendsTokenInClear(routes, route));
+  const source = selectedAuthorizationKey(entry);
+  return routes.filter(
+    (route) => routeAuthorizationKey(route) === source && !sendsTokenInClear(routes, route),
+  );
 }
 
 export interface ReportedEndpoint {

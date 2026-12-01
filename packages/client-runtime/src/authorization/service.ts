@@ -30,12 +30,14 @@ import {
   ConnectionTransientError,
   type ConnectionAttemptError,
   type DirectDpopConnection,
+  type RelayAuthorizationSource,
 } from "../connection/model.ts";
 import { isNearbyAddress } from "../connection/routes.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
+import * as T3ConnectAccess from "../connect/t3Access.ts";
 import * as TokenStore from "./tokenStore.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -46,6 +48,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 
 import {
@@ -105,6 +108,7 @@ export class RemoteEnvironmentAuthorization extends Context.Service<
     readonly authorizeDpopHttp: (input: {
       readonly expectedEnvironmentId: EnvironmentId;
       readonly rejectedAccessToken?: string;
+      readonly source?: RelayAuthorizationSource;
     }) => Effect.Effect<AuthorizedRemoteHttpEnvironment, ConnectionAttemptError>;
     /**
      * Lets the next direct authorization of this address skip its own descriptor
@@ -123,6 +127,7 @@ export class RemoteEnvironmentAuthorization extends Context.Service<
       readonly expectedEnvironmentId: EnvironmentId;
       readonly expiresAtEpochMs: number;
       readonly directConnection?: DirectDpopConnection;
+      readonly source?: RelayAuthorizationSource;
     }) => Effect.Effect<void, ConnectionAttemptError>;
   }
 >()("@t3tools/client-runtime/authorization/service/RemoteEnvironmentAuthorization") {}
@@ -179,9 +184,34 @@ const fetchDescriptor = Effect.fn("clientRuntime.connection.remote.fetchDescript
 
 export const make = Effect.gen(function* () {
   const serviceScope = yield* Scope.Scope;
+  const t3Access = yield* Effect.serviceOption(T3ConnectAccess.T3ConnectAccess);
+  const officialEnabled = Option.isNone(t3Access)
+    ? Effect.succeed(true)
+    : SubscriptionRef.get(t3Access.value).pipe(Effect.map((state) => state.enabled));
   const signer = yield* ManagedRelay.ManagedRelayDpopSigner;
   const relay = yield* ManagedRelay.ManagedRelayClient;
   const cloudSession = yield* ClientCapabilities.CloudSession;
+  let projectedSession:
+    | {
+        readonly raw: ClientCapabilities.CloudSessionIdentity;
+        readonly generation: number;
+        readonly identity: ClientCapabilities.CloudSessionIdentity;
+      }
+    | undefined;
+  const currentCloudIdentity = Effect.gen(function* () {
+    const raw = yield* cloudSession.identity;
+    if (Option.isNone(t3Access)) return raw;
+    const access = yield* SubscriptionRef.get(t3Access.value);
+    if (!access.enabled || Option.isNone(raw))
+      return Option.none<ClientCapabilities.CloudSessionIdentity>();
+    if (projectedSession?.raw !== raw.value || projectedSession.generation !== access.generation)
+      projectedSession = {
+        raw: raw.value,
+        generation: access.generation,
+        identity: { accountId: raw.value.accountId },
+      };
+    return Option.some(projectedSession.identity);
+  });
   const deviceIdentity = yield* ClientCapabilities.RelayDeviceIdentity;
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const tokenStore = yield* TokenStore.RemoteDpopAccessTokenStore;
@@ -331,8 +361,8 @@ export const make = Effect.gen(function* () {
   const assertSession = Effect.fnUntraced(function* (
     identity: ClientCapabilities.CloudSessionIdentity,
   ) {
-    const current = yield* cloudSession.identity;
-    if (Option.isNone(current) || current.value !== identity) {
+    const current = yield* currentCloudIdentity;
+    if (!(yield* officialEnabled) || Option.isNone(current) || current.value !== identity) {
       return yield* sessionChanged();
     }
   });
@@ -429,6 +459,7 @@ export const make = Effect.gen(function* () {
       const token = new TokenStore.RemoteDpopAccessToken({
         environmentId: descriptor.environmentId,
         accountId: identity.accountId,
+        relayUrl: relay.relayUrl,
         label: descriptor.label,
         endpoint: bootstrap.endpoint,
         accessToken: access.access_token,
@@ -442,7 +473,8 @@ export const make = Effect.gen(function* () {
   const getDpopToken = Effect.fn("clientRuntime.connection.remote.getDpopToken")(function* (
     input: Parameters<RemoteEnvironmentAuthorization["Service"]["authorizeDpopHttp"]>[0],
   ) {
-    const session = yield* cloudSession.identity;
+    if (!(yield* officialEnabled)) return yield* sessionChanged();
+    const session = yield* currentCloudIdentity;
     if (Option.isNone(session)) {
       return yield* sessionPending();
     }
@@ -457,6 +489,13 @@ export const make = Effect.gen(function* () {
       ),
       Effect.withSpan("environment.authorization.dpopKey.resolve"),
     );
+    if (
+      input.source !== undefined &&
+      (input.source.identity !== identity ||
+        input.source.relayUrl !== relay.relayUrl ||
+        input.source.proofKeyThumbprint !== thumbprint)
+    )
+      return yield* sessionChanged();
     const selected = yield* tokenLock.withPermits(1)(
       Effect.gen(function* () {
         yield* assertSession(identity);
@@ -469,6 +508,7 @@ export const make = Effect.gen(function* () {
           Option.isSome(cached) &&
           cached.value.environmentId === input.expectedEnvironmentId &&
           cached.value.accountId === identity.accountId &&
+          cached.value.relayUrl === relay.relayUrl &&
           cached.value.dpopThumbprint === thumbprint &&
           cached.value.expiresAtEpochMs > now + DPOP_ACCESS_TOKEN_REFRESH_SKEW_MS &&
           cached.value.accessToken !== input.rejectedAccessToken &&
@@ -505,7 +545,7 @@ export const make = Effect.gen(function* () {
                 yield* tokenStore
                   .put(token)
                   .pipe(Effect.withSpan("environment.authorization.accessToken.persist"));
-                const current = yield* cloudSession.identity;
+                const current = yield* currentCloudIdentity;
                 if (Option.isNone(current) || current.value !== identity) {
                   yield* removeRejectedToken(input.expectedEnvironmentId, token.accessToken);
                   return yield* sessionChanged();
@@ -672,6 +712,7 @@ export const make = Effect.gen(function* () {
 
   const httpAuthorization = (
     token: TokenStore.RemoteDpopAccessToken,
+    identity: ClientCapabilities.CloudSessionIdentity,
     httpBaseUrl = token.endpoint.httpBaseUrl,
   ): AuthorizedRemoteHttpEnvironment => ({
     environmentId: token.environmentId,
@@ -681,6 +722,7 @@ export const make = Effect.gen(function* () {
       _tag: "Dpop",
       accessToken: token.accessToken,
       expiresAtEpochMs: token.expiresAtEpochMs,
+      relaySource: { relayUrl: relay.relayUrl, identity, proofKeyThumbprint: token.dpopThumbprint },
     },
   });
 
@@ -701,14 +743,20 @@ export const make = Effect.gen(function* () {
       token: TokenStore.RemoteDpopAccessToken,
       socketUrl: string,
       descriptor: ExecutionEnvironmentDescriptor,
-    ) => ({ ...httpAuthorization(token, endpoint?.httpBaseUrl), socketUrl, descriptor });
+      identity: ClientCapabilities.CloudSessionIdentity,
+    ) => ({ ...httpAuthorization(token, identity, endpoint?.httpBaseUrl), socketUrl, descriptor });
     // A cached token comes without a descriptor. That read needs no ticket, so
     // it runs beside the ticket request, and a failed ticket abandons it.
-    const openSocket = Effect.fnUntraced(function* (issued: IssuedDpopToken, timeoutMs?: number) {
+    const openSocket = Effect.fnUntraced(function* (
+      issued: IssuedDpopToken & { readonly identity: ClientCapabilities.CloudSessionIdentity },
+      timeoutMs?: number,
+    ) {
       const socket = createDpopSocketUrl(issued.token, timeoutMs, endpoint).pipe(Effect.result);
       const known = directDescriptor ?? issued.descriptor;
       if (known !== undefined) {
-        return Result.map(yield* socket, (socketUrl) => authorized(issued.token, socketUrl, known));
+        return Result.map(yield* socket, (socketUrl) =>
+          authorized(issued.token, socketUrl, known, issued.identity),
+        );
       }
       const reading = yield* fetchDescriptor(issued.token.endpoint.httpBaseUrl, "relay").pipe(
         Effect.provideService(HttpClient.HttpClient, httpClient),
@@ -719,7 +767,9 @@ export const make = Effect.gen(function* () {
         yield* Fiber.interrupt(reading);
         return Result.fail(opened.failure);
       }
-      return Result.succeed(authorized(issued.token, opened.success, yield* Fiber.join(reading)));
+      return Result.succeed(
+        authorized(issued.token, opened.success, yield* Fiber.join(reading), issued.identity),
+      );
     });
     let selected = yield* getDpopToken(input);
     if (selected.fromCache) {
@@ -781,7 +831,7 @@ export const make = Effect.gen(function* () {
     // The relay tracer must wrap span creation, not just the token request.
     authorizeDpopHttp: Effect.fnUntraced(function* (input) {
       return yield* getDpopToken(input).pipe(
-        Effect.map(({ token }) => httpAuthorization(token)),
+        Effect.map(({ token, identity }) => httpAuthorization(token, identity)),
         Effect.withSpan("environment.authorization.http"),
         withRelayClientTracing,
       );
@@ -802,9 +852,10 @@ export const make = Effect.gen(function* () {
         );
         const renewed = yield* (
           direct === undefined
-            ? getDpopToken({ expectedEnvironmentId: input.expectedEnvironmentId }).pipe(
-                Effect.map(({ token }) => token.expiresAtEpochMs),
-              )
+            ? getDpopToken({
+                expectedEnvironmentId: input.expectedEnvironmentId,
+                ...(input.source === undefined ? {} : { source: input.source }),
+              }).pipe(Effect.map(({ token }) => token.expiresAtEpochMs))
             : directDpopToken(direct).pipe(Effect.map((credential) => credential.expiresAtEpochMs))
         ).pipe(
           Effect.withSpan("environment.authorization.renewSocket"),

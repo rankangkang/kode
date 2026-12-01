@@ -41,6 +41,7 @@ export interface BootstrapGrant {
   readonly label?: string;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt: DateTime.DateTime;
+  readonly grantNotAfter?: DateTime.Utc;
 }
 
 export class UnknownBootstrapCredentialError extends Schema.TaggedError<UnknownBootstrapCredentialError>()(
@@ -229,6 +230,7 @@ export interface IssuedBootstrapCredential {
   readonly label?: string;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt: DateTime.Utc;
+  readonly grantNotAfter?: DateTime.Utc;
 }
 
 export type BootstrapCredentialChange =
@@ -258,10 +260,12 @@ export class PairingGrantStore extends Context.Service<
       readonly mcpApproval?: AuthMcpClientAccess;
       /** Spendable only after someone trusts `proofKeyThumbprint` as a T3 Connect device. */
       readonly requiresConnectApproval?: boolean;
+      readonly grantNotAfter?: DateTime.Utc;
     }) => Effect.Effect<IssuedBootstrapCredential, BootstrapCredentialInternalError>;
     /** A device's open or denied request, reused so retries keep one request and one code. */
     readonly findPendingConnect: (
       proofKeyThumbprint: string,
+      subject: string,
     ) => Effect.Effect<Option.Option<IssuedBootstrapCredential>, BootstrapCredentialInternalError>;
     /** Shows approvers what a waiting device says it is. Only its first description sticks. */
     readonly recordConnectRequestClient: (
@@ -274,10 +278,12 @@ export class PairingGrantStore extends Context.Service<
     ) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
     readonly isConnectDeviceTrusted: (
       proofKeyThumbprint: string,
+      subject: string,
     ) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
     readonly trustConnectDevice: (
       proofKeyThumbprint: string,
       client: AuthClientMetadata,
+      subject: string,
     ) => Effect.Effect<void, BootstrapCredentialInternalError>;
     readonly listConnectDevices: () => Effect.Effect<
       ReadonlyArray<AuthConnectDevice>,
@@ -286,6 +292,10 @@ export class PairingGrantStore extends Context.Service<
     readonly revokeConnectDevice: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
+    readonly revokeConnectSource: (input: {
+      readonly subject: string;
+      readonly proofKeyThumbprint?: string;
+    }) => Effect.Effect<number, BootstrapCredentialInternalError>;
     readonly revokeConnectDevicesExcept: (
       keepProofKeyThumbprint: string | null,
     ) => Effect.Effect<number, BootstrapCredentialInternalError>;
@@ -474,13 +484,15 @@ const make = Effect.gen(function* () {
       input?.ttl ??
       (isDevStartupToken ? DEV_STARTUP_TTL_HOURS : DEFAULT_ONE_TIME_TOKEN_TTL_MINUTES);
     const now = yield* DateTime.now;
-    const expiresAt = DateTime.add(now, { milliseconds: Duration.toMillis(ttl) });
+    const expiry = DateTime.add(now, { milliseconds: Duration.toMillis(ttl) });
+    const expiresAt = input?.grantNotAfter ? DateTime.min(expiry, input.grantNotAfter) : expiry;
     const issued: IssuedBootstrapCredential = {
       id,
       credential,
       ...(input?.label ? { label: input.label } : {}),
       ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
       expiresAt,
+      ...(input?.grantNotAfter ? { grantNotAfter: input.grantNotAfter } : {}),
     };
     const subject = mcpApproval
       ? `${AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX}${mcpApproval}`
@@ -495,6 +507,7 @@ const make = Effect.gen(function* () {
         label: input?.label ?? null,
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
+        ...(input?.grantNotAfter ? { grantNotAfter: input.grantNotAfter } : {}),
         createdAt: now,
         expiresAt: expiresAt,
       })
@@ -671,6 +684,7 @@ const make = Effect.gen(function* () {
             ? { proofKeyThumbprint: consumed.value.proofKeyThumbprint }
             : {}),
           expiresAt: consumed.value.expiresAt,
+          ...(consumed.value.grantNotAfter ? { grantNotAfter: consumed.value.grantNotAfter } : {}),
         } satisfies BootstrapGrant;
       }
 
@@ -726,15 +740,16 @@ const make = Effect.gen(function* () {
   const findPendingConnect: PairingGrantStore["Service"]["findPendingConnect"] = Effect.fn(
     "PairingGrantStore.findPendingConnect",
   )(
-    function* (proofKeyThumbprint) {
+    function* (proofKeyThumbprint, subject) {
       const now = yield* DateTime.now;
-      const row = yield* pairingLinks.findPendingConnect({ proofKeyThumbprint, now });
+      const row = yield* pairingLinks.findPendingConnect({ proofKeyThumbprint, subject, now });
       return Option.map(row, (link): IssuedBootstrapCredential => ({
         id: link.id,
         credential: link.credential,
         ...(link.label ? { label: link.label } : {}),
         proofKeyThumbprint,
         expiresAt: link.expiresAt,
+        ...(link.grantNotAfter ? { grantNotAfter: link.grantNotAfter } : {}),
       }));
     },
     Effect.mapError((cause) => new BootstrapCredentialLookupError({ cause })),
@@ -759,10 +774,10 @@ const make = Effect.gen(function* () {
 
   const trustConnectDevice: PairingGrantStore["Service"]["trustConnectDevice"] = Effect.fn(
     "PairingGrantStore.trustConnectDevice",
-  )(function* (proofKeyThumbprint, client) {
+  )(function* (proofKeyThumbprint, client, subject) {
     const approvedAt = yield* DateTime.now;
     yield* connectDevices
-      .trust({ proofKeyThumbprint, client, approvedAt })
+      .trust({ proofKeyThumbprint, subject, client, approvedAt })
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "trust", cause })));
     yield* emitConnectDevicesChanged;
   });
@@ -784,6 +799,7 @@ const make = Effect.gen(function* () {
     yield* connectDevices
       .trust({
         proofKeyThumbprint: row.value.proofKeyThumbprint,
+        subject: row.value.subject,
         client: row.value.requestedClient,
         approvedAt: now,
       })
@@ -795,9 +811,10 @@ const make = Effect.gen(function* () {
 
   const isConnectDeviceTrusted: PairingGrantStore["Service"]["isConnectDeviceTrusted"] = (
     proofKeyThumbprint,
+    subject,
   ) =>
     connectDevices
-      .isTrusted(proofKeyThumbprint)
+      .isTrusted(proofKeyThumbprint, subject)
       .pipe(Effect.mapError((cause) => new BootstrapCredentialLookupError({ cause })));
 
   const listConnectDevices: PairingGrantStore["Service"]["listConnectDevices"] = () =>
@@ -823,6 +840,7 @@ const make = Effect.gen(function* () {
       .revokeUnspentByProofKey({ ...input, revokedAt })
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
     yield* Effect.forEach(ids, emitRemoved, { discard: true });
+    return ids.length;
   });
 
   const revokeConnectDevice: PairingGrantStore["Service"]["revokeConnectDevice"] = Effect.fn(
@@ -838,6 +856,22 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
     if (removed) yield* emitConnectDevicesChanged;
     return removed;
+  });
+
+  const revokeConnectSource: PairingGrantStore["Service"]["revokeConnectSource"] = Effect.fn(
+    "PairingGrantStore.revokeConnectSource",
+  )(function* (input) {
+    const unspent = yield* revokeUnspentLinks({
+      subject: input.subject,
+      proofKeyThumbprint: input.proofKeyThumbprint ?? null,
+      keepProofKeyThumbprint: null,
+      includeUnbound: false,
+    });
+    const removed = yield* connectDevices
+      .removeSource(input)
+      .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
+    if (removed > 0) yield* emitConnectDevicesChanged;
+    return removed + unspent;
   });
 
   const revokeConnectDevicesExcept: PairingGrantStore["Service"]["revokeConnectDevicesExcept"] =
@@ -864,6 +898,7 @@ const make = Effect.gen(function* () {
     trustConnectDevice,
     listConnectDevices,
     revokeConnectDevice,
+    revokeConnectSource,
     revokeConnectDevicesExcept,
     listActive,
     get streamChanges() {

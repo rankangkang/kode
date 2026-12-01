@@ -147,6 +147,14 @@
       "types": "./src/scheduledTaskWorktree.ts",
       "default": "./src/scheduledTaskWorktree.ts"
     },
+    "./connect": {
+      "types": "./src/connect/runtime.ts",
+      "default": "./src/connect/runtime.ts"
+    },
+    "./connect/v1": {
+      "types": "./src/connect/kodeConnect.ts",
+      "default": "./src/connect/kodeConnect.ts"
+    },
     "./connection": {
       "types": "./src/connection/index.ts",
       "default": "./src/connection/index.ts"
@@ -682,6 +690,18 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
+    },
+    "./state/connect": {
+      "types": "./src/state/connect.ts",
+      "default": "./src/state/connect.ts"
+    },
+    "./state/connect-host": {
+      "types": "./src/state/connectHost.ts",
+      "default": "./src/state/connectHost.ts"
+    },
+    "./connect/oauth": {
+      "types": "./src/connect/oauth.ts",
+      "default": "./src/connect/oauth.ts"
     }
   },
   "scripts": {

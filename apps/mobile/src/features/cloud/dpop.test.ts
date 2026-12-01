@@ -8,6 +8,7 @@ import { DpopProof } from "@t3tools/client-runtime/relay";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { loadOrCreateDpopProofKeyPair, loadOrCreateProofKey } from "./dpop";
 import * as Dpop from "./dpop";
@@ -19,6 +20,7 @@ vi.mock("expo-crypto", () => ({
     SHA384: "SHA-384",
     SHA512: "SHA-512",
   },
+  randomUUID: () => NodeCrypto.randomUUID(),
   getRandomBytes: (byteCount: number) => new Uint8Array(NodeCrypto.randomBytes(byteCount)),
   getRandomBytesAsync: (byteCount: number) =>
     Promise.resolve(new Uint8Array(NodeCrypto.randomBytes(byteCount))),
@@ -37,6 +39,10 @@ vi.mock("expo-secure-store", () => ({
   getItemAsync: (key: string) => Promise.resolve(secureStore.get(key) ?? null),
   setItemAsync: (key: string, value: string) => {
     secureStore.set(key, value);
+    return Promise.resolve();
+  },
+  deleteItemAsync: (key: string) => {
+    secureStore.delete(key);
     return Promise.resolve();
   },
 }));
@@ -142,6 +148,40 @@ describe("mobile DPoP", () => {
           expectedAccessToken: "access-token",
         }),
       ).toMatchObject({ ok: true });
+    }).pipe(Effect.provide(Dpop.layer)),
+  );
+  it.effect("restores separate Connect proof keys and removes only the chosen key", () =>
+    Effect.gen(function* () {
+      secureStore.clear();
+      const old = yield* loadOrCreateDpopProofKeyPair();
+      const store = Dpop.makeConnectProofKeyStore();
+      const a = yield* store.create;
+      const b = yield* store.create;
+      expect(a.key.publicJwk).not.toEqual(b.key.publicJwk);
+      expect(a.key.publicJwk).not.toEqual(old.publicJwk);
+      const reopened = Dpop.makeConnectProofKeyStore();
+      const restored = Option.getOrThrow(yield* reopened.load(b.keyId));
+      expect(restored.publicJwk).toEqual(b.key.publicJwk);
+      const url = "https://connect.example.test/v1/session";
+      const proof = yield* DpopProof.createProof({
+        method: "GET",
+        url,
+        key: restored,
+        accessToken: "fixture-access",
+      });
+      expect(
+        verifyDpopProof({
+          proof,
+          method: "GET",
+          url,
+          nowEpochSeconds: 0,
+          expectedAccessToken: "fixture-access",
+        }),
+      ).toMatchObject({ ok: true });
+      yield* reopened.remove(a.keyId);
+      expect(yield* reopened.load(a.keyId)).toEqual(Option.none());
+      expect(Option.isSome(yield* reopened.load(b.keyId))).toBe(true);
+      expect((yield* loadOrCreateDpopProofKeyPair()).publicJwk).toEqual(old.publicJwk);
     }).pipe(Effect.provide(Dpop.layer)),
   );
 });

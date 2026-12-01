@@ -56,6 +56,10 @@ import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
+import {
+  deliverMobileConnectCallback,
+  isMobileConnectCallback,
+} from "./features/cloud/kodeConnectAuth";
 import { shouldHandleAppLink, restoreDraftLinkState } from "./lib/appLinking";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
@@ -147,8 +151,19 @@ const appLinking = {
     DEFAULT_HOSTED_APP_URL,
   ],
   config: { initialRouteName: "Home" },
-  filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),
-  getInitialURL: async () => (await Linking.getInitialURL()) ?? (await launchWorkspaceURL()),
+  filter: (url: string) =>
+    !isMobileConnectCallback(url) && shouldHandleAppLink(url, hasCloudPublicConfig()),
+  getInitialURL: async () => {
+    const url = await Linking.getInitialURL();
+    if (url && deliverMobileConnectCallback(url)) return null;
+    return url ?? (await launchWorkspaceURL());
+  },
+  subscribe: (listener: (url: string) => void) => {
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      if (!deliverMobileConnectCallback(url)) listener(url);
+    });
+    return () => subscription.remove();
+  },
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],
     options: Parameters<typeof getActionFromState>[1],

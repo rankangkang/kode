@@ -108,9 +108,18 @@ const LAN_ROUTE = {
     }),
   ),
 } satisfies ConnectionRoute;
+const MANAGED_LAN_ROUTE = {
+  ...LAN_ROUTE,
+  profile: Option.some(
+    new BearerConnectionProfile({
+      ...Option.getOrThrow(LAN_ROUTE.profile),
+      authorization: "t3-connect",
+    }),
+  ),
+};
 const LAN_THEN_RELAY_ENTRY: ConnectionCatalogEntry = {
-  target: LAN_ROUTE.target,
-  profile: LAN_ROUTE.profile,
+  target: MANAGED_LAN_ROUTE.target,
+  profile: MANAGED_LAN_ROUTE.profile,
   alternateRoutes: [{ target: RELAY_TARGET, profile: Option.none() }],
   enabled: true,
 };
@@ -1975,6 +1984,7 @@ describe("EnvironmentSupervisor", () => {
           new TokenStore.RemoteDpopAccessToken({
             environmentId: TARGET.environmentId,
             accountId: "test-account",
+            relayUrl: "https://relay.example.test",
             label: TARGET.label,
             endpoint,
             accessToken: "access-token-1",
@@ -2222,6 +2232,7 @@ describe("EnvironmentSupervisor routes", () => {
                 label: TARGET.label,
                 httpBaseUrl: "http://192.168.56.1:3773/",
                 wsBaseUrl: "ws://192.168.56.1:3773/",
+                authorization: "t3-connect",
               }),
             ),
           },
@@ -2304,6 +2315,7 @@ describe("EnvironmentSupervisor routes", () => {
                 httpBaseUrl: "http://100.100.1.2:3773/",
                 wsBaseUrl: "ws://100.100.1.2:3773/",
                 network: "tailscale",
+                authorization: "t3-connect",
               }),
             ),
           },
@@ -2556,9 +2568,10 @@ describe("EnvironmentSupervisor routes", () => {
             label: TARGET.label,
             httpBaseUrl: "http://127.0.0.1:3773/",
             wsBaseUrl: "ws://127.0.0.1:3773/",
+            authorization: "t3-connect",
           }),
         ),
-        alternateRoutes: [LAN_ROUTE, { target: RELAY_TARGET, profile: Option.none() }],
+        alternateRoutes: [MANAGED_LAN_ROUTE, { target: RELAY_TARGET, profile: Option.none() }],
         enabled: true,
       };
       const lanReachable = yield* Ref.make(false);
@@ -2871,7 +2884,7 @@ describe("EnvironmentSupervisor routes", () => {
                 target: LAN_ROUTE.target,
                 profile: Option.some(
                   new BearerConnectionProfile({
-                    ...Option.getOrThrow(LAN_ROUTE.profile),
+                    ...Option.getOrThrow(MANAGED_LAN_ROUTE.profile),
                     ...(discovery === "withdrawn-upgrade"
                       ? {
                           httpBaseUrl: "https://old.example.test/",

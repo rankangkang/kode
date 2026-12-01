@@ -12,6 +12,7 @@ import { type AuthPairingLinkRepositoryError, PersistenceSqlError } from "./Erro
 
 export const AuthConnectDeviceRecord = Schema.Struct({
   proofKeyThumbprint: Schema.String,
+  subject: Schema.String,
   client: Schema.NullOr(Schema.fromJsonString(AuthClientMetadata)),
   approvedAt: Schema.DateTimeUtcFromString,
 });
@@ -19,11 +20,16 @@ export type AuthConnectDeviceRecord = typeof AuthConnectDeviceRecord.Type;
 
 const TrustInput = Schema.Struct({
   proofKeyThumbprint: Schema.String,
+  subject: Schema.String,
   client: Schema.NullOr(Schema.fromJsonString(AuthClientMetadata)),
   approvedAt: Schema.DateTimeUtcFromString,
 });
 
 const ThumbprintInput = Schema.Struct({ proofKeyThumbprint: Schema.String });
+const SourceInput = Schema.Struct({
+  subject: Schema.String,
+  proofKeyThumbprint: Schema.optionalKey(Schema.String),
+});
 
 const RemoveAllExceptInput = Schema.Struct({
   keepProofKeyThumbprint: Schema.NullOr(Schema.String),
@@ -39,6 +45,7 @@ export class AuthConnectDeviceRepository extends Context.Service<
     ) => Effect.Effect<void, AuthPairingLinkRepositoryError>;
     readonly isTrusted: (
       proofKeyThumbprint: string,
+      subject: string,
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
     readonly list: () => Effect.Effect<
       ReadonlyArray<AuthConnectDeviceRecord>,
@@ -47,6 +54,9 @@ export class AuthConnectDeviceRepository extends Context.Service<
     readonly remove: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
+    readonly removeSource: (
+      input: typeof SourceInput.Type,
+    ) => Effect.Effect<number, AuthPairingLinkRepositoryError>;
     readonly removeAllExcept: (
       keepProofKeyThumbprint: string | null,
     ) => Effect.Effect<number, AuthPairingLinkRepositoryError>;
@@ -62,23 +72,28 @@ export const make = Effect.gen(function* () {
 
   const trustRow = SqlSchema.void({
     Request: TrustInput,
-    execute: ({ proofKeyThumbprint, client, approvedAt }) =>
+    execute: ({ proofKeyThumbprint, subject, client, approvedAt }) =>
       sql`
-        INSERT INTO auth_connect_devices (proof_key_thumbprint, client_json, approved_at)
-        VALUES (${proofKeyThumbprint}, ${client}, ${approvedAt})
+        INSERT INTO auth_connect_devices (proof_key_thumbprint, subject, client_json, approved_at)
+        VALUES (${proofKeyThumbprint}, ${subject}, ${client}, ${approvedAt})
         ON CONFLICT (proof_key_thumbprint) DO UPDATE
-          SET client_json = COALESCE(excluded.client_json, auth_connect_devices.client_json)
+          SET client_json = CASE WHEN subject = excluded.subject
+              THEN COALESCE(excluded.client_json, auth_connect_devices.client_json)
+              ELSE excluded.client_json END,
+            approved_at = CASE WHEN subject = excluded.subject
+              THEN auth_connect_devices.approved_at ELSE excluded.approved_at END,
+            subject = excluded.subject
       `,
   });
 
   const isTrustedRow = SqlSchema.findAll({
-    Request: ThumbprintInput,
+    Request: SourceInput,
     Result: Schema.Struct({ proofKeyThumbprint: Schema.String }),
-    execute: ({ proofKeyThumbprint }) =>
+    execute: ({ proofKeyThumbprint, subject }) =>
       sql`
         SELECT proof_key_thumbprint AS "proofKeyThumbprint"
         FROM auth_connect_devices
-        WHERE proof_key_thumbprint = ${proofKeyThumbprint}
+        WHERE proof_key_thumbprint = ${proofKeyThumbprint ?? null} AND subject = ${subject}
       `,
   });
 
@@ -89,6 +104,7 @@ export const make = Effect.gen(function* () {
       sql`
         SELECT
           proof_key_thumbprint AS "proofKeyThumbprint",
+          subject,
           client_json AS "client",
           approved_at AS "approvedAt"
         FROM auth_connect_devices
@@ -107,6 +123,18 @@ export const make = Effect.gen(function* () {
       `,
   });
 
+  const removeSourceRows = SqlSchema.findAll({
+    Request: SourceInput,
+    Result: Schema.Struct({ proofKeyThumbprint: Schema.String }),
+    execute: ({ subject, proofKeyThumbprint }) =>
+      sql`
+        DELETE FROM auth_connect_devices
+        WHERE subject = ${subject}
+          AND (${proofKeyThumbprint ?? null} IS NULL OR proof_key_thumbprint = ${proofKeyThumbprint ?? null})
+        RETURNING proof_key_thumbprint AS "proofKeyThumbprint"
+      `,
+  });
+
   const removeAllExceptRows = SqlSchema.findAll({
     Request: RemoveAllExceptInput,
     Result: Schema.Struct({ proofKeyThumbprint: Schema.String }),
@@ -121,8 +149,11 @@ export const make = Effect.gen(function* () {
   const trust: AuthConnectDeviceRepository["Service"]["trust"] = (input) =>
     trustRow(input).pipe(Effect.mapError(sqlError("AuthConnectDeviceRepository.trust")));
 
-  const isTrusted: AuthConnectDeviceRepository["Service"]["isTrusted"] = (proofKeyThumbprint) =>
-    isTrustedRow({ proofKeyThumbprint }).pipe(
+  const isTrusted: AuthConnectDeviceRepository["Service"]["isTrusted"] = (
+    proofKeyThumbprint,
+    subject,
+  ) =>
+    isTrustedRow({ proofKeyThumbprint, subject }).pipe(
       NodeSqliteClient.readOnly,
       Effect.map((rows) => rows.length > 0),
       Effect.mapError(sqlError("AuthConnectDeviceRepository.isTrusted")),
@@ -153,6 +184,11 @@ export const make = Effect.gen(function* () {
     isTrusted,
     list,
     remove,
+    removeSource: (input) =>
+      removeSourceRows(input).pipe(
+        Effect.map((rows) => rows.length),
+        Effect.mapError(sqlError("AuthConnectDeviceRepository.removeSource")),
+      ),
     removeAllExcept,
   } satisfies AuthConnectDeviceRepository["Service"];
 });

@@ -28,6 +28,7 @@ import {
 import { m } from "../../i18n/messages";
 import { runtime } from "../../lib/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentCatalog } from "../../connection/catalog";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { MobilePreferencesStore, type Preferences } from "../../persistence/mobile-preferences";
 import * as MobileStorage from "../../persistence/mobile-storage";
@@ -489,6 +490,11 @@ const unregisterDeviceWithRelay = Effect.fn("remoteRegistration.unregisterDevice
 );
 
 function environmentPublishesAgentActivity(environmentId: EnvironmentId): boolean {
+  if (
+    appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.get(environmentId)?.target
+      ._tag === "KodeConnectConnectionTarget"
+  )
+    return false;
   return (
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
       .agentActivityPublishing !== false

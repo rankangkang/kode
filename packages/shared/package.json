@@ -255,6 +255,10 @@
       "types": "./src/relayUrl.ts",
       "import": "./src/relayUrl.ts"
     },
+    "./kodeConnectProof": {
+      "types": "./src/kodeConnectProof.ts",
+      "import": "./src/kodeConnectProof.ts"
+    },
     "./relayJwt": {
       "types": "./src/relayJwt.ts",
       "import": "./src/relayJwt.ts"
@@ -698,6 +702,14 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./ed25519Verification": {
+      "types": "./src/ed25519Verification.ts",
+      "default": "./src/ed25519Verification.ts"
+    },
+    "./connectLoopback": {
+      "types": "./src/connectLoopback.ts",
+      "default": "./src/connectLoopback.ts"
     }
   },
   "scripts": {

@@ -1,0 +1,12 @@
+{
+  "name": "kode-connect-p1-isolated",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ajv": "8.20.0",
+    "jose": "6.2.2",
+    "oauth4webapi": "3.8.8",
+    "oidc-provider": "9.15.1",
+    "ws": "8.22.0"
+  }
+}

@@ -263,11 +263,17 @@ export const make = Effect.gen(function* () {
         yield* reportProgress({ stage: "synchronizing", prepared });
         yield* session.ready;
         // The server closes a socket when its session expires, unless the same key renewed it.
-        if (prepared.httpAuthorization?._tag === "Dpop") {
+        if (
+          prepared.httpAuthorization?._tag === "Dpop" &&
+          prepared.target._tag !== "KodeConnectConnectionTarget"
+        ) {
           yield* remote
             .renewDpopBeforeExpiry({
               expectedEnvironmentId: prepared.environmentId,
               expiresAtEpochMs: prepared.httpAuthorization.expiresAtEpochMs,
+              ...(prepared.httpAuthorization.relaySource
+                ? { source: prepared.httpAuthorization.relaySource }
+                : {}),
               ...(prepared.httpAuthorization.directConnection
                 ? { directConnection: prepared.httpAuthorization.directConnection }
                 : {}),
