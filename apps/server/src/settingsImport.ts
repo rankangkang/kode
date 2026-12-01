@@ -382,6 +382,27 @@ const make = Effect.gen(function* () {
     return { value: Option.getOrUndefined(decoded), skipped: Option.isNone(decoded) ? 1 : 0 };
   });
 
+  const projectUnavailableReason = Effect.fn("SettingsImport.projectUnavailableReason")(function* (
+    workspaceRoot: string,
+    isScratch: boolean,
+  ) {
+    const target = isScratch ? yield* managedFolders.scratchRoot : Option.some(workspaceRoot);
+    if (Option.isNone(target)) return "scratch-unavailable" as const;
+    const existing = yield* projects.getByWorkspaceRoot(target.value).pipe(Effect.result);
+    if (existing._tag === "Success") {
+      return Option.isSome(existing.success) ? ("already-added" as const) : undefined;
+    }
+    if (existing.failure.operation !== "normalize-workspace") {
+      return yield* new T3SettingsImportError({ reason: "unreadable" });
+    }
+    if (!isScratch) return "folder-unavailable" as const;
+    // A missing scratch folder is expected before Kode creates its first No project.
+    const stat = yield* fs.stat(target.value).pipe(Effect.result);
+    return stat._tag === "Failure" && stat.failure.reason._tag === "NotFound"
+      ? undefined
+      : ("scratch-unavailable" as const);
+  });
+
   const readProjects = Effect.fn("SettingsImport.readProjects")(function* (
     directory: string,
     databasePath: string,
@@ -490,10 +511,12 @@ const make = Effect.gen(function* () {
         skipped++;
         continue;
       }
+      const unavailableReason = yield* projectUnavailableReason(workspaceRoot, isScratch);
       entries.push({
         ...decoded.value,
         workspaceRoot,
         isScratch,
+        ...(unavailableReason === undefined ? {} : { unavailableReason }),
         hasCustomTitle:
           row.has_custom_title === 1 ||
           (row.has_custom_title === undefined &&
@@ -631,14 +654,17 @@ const make = Effect.gen(function* () {
       includeProjects && Option.isSome(databasePath)
         ? yield* readProjects(directory, databasePath.value)
         : { entries: [], skipped: 0 };
+    const availableProjects = projectData.entries.filter(
+      ({ unavailableReason }) => unavailableReason === undefined,
+    ).length;
     const categories: T3SettingsImportPreview["categories"] = [
       // Older clients cannot decode the new category until they request it.
       ...(includeProjects
         ? [
             {
               category: "projects" as const,
-              count: projectData.entries.length,
-              skipped: projectData.skipped,
+              count: availableProjects,
+              skipped: projectData.skipped + projectData.entries.length - availableProjects,
             },
           ]
         : []),
@@ -676,12 +702,15 @@ const make = Effect.gen(function* () {
         categories,
         ...(includeProjects
           ? {
-              projects: projectData.entries.map(({ id, title, workspaceRoot, isScratch }) => ({
-                id,
-                title,
-                workspaceRoot,
-                isScratch,
-              })),
+              projects: projectData.entries.map(
+                ({ id, title, workspaceRoot, isScratch, unavailableReason }) => ({
+                  id,
+                  title,
+                  workspaceRoot,
+                  isScratch,
+                  ...(unavailableReason === undefined ? {} : { unavailableReason }),
+                }),
+              ),
             }
           : {}),
       },
@@ -716,13 +745,15 @@ const make = Effect.gen(function* () {
       if (!selected.has(category.category)) continue;
       if (category.category === "projects") {
         const projectIds = input.projectIds === undefined ? undefined : new Set(input.projectIds);
-        const candidates = imported.projects.filter((project) =>
-          projectIds === undefined ? !project.isScratch : projectIds.has(project.id),
+        const candidates = imported.projects.filter(
+          (project) =>
+            project.unavailableReason === undefined &&
+            (projectIds === undefined ? !project.isScratch : projectIds.has(project.id)),
         );
         let count = 0;
         let skipped =
           projectIds === undefined
-            ? category.skipped + imported.projects.length - candidates.length
+            ? category.skipped + category.count - candidates.length
             : projectIds.size - candidates.length;
         let failed = false;
         for (const {

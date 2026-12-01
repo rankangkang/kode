@@ -50,7 +50,12 @@ const releaseHttpClient = (checksums: string, requests: string[] = []) =>
     const body = new URL(request.url).pathname.endsWith("/SHA256SUMS") ? checksums : archiveBytes;
     return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body)));
   });
-const extractingRunner = (fs: FileSystem.FileSystem, path: Path.Path, commands: string[] = []) =>
+const extractingRunner = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  commands: string[] = [],
+  product = version,
+) =>
   ProcessRunner.ProcessRunner.of({
     run: (input) =>
       Effect.gen(function* () {
@@ -61,6 +66,9 @@ const extractingRunner = (fs: FileSystem.FileSystem, path: Path.Path, commands: 
           return yield* Effect.die(`unexpected command ${input.command}`);
         }
         yield* fs.writeFileString(path.join(stagingDir, "t3"), "#!/bin/sh\n").pipe(Effect.orDie);
+        yield* fs
+          .writeFileString(path.join(stagingDir, ".kode-runtime"), product)
+          .pipe(Effect.orDie);
         return {
           stdout: "",
           stderr: "",
@@ -107,6 +115,44 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       assert.deepEqual(commands, ["tar"]);
       assert.equal(yield* fs.readFileString(paths.sentinelPath), `${version}\n`);
       assert.isFalse(yield* fs.exists(path.join(paths.versionDir, "t3-runtime-archive")));
+    }),
+  );
+
+  it.effect("does not validate an unmarked cache or an archive for another product version", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "kode-runtime-marker-" });
+      const cached = pinnedRuntimePaths(path, baseDir, version, "linux");
+      yield* fs.makeDirectory(cached.versionDir, { recursive: true });
+      yield* fs.writeFileString(cached.entryPath, "legacy runtime");
+      yield* fs.writeFileString(cached.sentinelPath, version);
+      const error = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient: releaseHttpClient(yield* validChecksums),
+        runner: extractingRunner(fs, path, [], "different-version"),
+        validate: () => Effect.die("must not execute an unverified runtime"),
+      }).pipe(Effect.flip);
+      assert.instanceOf(error, PinnedRuntimeInstallError);
+      assert.equal(error.step, "verifying the Kode runtime product marker");
+      assert.equal(yield* fs.readFileString(cached.entryPath), "legacy runtime");
+      const repaired = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient: releaseHttpClient(yield* validChecksums),
+        runner: extractingRunner(fs, path),
+        validate: () => Effect.void,
+      });
+      assert.equal(yield* fs.readFileString(repaired.productPath), version);
     }),
   );
 
@@ -537,6 +583,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       yield* fs.makeDirectory(path.dirname(cached.entryPath), { recursive: true });
       yield* fs.writeFileString(cached.entryPath, "#!/bin/sh\n");
       yield* fs.writeFileString(cached.sentinelPath, `${version}\n`);
+      yield* fs.writeFileString(cached.productPath, `${version}\n`);
       const install = (checksums: string, requests: string[]) =>
         ensurePinnedRuntimeInstalled({
           baseDir,
@@ -573,6 +620,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       yield* fs.makeDirectory(path.dirname(finalPaths.entryPath), { recursive: true });
       yield* fs.writeFileString(finalPaths.entryPath, "broken\n");
       yield* fs.writeFileString(finalPaths.sentinelPath, `${version}\n`);
+      yield* fs.writeFileString(finalPaths.productPath, `${version}\n`);
 
       let validations = 0;
       const requests: string[] = [];
@@ -622,7 +670,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         });
         if (
           request.url ===
-          "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=100&page=1"
+          "https://api.github.com/repos/rankangkang/kode/releases?per_page=100&page=1"
         ) {
           return Effect.succeed(
             HttpClientResponse.fromWeb(
@@ -634,11 +682,11 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
                   assets: [
                     {
                       name: "SHA256SUMS",
-                      url: "https://api.github.com/repos/pingdotgg/t3code/releases/assets/101",
+                      url: "https://api.github.com/repos/rankangkang/kode/releases/assets/101",
                     },
                     {
                       name: previewArchive,
-                      url: "https://api.github.com/repos/pingdotgg/t3code/releases/assets/102",
+                      url: "https://api.github.com/repos/rankangkang/kode/releases/assets/102",
                     },
                   ],
                 },
@@ -646,10 +694,10 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
             ),
           );
         }
-        if (request.url === "https://api.github.com/repos/pingdotgg/t3code/releases/assets/101") {
+        if (request.url === "https://api.github.com/repos/rankangkang/kode/releases/assets/101") {
           return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(checksums)));
         }
-        if (request.url === "https://api.github.com/repos/pingdotgg/t3code/releases/assets/102") {
+        if (request.url === "https://api.github.com/repos/rankangkang/kode/releases/assets/102") {
           return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(archiveBytes)));
         }
         return Effect.die(`unexpected url ${request.url}`);
@@ -664,24 +712,24 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         arch: "x64",
         httpClient,
         githubToken: "gh-secret",
-        runner: extractingRunner(fs, path),
+        runner: extractingRunner(fs, path, [], previewVersion),
         validate: () => Effect.void,
       });
 
       assert.equal(paths.entryPath, path.join(paths.versionDir, "t3"));
       assert.deepEqual(requests, [
         {
-          url: "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=100&page=1",
+          url: "https://api.github.com/repos/rankangkang/kode/releases?per_page=100&page=1",
           accept: "application/vnd.github+json",
           authorization: "Bearer gh-secret",
         },
         {
-          url: "https://api.github.com/repos/pingdotgg/t3code/releases/assets/101",
+          url: "https://api.github.com/repos/rankangkang/kode/releases/assets/101",
           accept: "application/octet-stream",
           authorization: "Bearer gh-secret",
         },
         {
-          url: "https://api.github.com/repos/pingdotgg/t3code/releases/assets/102",
+          url: "https://api.github.com/repos/rankangkang/kode/releases/assets/102",
           accept: "application/octet-stream",
           authorization: "Bearer gh-secret",
         },
@@ -708,7 +756,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         arch: "x64",
         httpClient,
         githubToken: "gh-secret",
-        runner: extractingRunner(fs, path),
+        runner: extractingRunner(fs, path, [], previewVersion),
         validate: () => Effect.void,
       }).pipe(Effect.flip);
 
@@ -759,6 +807,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       if (completed === "never") return;
       const sentinel = path.join(directory, ".install-complete");
       yield* fs.writeFileString(sentinel, `${version}\n`);
+      yield* fs.writeFileString(path.join(directory, ".kode-runtime"), `${version}\n`);
       const at = completed === "just now" ? now : 0;
       yield* fs.utimes(sentinel, at, at);
     });
@@ -795,7 +844,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       yield* fs.makeDirectory(customBinDir);
       // Chained: the launcher reaches its runtime through a second link.
       yield* fs.symlink(path.join(versionsDir, "1.2.0", "t3"), path.join(baseDir, "alias-t3"));
-      yield* fs.symlink(path.join(baseDir, "alias-t3"), path.join(binDir, "t3"));
+      yield* fs.symlink(path.join(baseDir, "alias-t3"), path.join(binDir, "kode"));
       yield* fs.symlink(path.join(versionsDir, "1.2.5", "t3"), path.join(customBinDir, "t3"));
       yield* fs.writeFileString(
         path.join(baseDir, "runtime", "launchers"),
@@ -830,7 +879,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       // The launcher found on PATH is remembered for a service that cannot see it.
       assert.equal(
         yield* fs.readFileString(path.join(baseDir, "runtime", "launchers")),
-        `${path.join(customBinDir, "t3")}\n\n${path.join(binDir, "t3")}\n`,
+        `${path.join(customBinDir, "t3")}\n\n${path.join(binDir, "kode")}\n`,
       );
       assert.deepEqual((yield* fs.readDirectory(versionsDir)).toSorted(), [
         ".staging-abc",
@@ -910,7 +959,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
       const binDir = path.join(baseDir, "bin");
       yield* fs.makeDirectory(binDir);
-      yield* fs.symlink(path.join(versionsDir, "1.1.0", "t3"), path.join(binDir, "t3"));
+      yield* fs.symlink(path.join(versionsDir, "1.1.0", "t3"), path.join(binDir, "kode"));
       const ownDir = path.join(versionsDir, "1.0.0");
       if (recorded) {
         yield* fs.writeFileString(
@@ -957,10 +1006,10 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         // The installer accepts any bin directory, including one under the versions directory.
         const binDir = path.join(versionsDir, "bin");
         yield* fs.makeDirectory(binDir);
-        yield* fs.symlink(path.join(versionsDir, "1.0.0", "t3"), path.join(binDir, "t3"));
+        yield* fs.symlink(path.join(versionsDir, "1.0.0", "t3"), path.join(binDir, "kode"));
         yield* fs.writeFileString(
           path.join(baseDir, "runtime", "launchers"),
-          `${path.join(binDir, "t3")}\n`,
+          `${path.join(binDir, "kode")}\n`,
         );
       } else {
         const linkedDir = path.join(via === "linked dir" ? baseDir : versionsDir, "current");
@@ -992,7 +1041,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
       const binDir = path.join(baseDir, "custom-bin");
       yield* fs.makeDirectory(binDir);
-      yield* fs.symlink(path.join(versionsDir, "1.0.0", "t3"), path.join(binDir, "t3"));
+      yield* fs.symlink(path.join(versionsDir, "1.0.0", "t3"), path.join(binDir, "kode"));
       const launchersFile = path.join(baseDir, "runtime", "launchers");
       yield* fs.writeFileString(launchersFile, recorded);
       const prune = (environment: Record<string, string>) =>
@@ -1031,7 +1080,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
-      const shim = path.join(baseDir, "t3.cmd");
+      const shim = path.join(baseDir, "kode.cmd");
       yield* fs.writeFileString(
         shim,
         `@echo off\r\n"${path.join(versionsDir, "1.0.0", "t3.exe").toUpperCase()}" %*`,
@@ -1090,7 +1139,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         yield* fs.chmod(entry, 0o755);
         const link = path.join(baseDir, "t3");
         yield* fs.symlink(entry, link);
-        // Its argv names only the link, as with `t3 serve` run from PATH. Removing the link after
+        // Its argv names only the link, as with `kode serve` run from PATH. Removing the link after
         // spawning leaves the process's executable as the only reference.
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         yield* spawner.spawn(ChildProcess.make(link, ["-e", "setTimeout(() => {}, 30_000)"]));
@@ -1148,10 +1197,10 @@ it.layer(NodeServices.layer)("launcher lookup on PATH", (it) => {
       yield* fs.writeFileString(executable, "", { mode: 0o755 });
       const bin = path.join(root, "bin");
       yield* fs.makeDirectory(bin);
-      yield* fs.writeFileString(path.join(bin, "t3"), posixLauncherScript(executable), {
+      yield* fs.writeFileString(path.join(bin, "kode"), posixLauncherScript(executable), {
         mode: 0o755,
       });
-      const script = yield* fs.realPath(path.join(bin, "t3"));
+      const script = yield* fs.realPath(path.join(bin, "kode"));
       const missing = path.join(root, "missing");
       const lookup = (searchPath: string) =>
         findPosixLauncher({ launchedAs: executable, versionsDir }).pipe(

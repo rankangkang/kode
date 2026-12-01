@@ -8,6 +8,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import {
   type DesktopDiscoveredSshHost,
   type DesktopSshEnvironmentTarget,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import {
   RelayConnectionRegistration,
@@ -85,6 +86,7 @@ export function AddEnvironmentDialog({
   initialHost = "",
   onOpenChange,
   onErrorChange,
+  onEnvironmentAdded,
 }: {
   readonly open: boolean;
   /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
@@ -96,6 +98,7 @@ export function AddEnvironmentDialog({
   readonly savedEnvironments: ReadonlyArray<EnvironmentPresentation>;
   readonly onOpenChange: (open: boolean) => void;
   readonly onErrorChange: (error: string | null) => void;
+  readonly onEnvironmentAdded?: (environmentId: EnvironmentId) => void;
 }) {
   const gt = useGT();
   const desktopBridge = window.desktopBridge;
@@ -194,6 +197,7 @@ export function AddEnvironmentDialog({
     }
 
     handleOpenChange(false);
+    if (routeTarget === null) onEnvironmentAdded?.(result.value);
     toastManager.add({
       type: "success",
       title: routeTarget ? gt("Route added") : gt("Environment connected"),
@@ -276,6 +280,7 @@ export function AddEnvironmentDialog({
     }
 
     handleOpenChange(false);
+    if (routeTarget === null) onEnvironmentAdded?.(result.value);
     toastManager.add(
       routeTarget
         ? {

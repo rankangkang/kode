@@ -153,6 +153,7 @@ import {
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
+import { T3RemoteSettingsImportPrompt } from "./T3SettingsImport";
 import {
   type ConnectDeviceRevokeRequest,
   RevokeConnectDeviceDialog,
@@ -360,6 +361,9 @@ function ConnectionsSettingsContent({
   >(null);
   const [isRevokingOtherDesktopClients, setIsRevokingOtherDesktopClients] = useState(false);
   const [addBackendDialogOpen, setAddBackendDialogOpen] = useState(false);
+  const [importPromptEnvironmentId, setImportPromptEnvironmentId] = useState<EnvironmentId | null>(
+    null,
+  );
   const [routeTarget, setRouteTarget] = useState<EnvironmentPresentation | null>(null);
   // An address the map already knows for the machine being added; remounts the dialog with it.
   const [addBackendHost, setAddBackendHost] = useState("");
@@ -1874,10 +1878,18 @@ function ConnectionsSettingsContent({
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}
               onErrorChange={setSavedBackendError}
+              onEnvironmentAdded={setImportPromptEnvironmentId}
             />
           </div>
         }
       >
+        {importPromptEnvironmentId !== null ? (
+          <T3RemoteSettingsImportPrompt
+            key={importPromptEnvironmentId}
+            environmentId={importPromptEnvironmentId}
+            onDismiss={() => setImportPromptEnvironmentId(null)}
+          />
+        ) : null}
         {environmentsView === "map" ? (
           <EnvironmentsMap
             footerId={searchableSetting("linked-environments").id}

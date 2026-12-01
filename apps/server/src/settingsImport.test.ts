@@ -35,8 +35,11 @@ import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 
 const decodePatchJson = Schema.decodeEffect(Schema.fromJsonString(ServerSettingsPatch));
 const layerUnusedProjectServices = Layer.merge(
-  Layer.mock(ProjectService.ProjectService)({}),
-  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+  Layer.mock(ProjectService.ProjectService)({ getByWorkspaceRoot: () => Effect.succeedNone }),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+    namedProjectsRoot: "/unused",
+    scratchRoot: Effect.succeedNone,
+  }),
 );
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings import", (it) => {
@@ -215,6 +218,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
               root,
               "2026-01-01T00:00:00.000Z",
             );
+            db.prepare("INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL)").run(
+              "scratch",
+              "No project",
+              path.join(source, "scratch"),
+              "2026-01-01T00:00:00.000Z",
+            );
           } finally {
             db.close();
           }
@@ -254,8 +263,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             {
               category: "projects",
               count: 1,
-              skipped: 0,
+              skipped: 1,
             },
+          );
+          assert.equal(
+            preview?.projects?.find(({ id }) => id === "scratch")?.unavailableReason,
+            "scratch-unavailable",
           );
           const interfaceOnly = yield* importer.apply({
             directory: source,
@@ -365,18 +378,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             preview?.categories.find(({ category }) => category === "projects"),
             {
               category: "projects",
-              count: 5,
-              skipped: 1,
+              count: 3,
+              skipped: 3,
             },
           );
           assert.deepEqual(
-            preview?.projects?.map(({ id, isScratch }) => ({ id, isScratch })),
+            preview?.projects?.map(({ id, isScratch, unavailableReason }) => ({
+              id,
+              isScratch,
+              reason: unavailableReason,
+            })),
             [
-              { id: "archived", isScratch: false },
-              { id: "existing", isScratch: false },
-              { id: "first", isScratch: false },
-              { id: "missing", isScratch: false },
-              { id: "scratch", isScratch: true },
+              { id: "archived", isScratch: false, reason: undefined },
+              { id: "existing", isScratch: false, reason: "already-added" },
+              { id: "first", isScratch: false, reason: undefined },
+              { id: "missing", isScratch: false, reason: "folder-unavailable" },
+              { id: "scratch", isScratch: true, reason: undefined },
             ],
           );
           assert.isFalse(
@@ -450,6 +467,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
           assert.exists(scratchProject);
           assert.isTrue(yield* folders.isScratchProject(scratchProject!.id));
           assert.isFalse(all.some((project) => project.workspaceRoot === scratch));
+          const remainingPreview = yield* importer.inspect(backup, true);
+          assert.equal(
+            remainingPreview?.categories.find(({ category }) => category === "projects")?.count,
+            0,
+          );
+          assert.equal(
+            remainingPreview?.projects?.find(({ id }) => id === "scratch")?.unavailableReason,
+            "already-added",
+          );
           const repeated = yield* importer.apply({
             directory: backup,
             categories: ["projects"],

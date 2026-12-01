@@ -69,7 +69,7 @@ Restart `vp run dev --share` and open its printed pairing URL once per browser p
 
 ## Desktop artifacts
 
-Unsigned local builds write to `release/`:
+Local builds write to `release/`:
 
 ```sh
 vp run dist:desktop:dmg
@@ -79,6 +79,10 @@ vp run dist:desktop:win
 ```
 
 Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-stage`.
+
+Kode desktop packaging also requires matching SSH runtime archives and checksums in `release-cli` or `--ssh-runtime-dir`, unless `--ssh-runtime-from-release` is supplied for a published matching release. See [Kode SSH runtimes](./03_release.md#kode-ssh-runtimes).
+
+On macOS, set `CSC_NAME` in the ignored `.env.local` file to the name or team qualifier of your existing Developer ID Application certificate (without the `Developer ID Application:` prefix). The packager signs macOS builds by default when this is configured and fails if signing is unavailable. Keep the same Apple team and bundle identifier across updates so macOS retains the app's identity for privacy permissions. Use `--no-signed` only for disposable builds: ad-hoc signatures change with each build. The optional passkey provisioning profile is not needed for ordinary local signing. Notarization is configured separately for distribution.
 
 ### Linux AppImage prerequisites
 

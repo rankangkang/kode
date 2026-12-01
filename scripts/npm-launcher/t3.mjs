@@ -16,7 +16,7 @@ const TERMINATE_GRACE_MS = 5_000;
 
 function t3Home() {
   const raw = (process.env.T3CODE_HOME || "").trim();
-  if (raw === "") return path.join(os.homedir(), ".t3");
+  if (raw === "") return path.join(os.homedir(), ".kode");
   if (raw === "~") return os.homedir();
   if (raw.startsWith("~/") || raw.startsWith("~\\")) return path.join(os.homedir(), raw.slice(2));
   return path.resolve(raw);
@@ -64,7 +64,7 @@ async function download(url, file) {
         shown = step;
         const percent = total ? ` ${step}%` : "";
         process.stderr.write(
-          `\r\x1b[2Kt3: downloading T3 Code ${version}${percent} (${(received / 1048576).toFixed(1)} MB)`,
+          `\r\x1b[2Kkode: downloading Kode ${version}${percent} (${(received / 1048576).toFixed(1)} MB)`,
         );
       }
     }
@@ -78,7 +78,7 @@ async function download(url, file) {
 async function install(dir, key) {
   const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
   const base = (
-    process.env.T3CODE_RELEASE_BASE_URL || "https://github.com/pingdotgg/t3code/releases/download"
+    process.env.T3CODE_RELEASE_BASE_URL || "https://github.com/rankangkang/kode/releases/download"
   ).replace(/\/+$/, "");
   const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
   const expected = /^([0-9a-f]{64})\s+\*?(.+)$/im;
@@ -104,22 +104,24 @@ async function install(dir, key) {
     });
     if (extract.status !== 0) throw new Error(`could not extract ${archive}`);
     fs.rmSync(file);
+    if (!isKodeRuntime(staging))
+      throw new Error(`the archive does not contain the requested Kode runtime (${version})`);
     const validate = spawnSync(
       path.join(staging, process.platform === "win32" ? "t3.exe" : "t3"),
       ["--version"],
       {
-        stdio: ["ignore", "ignore", "pipe"],
+        stdio: ["ignore", "pipe", "pipe"],
         encoding: "utf8",
         timeout: 30_000,
         killSignal: "SIGKILL",
       },
     );
-    if (validate.status !== 0) {
+    if (validate.status !== 0 || validate.stdout?.trim() !== `t3 v${version}`) {
       throw executableError(
         key,
-        validate.error?.message ||
-          validate.stderr?.trim() ||
-          `--version exited with ${validate.signal || validate.status}`,
+        validate.stderr?.trim() ||
+          validate.error?.message ||
+          `--version did not confirm ${version}`,
       );
     }
     fs.writeFileSync(path.join(staging, ".install-complete"), `${version}\n`);
@@ -129,9 +131,21 @@ async function install(dir, key) {
   }
 }
 
+const isKodeRuntime = (dir) => {
+  try {
+    return fs.readFileSync(path.join(dir, ".kode-runtime"), "utf8").trim() === version;
+  } catch {
+    return false;
+  }
+};
+
 const isComplete = (dir) => {
   try {
-    return fs.readFileSync(path.join(dir, ".install-complete"), "utf8").trim() === version;
+    return (
+      fs.readFileSync(path.join(dir, ".install-complete"), "utf8").trim() === version &&
+      isKodeRuntime(dir) &&
+      fs.existsSync(path.join(dir, process.platform === "win32" ? "t3.exe" : "t3"))
+    );
   } catch {
     return false;
   }
@@ -178,8 +192,8 @@ async function main() {
   const key = `${process.platform}-${process.arch}`;
   if (!SUPPORTED.includes(key)) {
     throw new Error(
-      `no T3 Code CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
-        "The desktop app is at https://github.com/pingdotgg/t3code/releases",
+      `no Kode CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
+        "The desktop app is at https://github.com/rankangkang/kode/releases",
     );
   }
   const dir = path.join(t3Home(), "runtime", "versions", version);
@@ -240,7 +254,7 @@ function killTree(child) {
 
 function executableError(key, detail) {
   return new Error(
-    `could not run T3 Code ${version} for ${key}: ${detail}` +
+    `could not run Kode ${version} for ${key}: ${detail}` +
       (process.platform === "linux"
         ? "\nThe Linux release requires glibc; musl-based systems such as Alpine are not supported. Use a glibc-based Linux environment."
         : ""),
@@ -248,7 +262,7 @@ function executableError(key, detail) {
 }
 
 function fail(error) {
-  process.stderr.write(`t3: ${error.message}\n`);
+  process.stderr.write(`kode: ${error.message}\n`);
   process.exit(1);
 }
 

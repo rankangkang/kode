@@ -16,6 +16,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { CLI_RUNTIME_PRODUCT_FILE } from "@t3tools/shared/cliRelease";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
@@ -96,6 +97,15 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   const contentDir = path.join(scratch, root);
+  const product = yield* fs
+    .readFileString(path.join(contentDir, CLI_RUNTIME_PRODUCT_FILE))
+    .pipe(Effect.orElseSucceed(() => ""));
+  if (product.trim() !== input.expectVersion) {
+    return yield* new CliArchiveSmokeError({
+      step: "checking the archive product",
+      detail: "not the requested Kode runtime",
+    });
+  }
   const executable = path.join(contentDir, platform === "win32" ? "t3.exe" : "t3");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   for (const required of [

@@ -9,13 +9,14 @@ import {
   type T3SettingsImportResult,
 } from "@t3tools/contracts";
 import { DownloadIcon, FolderOpenIcon } from "lucide-react";
-import { T, Var, useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { T, useGT } from "gt-react";
+import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { persistClientSettingsUpdate } from "../../hooks/useSettings";
 import { setAppearanceMode, setTheme, setThemeHalf } from "../../hooks/useTheme";
-import { usePrimaryEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
+import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
+import { useEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -35,7 +36,44 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
+
+const projectImportSelection = { directory: "~/.t3", categories: ["projects"] } as const;
+const importPermissions = environmentAtomList("t3-settings-import", (id) =>
+  serverEnvironment.importT3Settings.permissionAtom(id),
+);
+const projectImportPermissions = environmentAtomList("t3-project-import", (id) =>
+  serverEnvironment.importT3Settings.permissionAtom(id, projectImportSelection),
+);
+
+function useImportEnvironments() {
+  const gt = useGT();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { environments } = useEnvironments();
+  const supported = environments.filter(
+    (environment) =>
+      environment.connection.phase === "connected" &&
+      environment.serverConfig?.t3SettingsImport === true,
+  );
+  const key = environmentIdsKey(supported.map(({ environmentId }) => environmentId));
+  const settingsAllowed = useAtomValue(importPermissions(key));
+  const projectsAllowed = useAtomValue(projectImportPermissions(key));
+  return supported.map((environment, index) => {
+    const primary = environment.environmentId === primaryEnvironmentId;
+    const label = settingsScopeEnvironmentLabel(environment, supported);
+    return {
+      environmentId: environment.environmentId,
+      label: primary ? gt("{environment} (primary)", { environment: label }) : label,
+      primary,
+      canImport: (primary ? settingsAllowed[index] : projectsAllowed[index]) === true,
+      canImportProjects: projectsAllowed[index] === true,
+    };
+  });
+}
+
+type ImportEnvironment = ReturnType<typeof useImportEnvironments>[number];
 
 function importDesktopAppearance(source: T3SettingsImportDesktopAppearance) {
   const result =
@@ -66,28 +104,34 @@ function importDesktopAppearance(source: T3SettingsImportDesktopAppearance) {
 
 export function T3SettingsImportAction({ firstRun = false }: { readonly firstRun?: boolean }) {
   const gt = useGT();
-  const environmentId = usePrimaryEnvironmentId();
-  const environment = usePrimaryEnvironment();
-  const canImport = useAtomValue(serverEnvironment.importT3Settings.permissionAtom(environmentId));
-  const supported = environment?.serverConfig?.t3SettingsImport === true;
+  const environments = useImportEnvironments();
+  const environment =
+    environments.find((target) => target.primary && target.canImport) ??
+    environments.find((target) => target.canImport);
+  const environmentId = environment?.environmentId ?? null;
   const inspect = useAtomCommand(serverEnvironment.inspectT3Settings, { reportFailure: false });
   const [detected, setDetected] = useState<T3SettingsImportPreview | null>(null);
-  const [open, setOpen] = useState(false);
+  const [openEnvironmentId, setOpenEnvironmentId] = useState<EnvironmentId | null>(null);
   const inspectDefault = useStableCallback(async (id: EnvironmentId, signal: AbortSignal) => {
     const result = await inspect({ environmentId: id, input: {} }, { signal });
     if (result._tag === "Success" && !signal.aborted) setDetected(result.value);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discovers a read-only source on the first-run machine once its session is ready
   useEffect(() => {
-    if (!firstRun || !supported || !canImport || environmentId === null) return;
+    if (!firstRun || environmentId === null) return;
     const controller = new AbortController();
     void inspectDefault(environmentId, controller.signal);
     return () => controller.abort();
-  }, [firstRun, supported, canImport, environmentId, inspectDefault]);
+  }, [firstRun, environmentId, inspectDefault]);
 
-  if (!supported || environmentId === null) return null;
+  if (environments.length === 0 && openEnvironmentId === null) return null;
   const button = (
-    <Button variant="outline" size="sm" disabled={!canImport} onClick={() => setOpen(true)}>
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={environmentId === null}
+      onClick={() => setOpenEnvironmentId(environmentId)}
+    >
       <DownloadIcon />
       {gt("Import")}
     </Button>
@@ -114,37 +158,126 @@ export function T3SettingsImportAction({ firstRun = false }: { readonly firstRun
           <SettingsRow
             id="import-t3-code-settings"
             title={gt("Import from T3 Code")}
-            description={
-              <T>
-                Copy projects and settings from a T3 Code data directory on{" "}
-                <Var>{environment?.label ?? gt("this computer")}</Var>.
-              </T>
-            }
+            description={<T>Copy projects and settings from T3 Code on a connected environment.</T>}
             control={button}
           />
         </SettingsSection>
       )}
-      {open ? (
+      {openEnvironmentId !== null ? (
         <T3SettingsImportDialog
-          environmentId={environmentId}
-          canImport={canImport}
-          onClose={() => setOpen(false)}
+          initialEnvironmentId={openEnvironmentId}
+          onClose={() => setOpenEnvironmentId(null)}
         />
       ) : null}
     </>
   );
 }
 
-function T3SettingsImportDialog({
+/** Discover old projects once after adding a machine, without importing anything automatically. */
+export function T3RemoteSettingsImportPrompt({
   environmentId,
-  canImport,
+  onDismiss,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly onDismiss: () => void;
+}) {
+  const gt = useGT();
+  const environment = useEnvironment(environmentId);
+  const canImport = useAtomValue(
+    serverEnvironment.importT3Settings.permissionAtom(environmentId, projectImportSelection),
+  );
+  const ready =
+    canImport &&
+    environment?.connection.phase === "connected" &&
+    environment.serverConfig?.t3SettingsImport === true;
+  const inspect = useAtomCommand(serverEnvironment.inspectT3Settings, { reportFailure: false });
+  const [count, setCount] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
+  const discover = useStableCallback(async (signal: AbortSignal) => {
+    const response = await inspect({ environmentId, input: { includeProjects: true } }, { signal });
+    if (signal.aborted) return;
+    setCount(
+      response._tag === "Success"
+        ? (response.value?.categories.find((category) => category.category === "projects")?.count ??
+            0)
+        : 0,
+    );
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scan the newly connected host after its session becomes ready
+  useEffect(() => {
+    if (!ready || count !== null) return;
+    const controller = new AbortController();
+    void discover(controller.signal);
+    return () => controller.abort();
+  }, [ready, count, discover]);
+
+  return (
+    <>
+      {ready && count !== null && count > 0 ? (
+        <SettingsRow
+          title={gt("T3 Code data found on {environment}", { environment: environment.label })}
+          description={gt(
+            "{count, plural, one {{count} project} other {{count} projects}} available to import.",
+            {
+              count,
+            },
+          )}
+          control={
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={onDismiss}>
+                <T>Not now</T>
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+                <DownloadIcon />
+                <T>Import</T>
+              </Button>
+            </div>
+          }
+        />
+      ) : null}
+      {open ? (
+        <T3SettingsImportDialog initialEnvironmentId={environmentId} onClose={onDismiss} />
+      ) : null}
+    </>
+  );
+}
+
+function T3SettingsImportDialog({
+  initialEnvironmentId,
+  onClose,
+}: {
+  readonly initialEnvironmentId: EnvironmentId;
+  readonly onClose: () => void;
+}) {
+  const environments = useImportEnvironments();
+  const [environmentId, setEnvironmentId] = useState(initialEnvironmentId);
+  return (
+    <T3SettingsImportSession
+      key={environmentId}
+      environmentId={environmentId}
+      environments={environments}
+      onSelectEnvironment={setEnvironmentId}
+      onClose={onClose}
+    />
+  );
+}
+
+function T3SettingsImportSession({
+  environmentId,
+  environments,
+  onSelectEnvironment,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly canImport: boolean;
+  readonly environments: readonly ImportEnvironment[];
+  readonly onSelectEnvironment: (environmentId: EnvironmentId) => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const environment = environments.find((target) => target.environmentId === environmentId);
+  const canImport = environment?.canImport === true;
+  const isPrimary = usePrimaryEnvironmentId() === environmentId;
+  const canImportProjects = environment?.canImportProjects === true;
   const inspect = useAtomCommand(serverEnvironment.inspectT3Settings, { reportFailure: false });
   const apply = useAtomCommand(serverEnvironment.importT3Settings, { reportFailure: false });
   const [directory, setDirectory] = useState("");
@@ -154,16 +287,12 @@ function T3SettingsImportDialog({
     useState<T3SettingsImportDesktopAppearance | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<T3SettingsImportCategory>>(new Set());
   const [selectedProjects, setSelectedProjects] = useState<ReadonlySet<ProjectId>>(new Set());
-  const [busy, setBusy] = useState<"scan" | "import" | null>("scan");
+  const [busy, setBusy] = useState<"scan" | "import" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<T3SettingsImportResult["categories"] | null>(null);
   const [appearanceReadFailed, setAppearanceReadFailed] = useState(false);
-  const canImportProjects = useAtomValue(
-    serverEnvironment.importT3Settings.permissionAtom(environmentId, {
-      directory: "~/.t3",
-      categories: ["projects"],
-    }),
-  );
+  const scanned = useRef(false);
+  const activeScan = useRef<AbortController | null>(null);
   const labels: Record<T3SettingsImportCategory, string> = {
     projects: gt("Projects"),
     providers: gt("Providers and models"),
@@ -173,12 +302,18 @@ function T3SettingsImportDialog({
     themes: gt("Appearance and themes"),
   };
 
-  async function scan(requested?: string, signal?: AbortSignal) {
+  async function scan(requested?: string) {
+    if (!canImport || busy === "import") return;
+    activeScan.current?.abort();
+    const controller = new AbortController();
+    activeScan.current = controller;
+    const { signal } = controller;
     setBusy("scan");
     setError(null);
     setResult(null);
     setAppearanceReadFailed(false);
     const appearancePromise =
+      isPrimary &&
       (requested === undefined || requested === defaultDirectory) &&
       window.desktopBridge?.readT3CodeAppearance
         ? window.desktopBridge
@@ -195,11 +330,13 @@ function T3SettingsImportDialog({
             ...(requested === undefined ? {} : { directory: requested }),
           },
         },
-        signal === undefined ? {} : { signal },
+        { signal },
       ),
       appearancePromise,
     ]);
-    if (signal?.aborted) return;
+    if (signal.aborted) return;
+    activeScan.current = null;
+    scanned.current = true;
     setBusy(null);
     const found = response._tag === "Success" ? response.value : null;
     setPreview(found);
@@ -214,6 +351,7 @@ function T3SettingsImportDialog({
         .filter(
           (item) =>
             item.count > 0 &&
+            (isPrimary || item.category === "projects") &&
             (item.category !== "projects" || (canImportProjects && found?.projects === undefined)),
         )
         .map((item) => item.category),
@@ -221,7 +359,9 @@ function T3SettingsImportDialog({
     setSelectedProjects(
       new Set(
         canImportProjects
-          ? found?.projects?.filter((project) => !project.isScratch).map((project) => project.id)
+          ? found?.projects
+              ?.filter((project) => !project.isScratch && project.unavailableReason === undefined)
+              .map((project) => project.id)
           : [],
       ),
     );
@@ -233,18 +373,20 @@ function T3SettingsImportDialog({
       setError(gt("No T3 Code data found. Choose a different directory."));
   }
 
-  const scanDefault = useStableCallback((signal: AbortSignal) => scan(undefined, signal));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the source preview once when the import dialog opens
+  const scanDefault = useStableCallback(() => scan());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the selected source after the first scan, including across reconnections
   useEffect(() => {
-    const controller = new AbortController();
-    void scanDefault(controller.signal);
-    return () => controller.abort();
-  }, [scanDefault]);
+    if (canImport && !scanned.current) void scanDefault();
+  }, [scanDefault, canImport]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the outstanding RPC when the dialog unmounts
+  useEffect(() => () => activeScan.current?.abort(), []);
 
   const categories = (Object.keys(labels) as T3SettingsImportCategory[])
     .filter(
       (category) =>
-        category !== "projects" || preview?.categories.some((entry) => entry.category === category),
+        (isPrimary || category === "projects") &&
+        (category !== "projects" ||
+          preview?.categories.some((entry) => entry.category === category)),
     )
     .map((category) => {
       const summary = preview?.categories.find((entry) => entry.category === category);
@@ -256,12 +398,15 @@ function T3SettingsImportDialog({
     });
   const projectCandidates = preview?.projects;
   const chosen = [...selected].filter(
-    (category) => category !== "projects" || (canImportProjects && projectCandidates === undefined),
+    (category) =>
+      (isPrimary || category === "projects") &&
+      (category !== "projects" || (canImportProjects && projectCandidates === undefined)),
   );
   if (projectCandidates !== undefined && canImportProjects && selectedProjects.size > 0) {
     chosen.push("projects");
   }
   const nativeBackend =
+    isPrimary &&
     window.desktopBridge
       ?.getLocalEnvironmentBootstraps()
       .find(({ id }) => id === PRIMARY_LOCAL_ENVIRONMENT_ID)?.runningDistro === null;
@@ -276,10 +421,13 @@ function T3SettingsImportDialog({
   }
 
   async function runImport() {
+    if (!canImport || busy !== null) return;
     setBusy("import");
     setError(null);
-    const serverCategories = chosen.filter((category) =>
-      preview?.categories.some((entry) => entry.category === category && entry.count > 0),
+    const serverCategories = chosen.filter(
+      (category) =>
+        (isPrimary || category === "projects") &&
+        preview?.categories.some((entry) => entry.category === category && entry.count > 0),
     );
     const response =
       preview && serverCategories.length > 0
@@ -301,7 +449,7 @@ function T3SettingsImportDialog({
     }
     const imported = response?._tag === "Success" ? response.value : null;
     const results = (imported?.categories ?? []).map((entry) => ({ ...entry }));
-    if (imported && Object.keys(imported.clientSettings).length > 0) {
+    if (isPrimary && imported && Object.keys(imported.clientSettings).length > 0) {
       const saved = await persistClientSettingsUpdate((current) => ({
         ...current,
         ...imported.clientSettings,
@@ -316,7 +464,7 @@ function T3SettingsImportDialog({
         }
       }
     }
-    if (chosen.includes("themes") && desktopAppearance) {
+    if (isPrimary && chosen.includes("themes") && desktopAppearance) {
       const local = await Promise.resolve()
         .then(() => importDesktopAppearance(desktopAppearance))
         .then((value) => ({ ...value, failed: false }))
@@ -339,18 +487,56 @@ function T3SettingsImportDialog({
         if (!next && busy !== "import") onClose();
       }}
     >
-      <DialogPopup showCloseButton={busy !== "import"}>
+      <DialogPopup className="sm:max-w-2xl" showCloseButton={busy !== "import"}>
         <DialogHeader>
           <DialogTitle>{gt("Import from T3 Code")}</DialogTitle>
           <DialogDescription>
-            <T>
-              Choose what to copy into Kode. Existing projects are kept, while selected settings may
-              be replaced.
-            </T>
+            {isPrimary ? (
+              <T>
+                Choose what to copy into Kode. Existing projects are kept, while selected settings
+                may be replaced.
+              </T>
+            ) : (
+              <T>
+                Import projects into the selected environment without changing this app's settings.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
+            <div className="space-y-2">
+              <label htmlFor="t3-import-environment" className="text-sm font-medium">
+                <T>Environment</T>
+              </label>
+              <Select
+                value={environmentId}
+                onValueChange={(value) => {
+                  if (value !== null) onSelectEnvironment(value);
+                }}
+                disabled={busy === "import"}
+              >
+                <SelectTrigger id="t3-import-environment">
+                  <SelectValue>{environment?.label ?? gt("Unavailable environment")}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  {environments.map((target) => (
+                    <SelectItem
+                      key={target.environmentId}
+                      value={target.environmentId}
+                      disabled={!target.canImport}
+                    >
+                      {target.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              {!canImport ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  <T>Choose a connected environment with permission to import.</T>
+                </p>
+              ) : null}
+            </div>
             <div className="space-y-2">
               <label htmlFor="t3-settings-source" className="text-sm font-medium">
                 <T>Source directory</T>
@@ -361,7 +547,7 @@ function T3SettingsImportDialog({
                     id="t3-settings-source"
                     placeholder="~/.t3"
                     value={directory}
-                    disabled={busy !== null}
+                    disabled={busy !== null || !canImport}
                     onChange={(event) => {
                       setDirectory(event.target.value);
                       setPreview(null);
@@ -378,7 +564,7 @@ function T3SettingsImportDialog({
                     variant="outline"
                     size="icon"
                     aria-label={gt("Choose source directory")}
-                    disabled={busy !== null}
+                    disabled={busy !== null || !canImport}
                     onClick={() => void browse()}
                   >
                     <FolderOpenIcon />
@@ -386,14 +572,20 @@ function T3SettingsImportDialog({
                 ) : null}
                 <Button
                   variant="outline"
-                  disabled={busy !== null}
+                  disabled={busy !== null || !canImport}
                   onClick={() => void scan(directory.trim() || undefined)}
                 >
                   {busy === "scan" ? gt("Scanning…") : gt("Scan")}
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                <T>Use the T3 Code home directory or its userdata folder.</T>
+                {isPrimary ? (
+                  <T>Use the T3 Code home directory or its userdata folder.</T>
+                ) : (
+                  <T>
+                    Enter a T3 Code home directory or userdata folder on the selected environment.
+                  </T>
+                )}
               </p>
             </div>
             {error ? (
@@ -412,6 +604,9 @@ function T3SettingsImportDialog({
               <div className="divide-y divide-border/60 rounded-lg border border-border/60">
                 {categories.map(({ category, count, skipped }) => {
                   const projectList = category === "projects" ? projectCandidates : undefined;
+                  const availableProjects = projectList?.filter(
+                    ({ unavailableReason }) => unavailableReason === undefined,
+                  );
                   const selectedCount =
                     projectList === undefined || !canImportProjects ? 0 : selectedProjects.size;
                   return (
@@ -423,15 +618,15 @@ function T3SettingsImportDialog({
                             projectList === undefined || result !== null
                               ? chosen.includes(category)
                               : canImportProjects &&
-                                projectList.length > 0 &&
-                                selectedCount === projectList.length
+                                (availableProjects?.length ?? 0) > 0 &&
+                                selectedCount === availableProjects?.length
                           }
                           indeterminate={
                             result === null &&
                             projectList !== undefined &&
                             canImportProjects &&
                             selectedCount > 0 &&
-                            selectedCount < projectList.length
+                            selectedCount < (availableProjects?.length ?? 0)
                           }
                           disabled={
                             busy !== null ||
@@ -442,7 +637,7 @@ function T3SettingsImportDialog({
                           onCheckedChange={(checked) => {
                             if (projectList !== undefined) {
                               setSelectedProjects(
-                                new Set(checked ? projectList.map(({ id }) => id) : []),
+                                new Set(checked ? availableProjects?.map(({ id }) => id) : []),
                               );
                               return;
                             }
@@ -473,16 +668,18 @@ function T3SettingsImportDialog({
                                     ].join(" · ")
                                   : gt("Not selected");
                               })()
-                            : count > 0
-                              ? projectList !== undefined && selectedCount !== count
-                                ? [
-                                    gt("{count} found", { count }),
-                                    gt("{count} selected", { count: selectedCount }),
-                                  ].join(" · ")
-                                : gt("{count} found", { count })
-                              : skipped > 0
-                                ? gt("Not compatible")
-                                : gt("Not found")}
+                            : projectList !== undefined
+                              ? [
+                                  gt("{count} available", { count }),
+                                  ...(selectedCount !== count
+                                    ? [gt("{count} selected", { count: selectedCount })]
+                                    : []),
+                                ].join(" · ")
+                              : count > 0
+                                ? gt("{count} found", { count })
+                                : skipped > 0
+                                  ? gt("Not compatible")
+                                  : gt("Not found")}
                         </span>
                       </label>
                       {projectList !== undefined && projectList.length > 0 && result === null ? (
@@ -491,6 +688,15 @@ function T3SettingsImportDialog({
                             .sort((left, right) => Number(right.isScratch) - Number(left.isScratch))
                             .map((project) => {
                               const title = project.isScratch ? gt("No project") : project.title;
+                              const unavailable = project.unavailableReason;
+                              const unavailableLabel =
+                                unavailable === "already-added"
+                                  ? gt("Already added")
+                                  : unavailable === "folder-unavailable"
+                                    ? gt("Folder not available on this environment")
+                                    : unavailable === "scratch-unavailable"
+                                      ? gt("No project is unavailable on this environment")
+                                      : null;
                               return (
                                 <label
                                   key={project.id}
@@ -498,8 +704,16 @@ function T3SettingsImportDialog({
                                 >
                                   <Checkbox
                                     aria-label={title}
-                                    checked={canImportProjects && selectedProjects.has(project.id)}
-                                    disabled={busy !== null || !canImportProjects}
+                                    checked={
+                                      canImportProjects &&
+                                      unavailable === undefined &&
+                                      selectedProjects.has(project.id)
+                                    }
+                                    disabled={
+                                      busy !== null ||
+                                      !canImportProjects ||
+                                      unavailable !== undefined
+                                    }
                                     onCheckedChange={(checked) =>
                                       setSelectedProjects((current) => {
                                         const next = new Set(current);
@@ -518,6 +732,11 @@ function T3SettingsImportDialog({
                                           )
                                         : project.workspaceRoot}
                                     </span>
+                                    {unavailableLabel !== null ? (
+                                      <span className="block text-xs text-muted-foreground">
+                                        {unavailableLabel}
+                                      </span>
+                                    ) : null}
                                   </span>
                                 </label>
                               );

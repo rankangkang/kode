@@ -16,6 +16,12 @@ import {
 } from "@electron/asar";
 
 import { fromYaml } from "@t3tools/shared/schemaYaml";
+import {
+  cliArchiveFileName,
+  CLI_RELEASE_CHECKSUMS_FILE,
+  CLI_RUNTIME_PRODUCT_FILE,
+  parseChecksums,
+} from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -30,6 +36,7 @@ import {
   updateReleasePackageVersions,
 } from "./update-release-package-versions.ts";
 import { applyWebBrandAssets } from "./apply-web-brand-assets.ts";
+import { windowsSystemTar } from "./lib/windows-tar.ts";
 import {
   BRAND_ASSET_PATHS,
   resolveWebAssetBrandForChannel,
@@ -48,6 +55,7 @@ import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Config from "effect/Config";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -190,6 +198,8 @@ interface BuildCliInput {
   readonly mockUpdates: Option.Option<boolean>;
   readonly mockUpdateServerPort: Option.Option<number>;
   readonly wslRuntime: Option.Option<string>;
+  readonly sshRuntimeDir: Option.Option<string>;
+  readonly sshRuntimeFromRelease?: Option.Option<boolean>;
 }
 
 function detectHostBuildPlatform(hostPlatform: string): typeof BuildPlatform.Type | undefined {
@@ -687,6 +697,15 @@ export class DesktopBuildDistDirectoryMissingError extends Schema.TaggedError<De
   }
 }
 
+class SshRuntimeArchivesMissingError extends Schema.TaggedError<SshRuntimeArchivesMissingError>()(
+  "SshRuntimeArchivesMissingError",
+  { directory: Schema.String, version: Schema.String },
+) {
+  override get message(): string {
+    return `Missing or invalid Kode SSH runtime archives for ${this.version} in ${this.directory}. Provide matching archives and SHA256SUMS with --ssh-runtime-dir, or use --ssh-runtime-from-release when publishing the matching release archives.`;
+  }
+}
+
 export class DesktopBuildArtifactCopyError extends Schema.TaggedError<DesktopBuildArtifactCopyError>()(
   "DesktopBuildArtifactCopyError",
   { from: Schema.String, to: Schema.String, cause: Schema.Defect() },
@@ -957,10 +976,13 @@ interface ResolvedBuildOptions {
   readonly skipBuild: boolean;
   readonly keepStage: boolean;
   readonly signed: boolean;
+  readonly macSigningIdentity: string | undefined;
   readonly verbose: boolean;
   readonly mockUpdates: boolean;
   readonly mockUpdateServerPort: number | undefined;
   readonly wslRuntime: string | undefined;
+  readonly sshRuntimeDir: string | undefined;
+  readonly sshRuntimeFromRelease: boolean;
 }
 
 interface StagePackageJson {
@@ -1271,13 +1293,14 @@ function normalizePasskeyRpDomain(value: string): string {
 
 export function resolveMacPasskeySigningConfiguration(
   env: Readonly<Record<string, string | undefined>>,
-): MacPasskeySigningConfiguration {
+): MacPasskeySigningConfiguration | undefined {
   const teamId = env.T3CODE_APPLE_TEAM_ID?.trim().toUpperCase() ?? "";
+  const provisioningProfilePath = env.T3CODE_MACOS_PROVISIONING_PROFILE?.trim() ?? "";
+  if (!teamId && !provisioningProfilePath) return undefined;
   if (!APPLE_TEAM_ID_PATTERN.test(teamId)) {
     throw new InvalidAppleTeamIdError({ teamId });
   }
 
-  const provisioningProfilePath = env.T3CODE_MACOS_PROVISIONING_PROFILE?.trim() ?? "";
   if (provisioningProfilePath.length === 0) {
     throw new MissingMacPasskeyProvisioningProfileError();
   }
@@ -1367,38 +1390,41 @@ export function resolveMacWebAuthnEntitlements(
   };
 }
 
-export function renderMacPasskeyEntitlements(
-  configuration: MacPasskeySigningConfiguration,
-  webAuthn: MacWebAuthnEntitlements,
+export function renderMacEntitlements(
+  configuration?: MacPasskeySigningConfiguration,
+  webAuthn?: MacWebAuthnEntitlements,
 ): string {
-  const associatedDomains = configuration.rpDomains
-    .map((domain) => `      <string>webcredentials:${escapeXml(domain)}</string>`)
-    .join("\n");
-  const keychainAccessGroups = webAuthn.touchIdKeychainAccessGroup
+  const keychainAccessGroups = webAuthn?.touchIdKeychainAccessGroup
     ? `
     <key>keychain-access-groups</key>
     <array>
       <string>${escapeXml(webAuthn.touchIdKeychainAccessGroup)}</string>
     </array>`
     : "";
-  const browserPasskeys = webAuthn.browserPasskeys
+  const browserPasskeys = webAuthn?.browserPasskeys
     ? `
     <key>${BROWSER_PASSKEYS_ENTITLEMENT}</key>
     <true/>`
     : "";
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-  <dict>
+  const passkeyEntitlements = configuration
+    ? `
     <key>com.apple.application-identifier</key>
     <string>${escapeXml(`${configuration.teamId}.${configuration.appId}`)}</string>
     <key>com.apple.developer.team-identifier</key>
     <string>${escapeXml(configuration.teamId)}</string>
     <key>com.apple.developer.associated-domains</key>
     <array>
-${associatedDomains}
-    </array>${keychainAccessGroups}${browserPasskeys}
+${configuration.rpDomains
+  .map((domain) => `      <string>webcredentials:${escapeXml(domain)}</string>`)
+  .join("\n")}
+    </array>${keychainAccessGroups}${browserPasskeys}`
+    : "";
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>${passkeyEntitlements}
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
@@ -1704,11 +1730,16 @@ const BuildEnvConfig = Config.all({
   outputDir: Config.String("T3CODE_DESKTOP_OUTPUT_DIR").pipe(Config.option),
   skipBuild: Config.Boolean("T3CODE_DESKTOP_SKIP_BUILD").pipe(Config.withDefault(false)),
   keepStage: Config.Boolean("T3CODE_DESKTOP_KEEP_STAGE").pipe(Config.withDefault(false)),
-  signed: Config.Boolean("T3CODE_DESKTOP_SIGNED").pipe(Config.withDefault(false)),
+  signed: Config.Boolean("T3CODE_DESKTOP_SIGNED").pipe(Config.option),
+  macSigningIdentity: Config.String("CSC_NAME").pipe(Config.option),
   verbose: Config.Boolean("T3CODE_DESKTOP_VERBOSE").pipe(Config.withDefault(false)),
   mockUpdates: Config.Boolean("T3CODE_DESKTOP_MOCK_UPDATES").pipe(Config.withDefault(false)),
   mockUpdateServerPort: Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.option),
   wslRuntime: Config.String("T3CODE_DESKTOP_WSL_RUNTIME").pipe(Config.option),
+  sshRuntimeDir: Config.String("KODE_SSH_RUNTIME_DIR").pipe(Config.option),
+  sshRuntimeFromRelease: Config.Boolean("KODE_SSH_RUNTIME_FROM_RELEASE").pipe(
+    Config.withDefault(false),
+  ),
 });
 
 const MockUpdateServerPortSchema = Schema.NumberFromString.check(
@@ -1784,7 +1815,11 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
 
   const skipBuild = resolveBooleanFlag(input.skipBuild, env.skipBuild);
   const keepStage = resolveBooleanFlag(input.keepStage, env.keepStage);
-  const signed = resolveBooleanFlag(input.signed, env.signed);
+  const macSigningIdentity =
+    platform === "mac"
+      ? Option.getOrUndefined(env.macSigningIdentity)?.trim() || undefined
+      : undefined;
+  const signed = mergeOptions(input.signed, env.signed, macSigningIdentity !== undefined);
   const verbose = resolveBooleanFlag(input.verbose, env.verbose);
 
   const mockUpdates = resolveBooleanFlag(input.mockUpdates, env.mockUpdates);
@@ -1801,6 +1836,8 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
 
   const wslRuntime =
     Option.getOrUndefined(input.wslRuntime) ?? Option.getOrUndefined(env.wslRuntime);
+  const sshRuntimeDir =
+    Option.getOrUndefined(input.sshRuntimeDir) ?? Option.getOrUndefined(env.sshRuntimeDir);
 
   return {
     platform,
@@ -1811,10 +1848,16 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     skipBuild,
     keepStage,
     signed,
+    macSigningIdentity: signed ? macSigningIdentity : undefined,
     verbose,
     mockUpdates,
     mockUpdateServerPort,
     wslRuntime,
+    sshRuntimeDir: sshRuntimeDir === undefined ? undefined : path.resolve(repoRoot, sshRuntimeDir),
+    sshRuntimeFromRelease: resolveBooleanFlag(
+      input.sshRuntimeFromRelease ?? Option.none(),
+      env.sshRuntimeFromRelease,
+    ),
   } satisfies ResolvedBuildOptions;
 });
 
@@ -2858,14 +2901,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   signed: boolean,
   mockUpdates: boolean,
   mockUpdateServerPort: number | undefined,
-  macPasskeySigning:
+  macSigning:
     | {
         readonly entitlementsPath: string;
-        readonly provisioningProfilePath: string;
+        readonly provisioningProfilePath?: string;
       }
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  sshRuntimeDir?: string,
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
@@ -2910,6 +2954,20 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
+      ...(sshRuntimeDir === undefined
+        ? []
+        : [
+            {
+              from: sshRuntimeDir,
+              to: "ssh-runtime",
+              filter: [
+                "SHA256SUMS",
+                `t3-${version}-linux-x64.tar.gz`,
+                `t3-${version}-linux-arm64.tar.gz`,
+                `t3-${version}-darwin-arm64.tar.gz`,
+              ],
+            },
+          ]),
     ],
   };
   const updateChannel = resolveDesktopUpdateChannel(version);
@@ -2978,11 +3036,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
-      ...(macPasskeySigning
+      ...(signed
+        ? { forceCodeSigning: true, sign: path.join(repoRoot, "scripts/sign-macos.ts") }
+        : {}),
+      ...(macSigning
         ? {
-            entitlements: macPasskeySigning.entitlementsPath,
-            provisioningProfile: macPasskeySigning.provisioningProfilePath,
+            entitlements: macSigning.entitlementsPath,
+            ...(macSigning.provisioningProfilePath
+              ? { provisioningProfile: macSigning.provisioningProfilePath }
+              : {}),
           }
         : {}),
     };
@@ -3604,7 +3666,12 @@ export const validateWindowsPackagedPayload = Effect.fn(
         ),
       );
     }
-    const requiredMembers = [`${stem}/t3`, `${stem}/client`, `${stem}/node_modules`];
+    const requiredMembers = [
+      `${stem}/t3`,
+      `${stem}/client`,
+      `${stem}/node_modules`,
+      `${stem}/${CLI_RUNTIME_PRODUCT_FILE}`,
+    ];
     const missingMembers = requiredMembers.filter((member) => !members.includes(member));
     const ptyCandidates = [
       `${stem}/node_modules/node-pty/build/Release/pty.node`,
@@ -3620,6 +3687,13 @@ export const validateWindowsPackagedPayload = Effect.fn(
         missingFiles: missingMembers,
         cause: new Error("WSL runtime archive is not a Linux CLI release archive"),
       });
+    }
+    if (
+      (yield* readArchiveProductMarker(wslArchivePath, stem).pipe(
+        Effect.mapError(invalidWslRuntime),
+      )) !== input.appVersion
+    ) {
+      return yield* invalidWslRuntime(new Error("WSL runtime is not the matching Kode release"));
     }
     const bundleEntry = members.find((member) => member.endsWith("/bin.mjs"));
     if (bundleEntry !== undefined) {
@@ -3736,6 +3810,59 @@ export const validateLinuxPackagedPayload = Effect.fn(
   );
 });
 
+const readArchiveProductMarker = Effect.fn("readArchiveProductMarker")(function* (
+  archivePath: string,
+  stem: string,
+) {
+  const path = yield* Path.Path;
+  const tar = (yield* HostProcess.Platform) === "win32" ? windowsSystemTar() : "tar";
+  const member = `${stem}/${CLI_RUNTIME_PRODUCT_FILE}`;
+  for (const name of [member, `./${member}`]) {
+    const result = yield* spawnAndCollectOutput(
+      ChildProcess.make(tar, ["-xOf", path.basename(archivePath), name], {
+        cwd: path.dirname(archivePath),
+      }),
+    );
+    if (result.exitCode === 0) return result.stdout.trim();
+  }
+  return undefined;
+});
+
+export const validateBundledSshRuntimeArchives = Effect.fn("validateBundledSshRuntimeArchives")(
+  function* (directory: string, version: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const invalid = () => new SshRuntimeArchivesMissingError({ directory, version });
+    const checksums = parseChecksums(
+      yield* fs
+        .readFileString(path.join(directory, CLI_RELEASE_CHECKSUMS_FILE))
+        .pipe(Effect.orElseSucceed(() => "")),
+    );
+    let count = 0;
+    for (const platform of ["linux-x64", "linux-arm64", "darwin-arm64"] as const) {
+      const file = cliArchiveFileName(version, platform);
+      const archivePath = path.join(directory, file);
+      const expected = checksums.get(file);
+      const exists = yield* fs.exists(archivePath).pipe(Effect.mapError(invalid));
+      if (!exists && expected === undefined) continue;
+      if (!exists || expected === undefined) return yield* invalid();
+      const hash = NodeCrypto.createHash("sha256");
+      yield* fs.stream(archivePath).pipe(
+        Stream.runForEach((chunk) => Effect.sync(() => hash.update(chunk))),
+        Effect.mapError(invalid),
+      );
+      if (hash.digest("hex") !== expected) return yield* invalid();
+      const marker = yield* readArchiveProductMarker(
+        archivePath,
+        file.slice(0, -".tar.gz".length),
+      ).pipe(Effect.mapError(invalid));
+      if (marker !== version) return yield* invalid();
+      count++;
+    }
+    if (count === 0) return yield* invalid();
+  },
+);
+
 const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(function* (
   options: ResolvedBuildOptions,
 ) {
@@ -3814,6 +3941,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   const appVersion =
     options.version ?? resolveTaggedSourceVersion(repoRoot, serverPackageJson.version);
+  const sshRuntimeDir =
+    options.sshRuntimeDir ??
+    (options.sshRuntimeFromRelease ? undefined : path.join(repoRoot, "release-cli"));
+  if (sshRuntimeDir !== undefined)
+    yield* validateBundledSshRuntimeArchives(sshRuntimeDir, appVersion);
   const iconAssets = resolveDesktopBuildIconAssets(appVersion);
   const commitHash = yield* resolveGitCommitHash(repoRoot);
   const mkdir = options.keepStage ? fs.makeTempDirectory : fs.makeTempDirectoryScoped;
@@ -3997,11 +4129,12 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         ),
       }
     : undefined;
-  const macEntitlementsPath = macPasskeySigning
-    ? path.join(stageAppDir, "entitlements.mac.plist")
-    : undefined;
+  const macEntitlementsPath =
+    options.platform === "mac" && options.signed
+      ? path.join(stageAppDir, "entitlements.mac.plist")
+      : undefined;
   let macWebAuthn: MacWebAuthnEntitlements | undefined;
-  if (macPasskeySigning && macEntitlementsPath) {
+  if (macPasskeySigning) {
     if (!(yield* fs.exists(macPasskeySigning.provisioningProfilePath))) {
       return yield* new MacProvisioningProfileNotFoundError({
         provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
@@ -4014,9 +4147,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* Effect.log(
       `[desktop-artifact] In-app browser passkeys: Touch ID ${macWebAuthn.touchIdKeychainAccessGroup ? "enabled" : "disabled"}, browser passkeys ${macWebAuthn.browserPasskeys ? "enabled" : "disabled"}.`,
     );
+  }
+  if (macEntitlementsPath) {
     yield* fs.writeFileString(
       macEntitlementsPath,
-      renderMacPasskeyEntitlements(macPasskeySigning, macWebAuthn),
+      renderMacEntitlements(macPasskeySigning, macWebAuthn),
     );
   }
 
@@ -4062,14 +4197,17 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       options.signed,
       options.mockUpdates,
       options.mockUpdateServerPort,
-      macPasskeySigning && macEntitlementsPath
+      macEntitlementsPath
         ? {
             entitlementsPath: macEntitlementsPath,
-            provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
+            ...(macPasskeySigning
+              ? { provisioningProfilePath: macPasskeySigning.provisioningProfilePath }
+              : {}),
           }
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      sshRuntimeDir,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4166,11 +4304,15 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   if (!options.signed) {
     buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+    delete buildEnv.CSC_NAME;
     delete buildEnv.CSC_LINK;
     delete buildEnv.CSC_KEY_PASSWORD;
     delete buildEnv.APPLE_API_KEY;
     delete buildEnv.APPLE_API_KEY_ID;
     delete buildEnv.APPLE_API_ISSUER;
+  }
+  if (options.macSigningIdentity) {
+    buildEnv.CSC_NAME = options.macSigningIdentity;
   }
 
   if (hostPlatform === "win32") {
@@ -4355,7 +4497,7 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   ),
   signed: Flag.Boolean("signed").pipe(
     Flag.withDescription(
-      "Enable signing/notarization discovery; Windows uses Azure Trusted Signing (env: T3CODE_DESKTOP_SIGNED).",
+      "Enable signing; macOS defaults to signed when CSC_NAME is configured, Windows uses Azure Trusted Signing (env: T3CODE_DESKTOP_SIGNED).",
     ),
     Flag.optional,
   ),
@@ -4378,6 +4520,18 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
     ),
     Flag.optional,
   ),
+  sshRuntimeDir: Flag.String("ssh-runtime-dir").pipe(
+    Flag.withDescription(
+      "Directory containing matching Kode SSH runtime archives and SHA256SUMS (env: KODE_SSH_RUNTIME_DIR).",
+    ),
+    Flag.optional,
+  ),
+  sshRuntimeFromRelease: Flag.Boolean("ssh-runtime-from-release").pipe(
+    Flag.withDescription(
+      "Use the matching Kode GitHub release archives instead of bundling local SSH archives (env: KODE_SSH_RUNTIME_FROM_RELEASE).",
+    ),
+    Flag.optional,
+  ),
 }).pipe(
   Command.withDescription("Build a desktop artifact for Kode."),
   Command.withHandler((input) => Effect.flatMap(resolveBuildOptions(input), buildDesktopArtifact)),
@@ -4386,9 +4540,16 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
 const cliRuntimeLayer = Layer.mergeAll(Logger.layer([Logger.consolePretty()]), NodeServices.layer);
 
 if (import.meta.main) {
+  const env = Object.fromEntries(
+    Object.entries(loadRepoEnv()).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
   Command.run(buildDesktopArtifactCli, { version: "0.0.0" }).pipe(
     Effect.scoped,
-    Effect.provide(cliRuntimeLayer),
+    Effect.provide(
+      Layer.mergeAll(cliRuntimeLayer, ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+    ),
     NodeRuntime.runMain,
   );
 }

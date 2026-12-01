@@ -94,7 +94,7 @@ export function useAvailableSettingsSearchItems() {
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasT3SettingsImport: environments.some(
       (environment) =>
-        environment.environmentId === primaryEnvironmentId &&
+        environment.connection.phase === "connected" &&
         environment.serverConfig?.t3SettingsImport === true,
     ),
     hasSecretProvidersEnvironment,

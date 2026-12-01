@@ -8,7 +8,13 @@ import type {
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
-import { cliReleaseDownloadBaseUrl } from "@t3tools/shared/cliRelease";
+import {
+  cliArchiveFileName,
+  cliReleaseDownloadBaseUrl,
+  CLI_RELEASE_CHECKSUMS_FILE,
+  CLI_RUNTIME_PRODUCT_FILE,
+  parseChecksums,
+} from "@t3tools/shared/cliRelease";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NetService from "@t3tools/shared/Net";
 import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -114,6 +120,7 @@ export interface RemoteT3RunnerOptions {
   readonly nodeEngineRange?: string | null;
   readonly archiveVersion?: string | null;
   readonly releaseBaseUrl?: string | null;
+  readonly archiveDirectory?: string;
 }
 
 export interface SshEnvironmentManagerOptions {
@@ -472,6 +479,8 @@ ensure_remote_node_path() {
 
 const REMOTE_RUNNER_SCRIPT = `#!/bin/sh
 set -eu
+@@T3_ENSURE_T3_HOME_SCRIPT@@
+export T3CODE_HOME="$HOME/.kode"
 @@T3_NODE_ENV_SCRIPT@@
 T3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@
 if [ -n "$T3_NODE_SCRIPT_PATH" ]; then
@@ -489,22 +498,19 @@ if [ -z "$T3_ARCHIVE_VERSION" ]; then
   printf 'No t3 release version was provided for the remote runtime.\\n' >&2
   exit 1
 fi
-T3_SYSTEM_EXECUTABLE="$(command -v t3 2>/dev/null || true)"
-if [ -n "$T3_SYSTEM_EXECUTABLE" ] && T3_SYSTEM_VERSION="$("$T3_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && [ "$T3_SYSTEM_VERSION" = "t3 v$T3_ARCHIVE_VERSION" ]; then
-  # A matching host-provided runtime supports platforms such as musl Linux,
-  # where the portable release archive cannot run.
-  exec "$T3_SYSTEM_EXECUTABLE" "$@"
-fi
 # Self-contained release archive: no Node, npm, or compiler on the remote.
 # Unpacked into the pinned-runtime layout so \`t3 service install\` reuses it.
 T3_RELEASE_BASE_URL=@@T3_RELEASE_BASE_URL@@
-T3_RUNTIME_DIR="$HOME/.t3/runtime/versions/$T3_ARCHIVE_VERSION"
+export T3CODE_RELEASE_BASE_URL="$T3_RELEASE_BASE_URL"
+T3_RUNTIME_DIR="$HOME/.kode/runtime/versions/$T3_ARCHIVE_VERSION"
 t3_runtime_ready() {
-  [ -x "$T3_RUNTIME_DIR/t3" ] && [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
+  [ -x "$T3_RUNTIME_DIR/t3" ] &&
+    [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ] &&
+    [ "$(cat "$T3_RUNTIME_DIR/@@T3_PRODUCT_FILE@@" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
 }
 if ! t3_runtime_ready; then
-  mkdir -p "$HOME/.t3/runtime/versions"
-  T3_LOCK="$HOME/.t3/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock"
+  mkdir -p "$HOME/.kode/runtime/versions"
+  T3_LOCK="$HOME/.kode/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock"
   # uutils mkdir can report success on EEXIST, so use shell noclobber.
   # An empty lock gets a short grace period for its owner to publish a PID.
   T3_LOCK_WAITED=0
@@ -546,19 +552,25 @@ if ! t3_runtime_ready; then
     printf 'Remote host needs tar to unpack %s. Install tar on it and try again.\\n' "$T3_ARCHIVE" >&2
     exit 1
   fi
-  T3_STAGING="$(mktemp -d "$HOME/.t3/runtime/versions/.staging-XXXXXX")"
+  T3_STAGING="$(mktemp -d "$HOME/.kode/runtime/versions/.staging-XXXXXX")"
   trap 'rm -rf "$T3_STAGING" "$T3_LOCK"' EXIT
+  T3_LOCAL_ARCHIVE="$HOME/.kode/runtime/archives/$T3_ARCHIVE_VERSION/$T3_ARCHIVE"
   t3_fetch() {
     if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time "$3" "$1" -o "$2"
     elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 "$1" -O "$2"
     else printf 'Remote host needs curl or wget to download %s.\\n' "$T3_ARCHIVE" >&2; exit 1
     fi || {
-      printf 'Could not download t3 %s from %s. If this host cannot reach it, install t3 %s on it with https://t3.codes/install.sh (T3CODE_VERSION=%s; T3CODE_RELEASE_BASE_URL selects a mirror).\\n' "$T3_ARCHIVE_VERSION" "$1" "$T3_ARCHIVE_VERSION" "$T3_ARCHIVE_VERSION" >&2
+      printf 'Could not download Kode %s from %s. Use a Kode release, a Kode release mirror, or a desktop build with the matching SSH runtime archive.\\n' "$T3_ARCHIVE_VERSION" "$1" >&2
       exit 1
     }
   }
-  t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/SHA256SUMS" "$T3_STAGING/SHA256SUMS" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@
-  t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/$T3_ARCHIVE" "$T3_STAGING/$T3_ARCHIVE" @@T3_ARCHIVE_DOWNLOAD_SECONDS@@
+  if [ -r "$T3_LOCAL_ARCHIVE" ] && [ -r "$T3_LOCAL_ARCHIVE.sha256" ]; then
+    cp "$T3_LOCAL_ARCHIVE" "$T3_STAGING/$T3_ARCHIVE"
+    printf '%s  %s\\n' "$(cat "$T3_LOCAL_ARCHIVE.sha256")" "$T3_ARCHIVE" > "$T3_STAGING/SHA256SUMS"
+  else
+    t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/SHA256SUMS" "$T3_STAGING/SHA256SUMS" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@
+    t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/$T3_ARCHIVE" "$T3_STAGING/$T3_ARCHIVE" @@T3_ARCHIVE_DOWNLOAD_SECONDS@@
+  fi
   T3_EXPECTED="$(grep " \\*\\{0,1\\}$T3_ARCHIVE$" "$T3_STAGING/SHA256SUMS" | cut -d' ' -f1)"
   if command -v sha256sum >/dev/null 2>&1; then
     T3_ACTUAL="$(sha256sum < "$T3_STAGING/$T3_ARCHIVE" | cut -d' ' -f1)"
@@ -578,12 +590,17 @@ if ! t3_runtime_ready; then
   rm -f "$T3_STAGING/$T3_ARCHIVE" "$T3_STAGING/SHA256SUMS"
   # Prove the binary runs here (libc, arch) before marking it ready, or every
   # later launch would exec a broken install instead of retrying.
-  if ! "$T3_STAGING/t3" --version >/dev/null 2>&1; then
+  if [ "$(cat "$T3_STAGING/@@T3_PRODUCT_FILE@@" 2>/dev/null)" != "$T3_ARCHIVE_VERSION" ]; then
+    printf 'The archive does not contain the requested Kode runtime (%s).\\n' "$T3_ARCHIVE_VERSION" >&2
+    exit 1
+  fi
+  if [ "$("$T3_STAGING/t3" --version 2>/dev/null || true)" != "t3 v$T3_ARCHIVE_VERSION" ]; then
     printf 'The t3 %s executable does not run on this host.\\n' "$T3_ARCHIVE_VERSION" >&2; exit 1
   fi
   printf '%s\\n' "$T3_ARCHIVE_VERSION" > "$T3_STAGING/.install-complete"
   rm -rf "$T3_RUNTIME_DIR"
   mv "$T3_STAGING" "$T3_RUNTIME_DIR"
+  rm -f "$T3_LOCAL_ARCHIVE" "$T3_LOCAL_ARCHIVE.sha256"
 fi
 if [ -n "\${T3_LOCK:-}" ]; then
   rm -rf "$T3_LOCK"
@@ -599,25 +616,82 @@ const REMOTE_MANAGED_SERVER_RUNNING_SCRIPT = `managed_server_running() {
   [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
   if MANAGED_ARGS="$(ps -ww -o args= -p "$1" 2>/dev/null)"; then
     case "$MANAGED_ARGS" in
-      *" serve --host 127.0.0.1 --port "[0-9]*) return 0 ;;
+      *" serve --host 127.0.0.1 --port "[0-9]*" --base-dir $HOME/.kode") return 0 ;;
     esac
     return 1
   fi
   ! ps -ww -o args= -p "$$" >/dev/null 2>&1
 }`;
 
-// NFS-shared homes can link ~/.t3 to a directory that does not exist yet, and
-// mkdir -p fails with EEXIST on a dangling symlink, so create its target first.
-const REMOTE_ENSURE_T3_HOME_SCRIPT = `if [ -L "$HOME/.t3" ] && [ ! -e "$HOME/.t3" ]; then
-  (cd "$HOME" && mkdir -p "$(readlink .t3)")
+// Check physical state locations before any writes, including a home link whose
+// target has not been created on this machine yet.
+const REMOTE_ASSERT_KODE_HOME_SCRIPT = `kode_home_conflict() {
+  printf 'Kode needs its own ~/.kode directory and data, separate from ~/.t3.\\n' >&2
+  exit 1
+}
+kode_canonical_path() (
+  [ "$2" -lt 64 ] || exit 1
+  if [ -d "$1" ]; then cd -P "$1" && pwd -P; exit; fi
+  location="\${1%/}"
+  directory="\${location%/*}"
+  parent="$(kode_canonical_path "\${directory:-/}" "$(( $2 + 1 ))" && printf .)" || exit 1
+  parent="\${parent%??}"
+  if [ -L "$location" ]; then
+    link="$(readlink "$location" && printf .)" || exit 1
+    link="\${link%??}"
+    case "$link" in /*) ;; *) link="$parent/$link" ;; esac
+    kode_canonical_path "$link" "$(( $2 + 1 ))"
+  else
+    name="\${location##*/}"
+    case "$name" in
+      .) printf '%s\\n' "$parent" ;;
+      ..) ancestor="\${parent%/*}"; printf '%s\\n' "\${ancestor:-/}" ;;
+      *) printf '%s/%s\\n' "\${parent%/}" "$name" ;;
+    esac
+  fi
+)
+kode_for_state_locations() (
+  base="$1"; callback="$2"; shift 2
+  physical="$(kode_canonical_path "$base" 0 && printf .)" || exit 1
+  "$callback" "\${physical%??}" "$@" || exit 1
+  # A separate root can still link individual databases, state or runtime paths.
+  for folder in "$base" "$base/userdata" "$base/userdata/secrets" "$base/userdata/themes" \
+    "$base/runtime" "$base/runtime/versions" "$base/runtime/archives" "$base/runtime/versions/"* \
+    "$base/runtime/archives/"* "$base/ssh-launch" "$base/ssh-launch/"*; do
+    [ -d "$folder" ] || continue
+    for entry in "$folder/"* "$folder/".[!.]* "$folder/"..?*; do
+      if [ -L "$entry" ]; then
+        physical="$(kode_canonical_path "$entry" 0 && printf .)" || exit 1
+        "$callback" "\${physical%??}" "$@" || exit 1
+      fi
+    done
+  done
+)
+kode_locations_disjoint() {
+  case "$1/" in "$2/"*) return 1 ;; esac
+  case "$2/" in "$1/"*) return 1 ;; esac
+  return 0
+}
+kode_compare_original_locations() {
+  kode_for_state_locations "$HOME/.t3" kode_locations_disjoint "$1"
+}
+kode_for_state_locations "$HOME/.kode" kode_compare_original_locations || kode_home_conflict
+for file in "$HOME/.kode/userdata/"* "$HOME/.kode/runtime/"* "$HOME/.kode/ssh-launch/"*/*; do
+  [ -f "$file" ] || continue
+  if [ "$file" -ef "$HOME/.t3/\${file#"$HOME/.kode/"}" ]; then kode_home_conflict; fi
+done`;
+
+const REMOTE_ENSURE_T3_HOME_SCRIPT = `${REMOTE_ASSERT_KODE_HOME_SCRIPT}
+if [ -L "$HOME/.kode" ] && [ ! -e "$HOME/.kode" ]; then
+  (cd "$HOME" && target="$(readlink .kode && printf .)" && mkdir -p "\${target%??}")
 fi`;
 
 const REMOTE_LAUNCH_SCRIPT = `set -eu
 @@T3_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
-STATE_DIR="$HOME/.t3/ssh-launch/$STATE_KEY"
-DEFAULT_SERVER_HOME="$HOME/.t3"
+STATE_DIR="$HOME/.kode/ssh-launch/$STATE_KEY"
+DEFAULT_SERVER_HOME="$HOME/.kode"
 DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
 PORT_FILE="$STATE_DIR/port"
 PID_FILE="$STATE_DIR/pid"
@@ -1081,8 +1155,8 @@ printf '{"remotePort":%s,"serverKind":"%s"}\\n' "$REMOTE_PORT" "\${REMOTE_MANAGE
 `;
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
-STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
-DEFAULT_SERVER_HOME="$HOME/.t3"
+STATE_DIR="$HOME/.kode/ssh-launch/@@T3_STATE_KEY@@"
+DEFAULT_SERVER_HOME="$HOME/.kode"
 RUNNER_FILE="$STATE_DIR/run-t3.sh"
 @@T3_ENSURE_T3_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
@@ -1091,11 +1165,21 @@ cat >"$RUNNER_FILE" <<'SH'
 SH
 chmod 700 "$RUNNER_FILE"
 PAIRING_BASE_DIR="$DEFAULT_SERVER_HOME"
-"$RUNNER_FILE" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
+export T3CODE_HOME="$PAIRING_BASE_DIR"
+RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
+SERVER_VERSION="$("$RUNNER_FILE" __ssh-helper runtime-version "$RUNTIME_FILE" 2>/dev/null)" || SERVER_VERSION=""
+if [ -n "$SERVER_VERSION" ]; then
+  SERVER_DIR="$DEFAULT_SERVER_HOME/runtime/versions/$SERVER_VERSION"
+  if [ -x "$SERVER_DIR/t3" ] && [ "$(cat "$SERVER_DIR/@@T3_PRODUCT_FILE@@" 2>/dev/null)" = "$SERVER_VERSION" ]; then
+    exec "$SERVER_DIR/t3" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
+  fi
+fi
+exec "$RUNNER_FILE" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
 `;
 
 const REMOTE_STOP_SCRIPT = `set -eu
-STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
+@@T3_ASSERT_KODE_HOME_SCRIPT@@
+STATE_DIR="$HOME/.kode/ssh-launch/@@T3_STATE_KEY@@"
 PID_FILE="$STATE_DIR/pid"
 PORT_FILE="$STATE_DIR/port"
 MANAGED_FILE="$STATE_DIR/managed"
@@ -1126,7 +1210,8 @@ printf '{"stopped":true}\\n'
 `;
 
 const REMOTE_LOG_TAIL_SCRIPT = `set -eu
-STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
+@@T3_ASSERT_KODE_HOME_SCRIPT@@
+STATE_DIR="$HOME/.kode/ssh-launch/@@T3_STATE_KEY@@"
 LOG_FILE="$STATE_DIR/server.log"
 if [ -f "$LOG_FILE" ]; then
   tail -n 80 "$LOG_FILE" 2>/dev/null || true
@@ -1173,6 +1258,8 @@ export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string
   return stripTrailingNewlines(
     applyScriptPlaceholders(REMOTE_RUNNER_SCRIPT, {
       T3_NODE_SCRIPT_PATH: shellSingleQuote(nodeScriptPath),
+      T3_PRODUCT_FILE: CLI_RUNTIME_PRODUCT_FILE,
+      T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,
       T3_ARCHIVE_VERSION: shellSingleQuote(archiveVersion),
       T3_RELEASE_BASE_URL: shellSingleQuote(releaseBaseUrl),
       T3_ARCHIVE_LOCK_WAIT_SECONDS: String(REMOTE_ARCHIVE_LOCK_WAIT_SECONDS),
@@ -1219,6 +1306,7 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
 function buildRemotePairingScript(stateKey: string, input?: RemoteT3RunnerOptions): string {
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
     T3_STATE_KEY: stateKey,
+    T3_PRODUCT_FILE: CLI_RUNTIME_PRODUCT_FILE,
     T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,
     T3_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
   });
@@ -1231,6 +1319,7 @@ const validLauncherId = (launcherId: string | null | undefined) =>
 function buildRemoteStopScript(stateKey: string, launcherId: string | null): string {
   return applyScriptPlaceholders(REMOTE_STOP_SCRIPT, {
     T3_STATE_KEY: stateKey,
+    T3_ASSERT_KODE_HOME_SCRIPT: REMOTE_ASSERT_KODE_HOME_SCRIPT,
     T3_LAUNCHER_ID: launcherId ?? "",
     T3_MANAGED_SERVER_RUNNING_SCRIPT: REMOTE_MANAGED_SERVER_RUNNING_SCRIPT,
   });
@@ -1239,6 +1328,7 @@ function buildRemoteStopScript(stateKey: string, launcherId: string | null): str
 function buildRemoteLogTailScript(stateKey: string): string {
   return applyScriptPlaceholders(REMOTE_LOG_TAIL_SCRIPT, {
     T3_STATE_KEY: stateKey,
+    T3_ASSERT_KODE_HOME_SCRIPT: REMOTE_ASSERT_KODE_HOME_SCRIPT,
   });
 }
 
@@ -1252,6 +1342,99 @@ const remoteLoginShellArgs = (args = "") => [
   ),
 ];
 
+const stageBundledRemoteArchive = Effect.fn("ssh/tunnel.stageBundledRemoteArchive")(function* (
+  target: DesktopSshEnvironmentTarget,
+  runner: RemoteT3RunnerOptions | undefined,
+  auth: SshAuth.SshAuthOptions | undefined,
+) {
+  const version = runner?.archiveVersion?.trim();
+  const directory = runner?.archiveDirectory;
+  if (!version || !directory || isNodeScriptRunner(runner)) return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const readError = (cause: unknown) =>
+    new SshLaunchError({
+      message: "Could not read the bundled Kode runtime archive.",
+      stdout: "",
+      cause,
+    });
+  const checksumsText = yield* fs
+    .readFileString(path.join(directory, CLI_RELEASE_CHECKSUMS_FILE))
+    .pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed(""),
+      ),
+      Effect.mapError(readError),
+    );
+  const checksums = parseChecksums(checksumsText);
+  if (checksums.size === 0) return;
+  const probe = yield* runSshCommand(target, {
+    ...auth,
+    remoteCommandArgs: ["sh", "-s"],
+    stdin: `set -eu
+${REMOTE_ASSERT_KODE_HOME_SCRIPT}
+runtime="$HOME/.kode/runtime/versions/${version}"
+if [ -x "$runtime/t3" ] && [ "$(cat "$runtime/.install-complete" 2>/dev/null)" = '${version}' ] &&
+  [ "$(cat "$runtime/${CLI_RUNTIME_PRODUCT_FILE}" 2>/dev/null)" = '${version}' ]; then
+  printf 'installed\\n'
+else
+  case "$(uname -s) $(uname -m)" in
+    'Darwin arm64') echo darwin-arm64 ;;
+    'Linux arm64'|'Linux aarch64') echo linux-arm64 ;;
+    'Linux x86_64'|'Linux amd64') echo linux-x64 ;;
+    *) echo unsupported ;;
+  esac
+fi`,
+  });
+  const platform = getLastNonEmptyOutputLine(probe.stdout);
+  if (platform !== "darwin-arm64" && platform !== "linux-arm64" && platform !== "linux-x64") {
+    return;
+  }
+  const archive = cliArchiveFileName(version, platform);
+  const expected = checksums.get(archive);
+  if (expected === undefined) return;
+  const localArchive = path.join(directory, archive);
+  if (!(yield* fs.exists(localArchive).pipe(Effect.mapError(readError)))) {
+    return yield* new SshLaunchError({
+      message: `The bundled Kode runtime archive ${archive} is missing.`,
+      stdout: "",
+    });
+  }
+  const upload = `set -eu
+${REMOTE_ENSURE_T3_HOME_SCRIPT}
+umask 077
+directory="$HOME/.kode/runtime/archives/${version}"
+mkdir -p "$directory"
+staging="$(mktemp -d "$directory/.upload-XXXXXX")"
+trap 'rm -rf "$staging"' EXIT HUP INT TERM
+cat > "$staging/${archive}"
+if command -v sha256sum >/dev/null 2>&1; then
+  actual="$(sha256sum < "$staging/${archive}" | cut -d' ' -f1)"
+else
+  actual="$(shasum -a 256 < "$staging/${archive}" | cut -d' ' -f1)"
+fi
+if [ "$actual" != '${expected}' ]; then
+  printf 'Checksum mismatch for the uploaded Kode runtime.\\n' >&2
+  exit 1
+fi
+printf '%s\\n' '${expected}' > "$staging/${archive}.sha256"
+mv -f "$staging/${archive}" "$directory/${archive}"
+mv -f "$staging/${archive}.sha256" "$directory/${archive}.sha256"
+`;
+  yield* Effect.logInfo("ssh.remoteRuntime.upload", {
+    ...sshTargetLogFields(target),
+    version,
+    platform,
+  });
+  yield* runSshCommand(target, {
+    ...auth,
+    remoteCommandArgs: ["sh", "-c", shellSingleQuote(upload)],
+    stdin: fs.stream(localArchive),
+    timeoutMs: REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS,
+  });
+});
+
 export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemoteServer")(
   function* (
     target: DesktopSshEnvironmentTarget,
@@ -1264,6 +1447,8 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
     ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | FileSystem.FileSystem | Path.Path
   > {
     const stateKey = yield* remoteStateKey(target);
+    const script = buildRemoteLaunchScript(runner);
+    yield* stageBundledRemoteArchive(target, runner, input);
     const validId = validLauncherId(launcherId);
     const launchArgs = validId === null ? stateKey : `${stateKey} ${validId}`;
     yield* Effect.logInfo("ssh.remoteServer.launch.start", {
@@ -1273,7 +1458,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
     });
     const result = yield* runSshCommand(target, {
       remoteCommandArgs: remoteLoginShellArgs(launchArgs),
-      stdin: buildRemoteLaunchScript(runner),
+      stdin: script,
       timeoutMs: isNodeScriptRunner(runner)
         ? REMOTE_LAUNCH_TIMEOUT_MS
         : REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS,
@@ -1417,16 +1602,25 @@ const readRemoteServerLogTail = Effect.fn("ssh/tunnel.readRemoteServerLogTail")(
   return result.stdout.trim();
 });
 
-const waitForHttpReady = (input: {
+const decodeKodeDescriptor = Schema.decodeOption(
+  Schema.fromJsonString(Schema.Struct({ product: Schema.Literal("kode") })),
+);
+
+const waitForHttpReady = Effect.fn("ssh/tunnel.waitForHttpReady")(function* (input: {
   readonly baseUrl: string;
   readonly timeoutMs?: number;
   readonly intervalMs?: number;
   readonly probeTimeoutMs?: number;
-  readonly path?: string;
-}): Effect.Effect<void, SshReadinessError, HttpClient.HttpClient> =>
-  waitForHttpReadyShared({
+}) {
+  let isKode = false;
+  yield* waitForHttpReadyShared({
     baseUrl: input.baseUrl,
-    ...(input.path === undefined ? {} : { path: input.path }),
+    path: "/.well-known/t3/environment",
+    accept: (body) =>
+      Effect.sync(() => {
+        isKode = decodeKodeDescriptor(body)._tag === "Some";
+        return true;
+      }),
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
     ...(input.intervalMs === undefined ? {} : { intervalMs: input.intervalMs }),
     probeTimeoutMs: input.probeTimeoutMs ?? SSH_TUNNEL_READY_PROBE_TIMEOUT_MS,
@@ -1457,6 +1651,13 @@ const waitForHttpReady = (input: {
       });
     },
   });
+  if (!isKode) {
+    return yield* new SshReadinessError({
+      message:
+        "The SSH server did not identify itself as Kode. Update or stop the existing remote server, then reconnect.",
+    });
+  }
+});
 
 function isLoopbackHostname(hostname: string): boolean {
   const normalized = hostname

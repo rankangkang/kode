@@ -290,7 +290,7 @@ export const buildWslRuntimeInstallScript = (
     `runtime_root="$runtime_parent/${safeRuntimeId}"`,
     `ready_marker="$runtime_root/${WSL_RUNTIME_READY_MARKER}"`,
     "runtime_entry_runs() {",
-    '  [ -x "$1/t3" ] && "$1/t3" --version >/dev/null',
+    '  product=$(cat "$1/.kode-runtime" 2>/dev/null) && [ -n "$product" ] && [ -x "$1/t3" ] && [ "$("$1/t3" --version)" = "t3 v$product" ]',
     "}",
     // Hash the entry to detect a swapped or partially written executable, even if it still runs.
     "runtime_server_entry_digest() {",
