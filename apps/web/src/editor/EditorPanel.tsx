@@ -11,7 +11,7 @@ import {
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
 import { FolderTreeIcon, SearchIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import FileBrowserPanel, { type FileBrowserEntryChange } from "~/components/files/FileBrowserPanel";
 import { Button } from "~/components/ui/button";
@@ -24,10 +24,14 @@ import { useResizableWidth } from "~/hooks/useResizableWidth";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { cn, isMacPlatform } from "~/lib/utils";
-import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
-import { serverEnvironment } from "~/state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import {
+  effectiveShortcutsForCommand,
+  selectionSurfaceShortcutContext,
+  shortcutLabelForCommand,
+} from "~/keybindings";
+import { SelectionQuoteContext } from "~/lib/selectionQuote";
 import { useEnvironmentScope } from "~/state/session";
 import { readProjects } from "~/state/entities";
 import { workspaceSaveCount } from "~/state/workspaceSaves";
@@ -93,6 +97,19 @@ function EditorWorkspacePanel(
   },
 ) {
   const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const selectionContext = use(SelectionQuoteContext);
+  const quoteShortcutContext = selectionSurfaceShortcutContext(
+    selectionContext?.shortcutState,
+    "editor",
+    true,
+  );
+  const quoteShortcuts = effectiveShortcutsForCommand(keybindings, "composer.addSelection", {
+    context: quoteShortcutContext,
+  });
+  const quoteShortcutLabel = shortcutLabelForCommand(keybindings, "composer.addSelection", {
+    context: quoteShortcutContext,
+  });
   const appearance = useRenderedAppearance();
   const navigate = useNavigate();
   const openNewThread = useNewThreadHandler();
@@ -307,16 +324,6 @@ function EditorWorkspacePanel(
     if (referencesVisible || workspace.mode !== "none") dismissNavigator();
     else showNavigator("files");
   };
-  const quoteDone = () => {
-    const panel = useRightPanelStore.getState();
-    if (selectThreadRightPanelState(panel.byThreadKey, props.threadRef).maximized) {
-      panel.setMaximized(props.threadRef, false);
-    }
-    if (window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches) {
-      panel.close(props.threadRef);
-    }
-  };
-
   const openNewChatWithQuote = async (prompt: string) => {
     if (!props.projectId) return false;
     const project = readProjects().find(
@@ -473,20 +480,6 @@ function EditorWorkspacePanel(
           if (!event.repeat) void close(selected);
           return;
         }
-        if (
-          event.repeat ||
-          !location ||
-          !mod ||
-          event.altKey ||
-          event.shiftKey ||
-          event.code !== "KeyL" ||
-          (event.target instanceof HTMLElement &&
-            event.target.closest("input,textarea,[contenteditable],iframe"))
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        frame.current?.quote();
       }}
       className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
@@ -522,6 +515,7 @@ function EditorWorkspacePanel(
         onToggleSidebar={toggleNavigator}
         onSearch={() => showNavigator("search")}
         onSave={() => frame.current?.save()}
+        quoteShortcut={quoteShortcutLabel}
         onQuote={() => frame.current?.quote()}
         onDiscard={() => frame.current?.discard()}
         onRevealInFileManager={() => {
@@ -564,6 +558,7 @@ function EditorWorkspacePanel(
               activePaths={workspace.tabs.filter((tab) => !tab.revision).map((tab) => tab.path)}
               workspaceMutationId={props.workspaceMutationId ?? null}
               preferences={preferences}
+              quoteShortcuts={quoteShortcuts}
               onView={view}
               onJump={jump}
               onHistory={move}
@@ -572,7 +567,6 @@ function EditorWorkspacePanel(
               onCloseFile={() => {
                 if (selected) void close(selected);
               }}
-              onQuote={quoteDone}
               onQuoteNew={openNewChatWithQuote}
               onResults={showResults}
               onComparison={updateComparison}

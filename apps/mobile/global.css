@@ -15,6 +15,12 @@
   }
 }
 
+/* The appearance provider resolves context-chip accents against the actual message bubble. */
+@theme {
+  --color-message-chip-mention: var(--color-user-bubble-foreground);
+  --color-message-chip-citation: var(--color-user-bubble-foreground);
+}
+
 /* ─── Typography ────────────────────────────────────────────────────── */
 @theme {
   /* Defaults only: the font preference swaps these at runtime (src/lib/fontFamilies.ts). */

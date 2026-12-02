@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { ReactElement } from "react";
 
-import { editorSelectionLabel } from "~/editor/editorSelection";
+import { editorSelectionLabel, isTextSelection } from "@t3tools/shared/selectionExcerpts";
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {
@@ -85,6 +85,16 @@ export function CollapsedComposerPromptPreview(props: {
           </ContextChip>
         );
       case "mention":
+        if (segment.selection && isTextSelection(segment.selection)) {
+          return (
+            <ContextChipShell
+              key={key}
+              kind="citation"
+              icon={<QuoteIcon />}
+              label={segment.selection.label}
+            />
+          );
+        }
         return (
           <ContextChipShell
             key={key}

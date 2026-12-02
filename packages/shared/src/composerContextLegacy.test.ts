@@ -1,10 +1,27 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { upgradeLegacyContextMessage } from "./composerContextLegacy.ts";
+import { formatSelectionExcerpt } from "./selectionExcerpts.ts";
 
 describe("upgradeLegacyContextMessage", () => {
   const review =
     '<review_comment sectionId="s" filePath="f.ts" startIndex="1" endIndex="1">note</review_comment>';
+
+  it("leaves quoted legacy context markup and terminal placeholders literal", () => {
+    const excerpt = formatSelectionExcerpt(
+      { kind: "excerpt", label: "User message", source: "User message" },
+      `${review}\n￼\n@build:7`,
+    );
+    const prompt = `Before\n${excerpt}\nAfter`;
+    expect(upgradeLegacyContextMessage(prompt)).toEqual({ text: prompt, records: [] });
+    const withTerminal = `${prompt} @build:7\n<terminal_context>\n- Build line 7:\n  output\n</terminal_context>`;
+    const upgraded = upgradeLegacyContextMessage(withTerminal);
+    expect(upgraded.text).toBe(
+      `${prompt} [Build line 7](t3-context://v1/terminal/legacy_terminal_1)`,
+    );
+    expect(upgraded.records).toHaveLength(1);
+    expect(upgraded.records[0]).toMatchObject({ kind: "terminal", text: "output" });
+  });
 
   it.each([
     {

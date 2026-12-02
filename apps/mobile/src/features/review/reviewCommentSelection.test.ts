@@ -2,6 +2,7 @@ import { decodeOptions, mFallback } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { formatSelectionExcerpt } from "@t3tools/shared/selectionExcerpts";
 
 import { pullRequestComposerContext } from "../../lib/composerContext";
 
@@ -15,7 +16,7 @@ import {
   selectReviewCommentSelection,
   setReviewCommentTarget,
   startReviewCommentRange,
-  parseReviewCommentMessageSegments,
+  parseUserMessageSegments,
   reviewCommentChipLabel,
   reviewCommentComposerDraft,
   parseReviewInlineComments,
@@ -142,7 +143,7 @@ describe("review comment serialization", () => {
   it("keeps closing-tag text inside a chip label within a real review body", () => {
     const body = "Before [</review_comment>](t3-context://v1/mention/context-1) after";
     const serialized = `<review_comment sectionId="s" filePath="app.ts" startIndex="0" endIndex="0">${body}</review_comment>`;
-    const segments = parseReviewCommentMessageSegments(`${serialized} tail`);
+    const segments = parseUserMessageSegments(`${serialized} tail`);
     expect(segments).toEqual([
       { kind: "review-comment", comment: expect.objectContaining({ text: body }) },
       { kind: "text", id: `review-comment-text:${serialized.length}`, text: " tail" },
@@ -152,14 +153,35 @@ describe("review comment serialization", () => {
   it("treats legacy markup inside a context label as opaque text", () => {
     const text =
       '[<review_comment sectionId="s" filePath="app.ts" startIndex="0" endIndex="0">Review this</review_comment>](t3-context://v1/mention/context-1)';
-    expect(parseReviewCommentMessageSegments(text)).toEqual([
+    expect(parseUserMessageSegments(text)).toEqual([
       { kind: "text", id: "review-comment-text:0", text },
+    ]);
+  });
+
+  it("renders selection excerpts with provenance without interpreting quoted review markup", () => {
+    const selection = { kind: "excerpt", label: "User message", source: "User message" } as const;
+    const quotedComment = formatReviewCommentContext(makeTarget(), "Literal quoted comment");
+    const source = formatSelectionExcerpt(selection, quotedComment);
+    const realComment = formatReviewCommentContext(makeTarget(), "Actual review comment");
+    const text = `Before\n${source}\n${realComment}\nAfter`;
+    expect(parseUserMessageSegments(text)).toEqual([
+      { kind: "text", id: "review-comment-text:0", text: "Before\n" },
+      { kind: "excerpt", id: "selection-excerpt:7", selection, source },
+      { kind: "text", id: `review-comment-text:${7 + source.length}`, text: "\n" },
+      {
+        kind: "review-comment",
+        comment: expect.objectContaining({ text: "Actual review comment" }),
+      },
+      expect.objectContaining({ kind: "text", text: "\nAfter" }),
+    ]);
+    expect(parseReviewInlineComments(text).map((comment) => comment.text)).toEqual([
+      "Actual review comment",
     ]);
   });
 
   it("splits chat text into review comment segments", () => {
     const serialized = `Before\n${formatReviewCommentContext(makeTarget(), "Please keep this configurable.")}\nAfter`;
-    const segments = parseReviewCommentMessageSegments(serialized);
+    const segments = parseUserMessageSegments(serialized);
 
     expect(segments).toHaveLength(3);
     expect(segments[0]).toEqual(expect.objectContaining({ kind: "text", text: "Before\n" }));
@@ -177,7 +199,7 @@ describe("review comment serialization", () => {
   });
 
   it("parses source-language review comments created by the web file viewer", () => {
-    const [segment] = parseReviewCommentMessageSegments(
+    const [segment] = parseUserMessageSegments(
       [
         '<review_comment sectionId="file:docs/plan.md" sectionTitle="File comment" filePath="docs/plan.md" startIndex="0" endIndex="1" rangeLabel="L1 to L2">',
         "Clarify this.",
@@ -209,8 +231,8 @@ describe("review comment serialization", () => {
         vars.$context === "a range of lines in a file or diff"
         ? `${String(vars.start)} à ${String(vars.end)}`
         : mFallback(message, options);
-    }) as NonNullable<Parameters<typeof parseReviewCommentMessageSegments>[1]>;
-    const [segment] = parseReviewCommentMessageSegments(
+    }) as NonNullable<Parameters<typeof parseUserMessageSegments>[1]>;
+    const [segment] = parseUserMessageSegments(
       [
         '<review_comment sectionId="section-1" sectionTitle="Working tree" filePath="src/app.ts" startIndex="0" endIndex="1" rangeLabel="+12 to +13">',
         "Rename this.",
@@ -235,7 +257,7 @@ describe("review comment serialization", () => {
   });
 
   it("keeps fenced examples in comment prose separate from the context fence", () => {
-    const [segment] = parseReviewCommentMessageSegments(
+    const [segment] = parseUserMessageSegments(
       [
         '<review_comment sectionId="section-1" sectionTitle="Working tree" filePath="src/app.ts" startIndex="0" endIndex="0" rangeLabel="+1">',
         "Try this:",

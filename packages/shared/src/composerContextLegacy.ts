@@ -9,6 +9,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { formatComposerContextReference } from "./composerContextReferences.ts";
+import { collectSelectionExcerpts } from "./selectionExcerpts.ts";
 
 /** Converts in memory on read; never rewrites event history. */
 
@@ -306,6 +307,36 @@ function replaceReviewBlocks(
 }
 
 export function upgradeLegacyContextMessage(text: string): UpgradedLegacyContext {
+  if (!LEGACY_MARKERS.test(text)) return { text, records: [] };
+  const excerpts = collectSelectionExcerpts(text);
+  if (!excerpts.length) return upgradeLegacyContextBody(text);
+
+  // Legacy wrappers and placeholder characters inside a selected excerpt are quoted data.
+  let token = "\uE001";
+  while (text.includes(token)) token += token;
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const [index, excerpt] of excerpts.entries()) {
+    parts.push(text.slice(cursor, excerpt.start), `${token}${index}${token}`);
+    cursor = excerpt.end;
+  }
+  parts.push(text.slice(cursor));
+  const upgraded = upgradeLegacyContextBody(parts.join(""));
+  let restored = 0;
+  const restoredText = upgraded.text.replace(
+    new RegExp(`^${token}(\\d+)${token}$`, "gm"),
+    (_match, index: string) => {
+      restored++;
+      return excerpts[Number(index)]!.source;
+    },
+  );
+  // If a legacy block would consume an excerpt, keep the original message intact.
+  return restored === excerpts.length
+    ? { text: restoredText, records: upgraded.records }
+    : { text, records: [] };
+}
+
+function upgradeLegacyContextBody(text: string): UpgradedLegacyContext {
   if (!LEGACY_MARKERS.test(text)) return { text, records: [] };
 
   const terminalEntries: ParsedEntry[] = [];

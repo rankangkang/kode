@@ -23,6 +23,10 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 
 Configure whether `Enter` sends or requires `mod+Enter` in **Settings → Chat → Send shortcut** (`Shift+Enter` always inserts a newline).
 
+`mod+l` (**Add Selection to Chat**) adds selected text to the current chat without sending it or replacing the draft. Select text in a message, plan, expanded tool output, source file, diff, or terminal. Files carry the path and line range, replies carry a citation, and the terminal carries its selected output. The shortcut also works in the code editor. You can add several selections before sending.
+
+On web, use `alt+shift+l` when the browser reserves `mod+l` for its own address bar. Selection actions also offer an **Add to chat** button (assistant replies offer **Cite**). With nothing selected, the shortcut focuses chat, except that `Ctrl+L` in the terminal still clears the screen and `mod+l` in the browser preview still focuses its address bar. Normal text inputs keep their own shortcuts.
+
 In the model picker, use `Left`/`Shift+Tab` to move to the provider list, `Right` to return to search or move into effort levels, and `Up`/`Down`/`Enter` to select.
 
 ## Copy pull request and thread references
@@ -64,7 +68,7 @@ Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`
 
 ### When conditions
 
-Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
+Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `browserFocus` (the browser preview has focus), `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `selectionSourceFocus` (a focused content source), `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
 
 Combine with `!`, `&&`, `||`, and parentheses:
 

@@ -100,6 +100,7 @@ import {
   formatComposerContextReference,
 } from "@t3tools/shared/composerContextReferences";
 import { ComposerContextSheet } from "../../components/ComposerContextSheet";
+import { SelectionExcerptChip } from "../../components/SelectionExcerptSheet";
 import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import { codexArtifactTemplatePresentationLabel } from "@t3tools/shared/codexArtifactTemplatesCopy";
@@ -220,10 +221,7 @@ import { Menu } from "../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useBarInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { copyPromptLink } from "../prompt-links/prompt-link-actions";
-import {
-  parseReviewCommentMessageSegments,
-  reviewCommentChipLabel,
-} from "../review/reviewCommentSelection";
+import { parseUserMessageSegments, reviewCommentChipLabel } from "../review/reviewCommentSelection";
 import {
   ReviewCommentCard,
   useReviewCommentColors,
@@ -2956,8 +2954,8 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
   const text = props.text;
   const models = useModelMentions(props.environmentId, text);
   const messages = useMessages();
-  const segments = parseReviewCommentMessageSegments(text, messages);
-  const hasReviewComment = segments.some((segment) => segment.kind === "review-comment");
+  const segments = parseUserMessageSegments(text, messages);
+  const hasContextBlock = segments.some((segment) => segment.kind !== "text");
   const contextClipboardFragment = props.context
     ? (encodeComposerContextFragment({
         version: 1,
@@ -2965,7 +2963,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
         records: props.context.records,
       }) ?? undefined)
     : undefined;
-  if (!hasReviewComment) {
+  if (!hasContextBlock) {
     return (
       <SelectableMarkdownText
         markdown={text}
@@ -2983,6 +2981,9 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
   return (
     <View className="w-full gap-2">
       {segments.map((segment) => {
+        if (segment.kind === "excerpt") {
+          return <SelectionExcerptChip key={segment.id} {...segment} />;
+        }
         if (segment.kind === "review-comment") {
           return (
             <ReviewCommentCard

@@ -8,7 +8,11 @@ import {
   type ComposerInlineToken,
 } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "~/markdown/wordsHast";
-import { collectEditorSelections, type EditorSelection } from "~/editor/editorSelection";
+import {
+  collectSelectionExcerpts,
+  isTextSelection,
+  type SelectionExcerpt,
+} from "@t3tools/shared/selectionExcerpts";
 
 export type ComposerPromptSegment =
   | {
@@ -18,7 +22,7 @@ export type ComposerPromptSegment =
   | {
       type: "mention";
       path: string;
-      selection?: EditorSelection;
+      selection?: SelectionExcerpt;
       source: string;
     }
   | {
@@ -109,7 +113,7 @@ export function collectComposerPromptInlineTokens(text: string) {
       : [...inlineTokens, ...models].sort((left, right) => left.start - right.start);
   const citations = collectAssistantCitations(text);
   const references = collectComposerContextReferences(text);
-  const selections = collectEditorSelections(text);
+  const selections = collectSelectionExcerpts(text);
   if (citations.length === 0 && references.length === 0 && selections.length === 0) return tokens;
 
   // An unfinished @ mention can otherwise consume the start of a link label.
@@ -130,7 +134,7 @@ export function collectComposerPromptInlineTokens(text: string) {
     ),
     ...selections.map((match) => ({
       ...match,
-      value: match.selection.path,
+      value: isTextSelection(match.selection) ? "" : match.selection.path,
       type: "editor-selection" as const,
     })),
   ].sort((left, right) => left.start - right.start);

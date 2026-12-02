@@ -56,7 +56,7 @@ NodeTest.test(
                 });
                 port.postMessage({ type: "selection" });
               });
-            window.setPreferences = () =>
+            window.setPreferences = (quoteShortcuts) =>
               port.postMessage({
                 type: "preferences",
                 lineNumbers: false,
@@ -64,6 +64,7 @@ NodeTest.test(
                 languageTools: true,
                 tabCompletion: true,
                 formatOnSave: false,
+                quoteShortcuts,
               });
             window.setLanguageNavigation = (extended, allowed = true) =>
               port.postMessage({
@@ -493,6 +494,34 @@ NodeTest.test(
         0,
       );
       await page.keyboard.press("Escape");
+      await frame.locator('[data-uri*="revision%3D"] .view-line:visible').first().click();
+      // The host owns configurable shortcuts, including unassigning the default.
+      await page.evaluate(() => {
+        window.lastQuote = false;
+        window.setPreferences([
+          {
+            key: "l",
+            modKey: false,
+            ctrlKey: false,
+            metaKey: false,
+            shiftKey: true,
+            altKey: true,
+          },
+        ]);
+      });
+      // A reply on the same port confirms preferences were processed.
+      await page.evaluate(() => window.requestQuote());
+      await page.keyboard.press("ControlOrMeta+l");
+      NodeAssert.equal(await page.evaluate(() => window.lastQuote), false);
+      await page.keyboard.press("Alt+Shift+l");
+      await page.waitForFunction(() => window.lastQuote === true);
+      await page.evaluate(() => {
+        window.lastQuote = false;
+        window.setPreferences([]);
+      });
+      await page.evaluate(() => window.requestQuote());
+      await page.keyboard.press("Alt+Shift+l");
+      NodeAssert.equal(await page.evaluate(() => window.lastQuote), false);
       await page.evaluate(() => window.openPlain());
       await frame
         .locator('[data-uri="kode-workspace:/notes.txt"] .view-lines')
@@ -536,6 +565,27 @@ NodeTest.test(
         window.referenceFailure = "TypeScript service unavailable";
       });
       await runSymbol.click();
+      // A configured quote chord wins over the editor's built-in save action.
+      await page.evaluate(() => {
+        window.lastQuote = false;
+        window.lastSave = null;
+        window.setPreferences([
+          {
+            key: "s",
+            modKey: true,
+            ctrlKey: false,
+            metaKey: false,
+            shiftKey: false,
+            altKey: false,
+          },
+        ]);
+      });
+      await page.evaluate(() => window.requestQuote());
+      await page.keyboard.press("ControlOrMeta+s");
+      await page.waitForFunction(() => window.lastQuote === true);
+      NodeAssert.equal(await page.evaluate(() => window.lastSave), null);
+      await page.evaluate(() => window.setPreferences([]));
+      await page.evaluate(() => window.requestQuote());
       await page.keyboard.press("Shift+F12");
       await frame.getByText("TypeScript service unavailable").waitFor();
       NodeAssert.equal(await frame.getByText(/No references found/).count(), 0);

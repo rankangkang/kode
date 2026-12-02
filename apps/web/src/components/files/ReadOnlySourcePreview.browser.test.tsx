@@ -5,6 +5,7 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 
+import { readRegisteredSelection, SelectionQuoteContext } from "~/lib/selectionQuote";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 
 // The pool starts its workers before showing any code, which can outlast a cold CI browser.
@@ -83,6 +84,42 @@ describe("ReadOnlySourcePreview", () => {
     await vi.waitFor(() =>
       expect(screen.container.querySelector("[data-search-panel]")).toBeNull(),
     );
+  });
+
+  it("captures the exact selected source with workspace path and caret coordinates", async () => {
+    const source = "first line\nsecond line\n";
+    await getSyntaxHighlighterPromise("text");
+    await using screen = await render(
+      <SelectionQuoteContext value={{ owner: "thread-quote", composer: { current: null } }}>
+        <div className="flex h-100 flex-col">
+          <ReadOnlySourcePreview name="notes.txt" quotePath="src/notes.txt" text={source} />
+        </div>
+      </SelectionQuoteContext>,
+    );
+    const host = screen.container.querySelector("diffs-container")!;
+    const shadow = host.shadowRoot!;
+    const rows = () => shadow.querySelectorAll("[data-line]");
+    await vi.waitFor(() => expect(rows()[1]?.textContent).toBe("second line"));
+    await userEvent.click(rows()[0]!);
+    const textNode = (index: number) => rows()[index]!.querySelector("span")!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(textNode(0), 6, textNode(1), 6);
+    expect(readRegisteredSelection("thread-quote", host)?.quote).toEqual({
+      kind: "excerpt",
+      selection: { path: "src/notes.txt", start: [1, 7], end: [2, 7] },
+      text: "line\nsecond",
+    });
+    // Re-reading an existing selection (for the floating action and then on click)
+    // must reuse the virtual source's line index, not rescan the file.
+    using scan = vi.spyOn(String.prototype, "matchAll");
+    expect(readRegisteredSelection("thread-quote", host)?.quote).toMatchObject({
+      text: "line\nsecond",
+    });
+    expect(
+      scan.mock.calls.filter(
+        ([pattern]) => pattern instanceof RegExp && pattern.source === /\r\n|\r|\n/g.source,
+      ),
+    ).toHaveLength(0);
+    expect(readRegisteredSelection("other-thread", host)).toBeNull();
   });
 
   it("updates rendered text and search matches when text changes without remounting", async () => {

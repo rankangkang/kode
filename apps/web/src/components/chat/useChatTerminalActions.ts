@@ -135,8 +135,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const hasReachedSplitLimit =
     (activeTerminalGroup?.terminalIds.length ?? 0) >= MAX_TERMINALS_PER_GROUP;
   /*__HOOK__*/
-  const addTerminalContextToDraft = (selection: TerminalContextSelection) => {
-    composerRef.current?.addTerminalContext(selection);
+  const addTerminalContextToDraft = (selection: TerminalContextSelection | null) => {
+    const composer = composerRef.current;
+    if (!composer) return false;
+    if (selection) return composer.addTerminalContext(selection);
+    composer.focusSelectionComposer();
+    return true;
   };
   const addTerminalContextToDraftStable = useStableCallback(addTerminalContextToDraft);
   const setTerminalOpen = (open: boolean) => {

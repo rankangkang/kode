@@ -17,6 +17,7 @@ import type {
   CodeViewItem,
   DiffLineAnnotation,
   FileDiffMetadata,
+  PostRenderPhase,
   SelectedLineRange,
 } from "@pierre/diffs";
 import type { CodeViewAnnotationArgs, CodeViewDiffItem } from "@pierre/diffs/react";
@@ -121,6 +122,8 @@ import { useCodeViewFileReveal } from "../diffs/useCodeViewFileReveal";
 import { useHideTestFiles } from "../diffs/useHideTestFiles";
 import { diffFileTreeEntries } from "../diffs/diffFileTree.logic";
 import { StyledDiffCodeView } from "../diffs/StyledDiffCodeView";
+import { readDiffQuote } from "../diffs/diffSelectionQuote";
+import { SelectionQuoteActions } from "../chat/SelectionQuoteActions";
 import { Button, InlineButton } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -1239,6 +1242,8 @@ function PullRequestCodeTab({
     );
   };
 
+  const quoteRoot = useRef<HTMLDivElement>(null);
+  const renderedDiffs = useRef(new WeakMap<HTMLElement, FileDiffMetadata>());
   const diffViewOptions = {
     diffStyle: diffLayout === "split" ? ("split" as const) : ("unified" as const),
     lineDiffType: "none" as const,
@@ -1258,7 +1263,11 @@ function PullRequestCodeTab({
     enableLineSelection: canSelectLines && draft === null && !withheldRefetching,
     onGutterUtilityClick: beginComment,
     onLineSelectionEnd: beginComment,
-    onPostRender: (fileContainer: HTMLElement, instance: object) => {
+    onPostRender: (fileContainer: HTMLElement, instance: object, phase: PostRenderPhase) => {
+      if (phase !== "unmount" && "fileDiff" in instance && instance.fileDiff) {
+        // The renderer reuses this host for virtualized files.
+        renderedDiffs.current.set(fileContainer, instance.fileDiff as FileDiffMetadata);
+      } else renderedDiffs.current.delete(fileContainer);
       codeViewReveal.flush();
       // Containers are reused across files, so the flag is set or cleared on every render.
       fileContainer.toggleAttribute(
@@ -2042,6 +2051,7 @@ function PullRequestCodeTab({
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
+          ref={quoteRoot}
           className="relative min-h-0 min-w-0 flex-1"
           onWheelCapture={codeViewReveal.cancel}
           onTouchStartCapture={codeViewReveal.cancel}
@@ -2068,6 +2078,17 @@ function PullRequestCodeTab({
             }
           }}
         >
+          <SelectionQuoteActions
+            root={quoteRoot}
+            read={() =>
+              readDiffQuote(
+                quoteRoot.current,
+                renderedDiffs.current,
+                `pull-request:${detail.number}`,
+                `PR #${detail.number} review`,
+              )
+            }
+          />
           {/* The viewer must own its scroll element to position virtual rows within it. */}
           <FileViewedToggleContext value={fileViewedToggle}>
             <StyledDiffCodeView<ReviewAnnotationGroup>

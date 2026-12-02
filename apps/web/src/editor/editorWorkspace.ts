@@ -2,7 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ReaderRevision, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
-import type { EditorSelection } from "./editorSelection";
+import type { EditorSelection } from "@t3tools/shared/selectionExcerpts";
 import { EditorPath, isEditorPath, type EditorLocation } from "./editorLocation";
 
 export const EditorTab = Schema.Struct({

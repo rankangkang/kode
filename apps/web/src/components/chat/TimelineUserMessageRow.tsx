@@ -1,3 +1,4 @@
+import { TextSelectionQuoteSurface } from "./SelectionQuoteActions";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -271,6 +272,7 @@ function UserVideoAttachment({
 
 export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   return (
@@ -279,7 +281,13 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
       {modelSwitch ? (
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
       ) : null}
-      <UserMessageContent row={row} />
+      <TextSelectionQuoteSurface
+        label={gt("User message")}
+        source={gt("User message")}
+        sourceId={row.message.id}
+      >
+        <UserMessageContent row={row} />
+      </TextSelectionQuoteSurface>
     </>
   );
 }

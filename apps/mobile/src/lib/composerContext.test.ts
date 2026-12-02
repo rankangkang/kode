@@ -10,6 +10,7 @@ import {
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { formatSelectionExcerpt } from "@t3tools/shared/selectionExcerpts";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
@@ -206,6 +207,33 @@ describe("mobile composer context", () => {
     expect(collectComposerModelTokens("Use model:codex/gpt-6.1", known, kept)).toHaveLength(1);
     expect(collectComposerModelTokens("Use model:codex/gpt-6.1x", known, kept)).toEqual([]);
     expect(collectComposerModelTokens("model:codex/gpt-6.1", known, kept)).toEqual([]);
+  });
+
+  it("treats selection excerpts as atomic chips rather than parsing their literal contents", () => {
+    const file = formatSelectionExcerpt(
+      { path: "src/app.ts", start: [3, 1], end: [5, 1] },
+      "const name = '@file.ts';\n$babysit @literal.ts model:codex/gpt-6.1 ",
+    );
+    const quote = formatSelectionExcerpt(
+      { kind: "excerpt", label: "User message", source: "User message" },
+      `🚀 @literal.ts \n${formatComposerContextReference(terminal)}`,
+    );
+    const text = `Before @real.ts \n${file}\n${quote}\n${quote}\nAfter model:codex/gpt-6.1 `;
+    const tokens = composerContextEditorTokens(
+      text,
+      collectComposerInlineTokens(text, { findMath: markdownMathRanges }),
+      new Set(["babysit"]),
+      collectComposerModelTokens(text, new Set(["model:codex/gpt-6.1"])),
+    );
+    expect(tokens.map(({ type, value, source }) => ({ type, value, source }))).toEqual([
+      { type: "mention", value: "real.ts", source: "@real.ts" },
+      { type: "excerpt", value: "app.ts L3–4", source: file },
+      { type: "excerpt", value: "User message", source: quote },
+      { type: "excerpt", value: "User message", source: quote },
+      { type: "model", value: "gpt-6.1", source: "model:codex/gpt-6.1" },
+    ]);
+    for (const token of tokens) expect(text.slice(token.start, token.end)).toBe(token.source);
+    expect(serializeComposerMessageForServer(text, undefined).text).toBe(text);
   });
 
   it("rejects citation drafts exceeding either encoded or expanded input limits", () => {
