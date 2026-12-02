@@ -510,7 +510,13 @@ function GateScreen({
             <p className="text-sm text-muted-foreground">{turnOnHere.reason}</p>
           ) : (
             <div className="space-y-2 text-sm">
-              <CommandBlock command="t3 connect link" />
+              {environment.serverConfig?.environment.product === "kode" ? (
+                <CommandBlock command="kode connect link" />
+              ) : (
+                <p>
+                  <T>Link this environment on its own machine using its own installation.</T>
+                </p>
+              )}
               <p>
                 <T>
                   Restart T3 Code on <Var>{name}</Var>.

@@ -1,4 +1,3 @@
-import { T3SettingsImportAction } from "./T3SettingsImport";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -868,7 +867,6 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <T3SettingsImportAction />
       <SettingsSection id="notifications" title={gt("Notifications")}>
         <NotificationSettings />
         <SettingsRow

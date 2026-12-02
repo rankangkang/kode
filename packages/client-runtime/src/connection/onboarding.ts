@@ -55,6 +55,7 @@ export interface PairingConnectionInput {
 }
 
 export interface SshConnectionInput {
+  readonly previousEnvironmentId?: EnvironmentId;
   readonly target: DesktopSshEnvironmentTarget;
   readonly label?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
@@ -79,7 +80,9 @@ export class ConnectionOnboarding extends Context.Service<
       input: SshConnectionInput,
     ) => Effect.Effect<
       EnvironmentId,
-      ConnectionAttemptError | Persistence.ConnectionPersistenceError
+      | ConnectionAttemptError
+      | Persistence.ConnectionPersistenceError
+      | EnvironmentRegistry.EnvironmentNotRegisteredError
     >;
     readonly updateBearer: (
       input: BearerConnectionUpdateInput,
@@ -377,28 +380,41 @@ const registerSshConnection = Effect.fn(
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const { registration, finishTunnelClaim, sshTunnelClaim } = yield* restore(
-        provisionSshRegistration(input),
-      );
-      const { environmentId, label } = registration.target;
-      // Once the write starts, its outcome must decide whether the tunnel is retained.
-      yield* Effect.gen(function* () {
-        if (
-          input.expectedEnvironmentId !== undefined &&
-          environmentId !== input.expectedEnvironmentId
-        ) {
-          return yield* differentMachineError(label);
-        }
-        return yield* registry.register(registration, {
-          knownAddressOnly: input.expectedEnvironmentId === undefined,
-          ...(sshTunnelClaim === undefined ? {} : { sshTunnelClaim }),
-        });
+      const previous = input.previousEnvironmentId;
+      const resumePrevious =
+        previous !== undefined &&
+        (yield* SubscriptionRef.get(registry.entries)).get(previous)?.enabled;
+      return yield* Effect.gen(function* () {
+        if (resumePrevious) yield* registry.setEnabled(previous, false);
+        const { registration, finishTunnelClaim, sshTunnelClaim } = yield* restore(
+          provisionSshRegistration(input),
+        );
+        const { environmentId, label } = registration.target;
+        // Once the write starts, its outcome must decide whether the tunnel is retained.
+        yield* Effect.gen(function* () {
+          if (
+            input.expectedEnvironmentId !== undefined &&
+            environmentId !== input.expectedEnvironmentId
+          ) {
+            return yield* differentMachineError(label);
+          }
+          return yield* registry.register(registration, {
+            knownAddressOnly: input.expectedEnvironmentId === undefined,
+            ...(sshTunnelClaim === undefined ? {} : { sshTunnelClaim }),
+          });
+        }).pipe(
+          Effect.onExit(
+            (exit) => finishTunnelClaim?.(Exit.isSuccess(exit) && exit.value) ?? Effect.void,
+          ),
+        );
+        return environmentId;
       }).pipe(
-        Effect.onExit(
-          (exit) => finishTunnelClaim?.(Exit.isSuccess(exit) && exit.value) ?? Effect.void,
+        Effect.onExit((exit) =>
+          resumePrevious && Exit.isFailure(exit)
+            ? registry.setEnabled(previous, true)
+            : Effect.void,
         ),
       );
-      return environmentId;
     }),
   );
 });

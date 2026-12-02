@@ -233,7 +233,6 @@ describe("searchSettings", () => {
       "auto-settle-merged-threads",
       "days-before-auto-settle",
       "linked-environments",
-      "agent-feedback",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
@@ -280,6 +279,27 @@ describe("searchSettings", () => {
     // Hosted web reaches remote computers but has no primary one to set up.
     expect(ids(false)).not.toContain("welcome-page");
     expect(ids(true)).toContain("welcome-page");
+  });
+
+  it("finds T3 project import when only a connected remote supports it", () => {
+    const availability = {
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+      hasPrimaryEnvironment: false,
+    };
+    for (const supported of [true, false]) {
+      const items = filterAvailableSettingsSearchItems({
+        ...availability,
+        hasT3SettingsImport: supported,
+      });
+      expect(items.find((item) => item.id === "import-t3-code-settings")?.to).toBe(
+        supported ? "/settings/import-t3-code" : undefined,
+      );
+    }
   });
 
   it("finds keybinding commands by label, command id, and default key", () => {
@@ -492,6 +512,9 @@ describe("movedSettingsPath", () => {
   });
 
   it("leaves current pages alone", () => {
+    expect(movedSettingsPath("/settings/general", "import-t3-code-settings")).toBe(
+      "/settings/import-t3-code",
+    );
     expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
     expect(movedSettingsPath("/settings/projects", "project-defaults")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();

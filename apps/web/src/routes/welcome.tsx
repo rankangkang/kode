@@ -50,7 +50,7 @@ function WelcomeRouteView() {
   if (environmentId === null || !isWelcomeRoute || dismissed) return <NoProjectsHero />;
   return (
     <WelcomePage
-      key={environmentId}
+      key={`${environmentId}:${reviewProjects}`}
       environmentId={environmentId}
       reviewProjects={reviewProjects}
       onDone={async (projectRef) => {

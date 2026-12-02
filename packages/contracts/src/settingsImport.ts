@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ClientSettingsPatch } from "./settings.ts";
 
 export const T3SettingsImportCategory = Schema.Literals([
@@ -8,16 +8,19 @@ export const T3SettingsImportCategory = Schema.Literals([
   "client",
   "keybindings",
   "themes",
+  "projects",
 ]);
 export type T3SettingsImportCategory = typeof T3SettingsImportCategory.Type;
 
 export const T3SettingsImportSource = Schema.Struct({
   directory: Schema.optionalKey(TrimmedNonEmptyString),
+  includeProjects: Schema.optionalKey(Schema.Boolean),
 });
 
 export const T3SettingsImportSelection = Schema.Struct({
   directory: TrimmedNonEmptyString,
-  categories: Schema.Array(T3SettingsImportCategory).check(Schema.isMaxLength(5)),
+  categories: Schema.Array(T3SettingsImportCategory).check(Schema.isMaxLength(6)),
+  projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
 });
 export type T3SettingsImportSelection = typeof T3SettingsImportSelection.Type;
 
@@ -27,10 +30,22 @@ const T3SettingsImportCategorySummary = Schema.Struct({
   skipped: NonNegativeInt,
 });
 
+const T3SettingsImportProject = Schema.Struct({
+  id: ProjectId,
+  title: TrimmedNonEmptyString,
+  workspaceRoot: TrimmedNonEmptyString,
+  isScratch: Schema.Boolean,
+  unavailableReason: Schema.optionalKey(
+    Schema.Literals(["already-added", "folder-unavailable", "scratch-unavailable"]),
+  ),
+});
+export type T3SettingsImportProject = typeof T3SettingsImportProject.Type;
+
 export const T3SettingsImportPreview = Schema.Struct({
   directory: TrimmedNonEmptyString,
   hasHistory: Schema.Boolean,
   categories: Schema.Array(T3SettingsImportCategorySummary),
+  projects: Schema.optionalKey(Schema.Array(T3SettingsImportProject)),
 });
 export type T3SettingsImportPreview = typeof T3SettingsImportPreview.Type;
 

@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderInstanceId, ServerSettingsPatch } from "@t3tools/contracts";
+import { CommandId, ProjectId, ProviderInstanceId, ServerSettingsPatch } from "@t3tools/contracts";
+import * as NodeSqlite from "node:sqlite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { assert, it } from "@effect/vitest";
@@ -9,16 +10,38 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as GitManager from "./git/GitManager.ts";
+import * as GitWorkflow from "./git/GitWorkflowService.ts";
 import * as Keybindings from "./keybindings.ts";
+import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import * as ProcessRunner from "./processRunner.ts";
+import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
+import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
+import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
+import * as ProjectService from "./project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as SettingsImport from "./settingsImport.ts";
+import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "./vcs/VcsProcess.ts";
+import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 
 const decodePatchJson = Schema.decodeEffect(Schema.fromJsonString(ServerSettingsPatch));
+const layerUnusedProjectServices = Layer.merge(
+  Layer.mock(ProjectService.ProjectService)({ inspectWorkspaceRoot: () => Effect.succeedNone }),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+    namedProjectsRoot: "/unused",
+    scratchRoot: Effect.succeedNone,
+  }),
+);
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings import", (it) => {
   it.effect(
@@ -65,6 +88,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
         );
         yield* fs.writeFileString(path.join(source, "statev2.sqlite"), "history not copied");
         const layer = SettingsImport.layer.pipe(
+          Layer.provide(layerUnusedProjectServices),
           Layer.provideMerge(EnvironmentTheme.layer),
           Layer.provideMerge(Keybindings.layer),
           Layer.provideMerge(ServerSettings.layer),
@@ -85,16 +109,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
           yield* server.updateSettings(existing);
           yield* keys.upsertKeybindingRule({ command: "chat.new", key: "mod+shift+y" });
           yield* keys.upsertKeybindingRule({ command: "terminal.split", key: "mod+alt+u" });
-          const preview = yield* importer.inspect();
+          const preview = yield* importer.inspect(undefined, true);
           assert.equal(preview?.directory, source);
           assert.isTrue(preview?.hasHistory);
+          assert.deepEqual(
+            preview?.categories.find(({ category }) => category === "projects"),
+            {
+              category: "projects",
+              count: 0,
+              skipped: 1,
+            },
+          );
           assert.deepEqual(
             preview?.categories.find(({ category }) => category === "providers"),
             { category: "providers", count: 5, skipped: 1 },
           );
           const result = yield* importer.apply({
             directory: path.join(home, ".t3"),
-            categories: ["providers", "preferences", "client", "keybindings", "themes"],
+            categories: ["providers", "preferences", "client", "keybindings", "themes", "projects"],
           });
           assert.isTrue(result.categories.every(({ failed }) => !failed));
           assert.deepEqual(
@@ -174,6 +206,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "kode-settings-import-legacy-" });
         const source = path.join(root, "source");
         yield* fs.makeDirectory(source);
+        yield* Effect.sync(() => {
+          const db = new NodeSqlite.DatabaseSync(path.join(source, "state.sqlite"));
+          try {
+            db.exec(`CREATE TABLE projection_projects (
+              project_id TEXT PRIMARY KEY, title TEXT, workspace_root TEXT,
+              created_at TEXT, deleted_at TEXT
+            )`);
+            db.prepare("INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL)").run(
+              "legacy",
+              "Legacy project",
+              root,
+              "2026-01-01T00:00:00.000Z",
+            );
+            db.prepare("INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL)").run(
+              "scratch",
+              "No project",
+              path.join(source, "scratch"),
+              "2026-01-01T00:00:00.000Z",
+            );
+          } finally {
+            db.close();
+          }
+        });
         yield* fs.writeFileString(
           path.join(source, "settings.json"),
           JSON.stringify({
@@ -203,6 +258,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
         yield* Effect.gen(function* () {
           const importer = yield* SettingsImport.SettingsImport;
           const settings = yield* ServerSettings.ServerSettingsService;
+          const preview = yield* importer.inspect(source, true);
+          assert.deepEqual(
+            preview?.categories.find(({ category }) => category === "projects"),
+            {
+              category: "projects",
+              count: 1,
+              skipped: 1,
+            },
+          );
+          assert.equal(
+            preview?.projects?.find(({ id }) => id === "scratch")?.unavailableReason,
+            "scratch-unavailable",
+          );
           const interfaceOnly = yield* importer.apply({
             directory: source,
             categories: ["client"],
@@ -229,9 +297,260 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
           Effect.provide(
             SettingsImport.layer.pipe(
               Layer.provideMerge(ServerSettings.layerTest({ favorites: [] })),
+              Layer.provide(layerUnusedProjectServices),
               Layer.provide(Layer.mock(Keybindings.Keybindings)({})),
               Layer.provide(Layer.mock(EnvironmentTheme.EnvironmentThemeService)({})),
               Layer.provide(ServerConfig.layerTest(root, path.join(root, "destination"))),
+            ),
+          ),
+        );
+      }),
+  );
+  it.effect(
+    "imports selected project folders and recreates No project from a relocated backup without copying history",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "kode-project-import-" }),
+        );
+        const sourceHome = path.join(root, "custom-t3");
+        const source = path.join(sourceHome, "userdata");
+        const sourceDb = path.join(source, "statev2.sqlite");
+        const first = path.join(root, "first");
+        const existing = path.join(root, "existing");
+        const archived = path.join(root, "archived");
+        const deleted = path.join(root, "deleted");
+        const scratch = path.join(sourceHome, "scratch");
+        const container = path.join(root, "worktree-container");
+        for (const directory of [source, first, existing, archived, deleted, scratch, container]) {
+          yield* fs.makeDirectory(directory, { recursive: true });
+        }
+        yield* Effect.gen(function* () {
+          const runner = yield* ProcessRunner.ProcessRunner;
+          const git = (cwd: string, ...args: string[]) =>
+            runner
+              .run({
+                command: "git",
+                args: [
+                  "-C",
+                  cwd,
+                  "-c",
+                  "user.name=Fixture",
+                  "-c",
+                  "user.email=fixture@example.test",
+                  ...args,
+                ],
+              })
+              .pipe(
+                Effect.tap((result) =>
+                  Effect.sync(() => assert.equal(result.code, 0, result.stderr)),
+                ),
+              );
+          yield* git(first, "init", "-b", "main");
+          yield* fs.writeFileString(path.join(first, "README.md"), "fixture");
+          yield* git(first, "add", "README.md");
+          yield* git(first, "commit", "-m", "fixture");
+          yield* git(root, "clone", "--bare", first, path.join(container, ".bare"));
+          yield* fs.writeFileString(path.join(container, ".git"), "gitdir: ./.bare\n");
+          yield* git(container, "worktree", "add", "checkout", "main");
+        }).pipe(Effect.provide(ProcessRunner.layer));
+        yield* Effect.sync(() => {
+          const db = new NodeSqlite.DatabaseSync(sourceDb);
+          try {
+            db.exec(`
+            CREATE TABLE projection_projects (
+              project_id TEXT PRIMARY KEY, title TEXT, workspace_root TEXT,
+              created_at TEXT, deleted_at TEXT, has_custom_title INTEGER,
+              pinned_at TEXT, archived_at TEXT
+            );
+            CREATE TABLE projection_threads (thread_id TEXT, project_id TEXT);
+            INSERT INTO projection_threads VALUES ('old-thread', 'first');
+            CREATE TABLE orchestration_command_receipts (
+              command_id TEXT PRIMARY KEY, aggregate_kind TEXT, aggregate_id TEXT, status TEXT
+            );
+            INSERT INTO orchestration_command_receipts VALUES
+              ('scratch-project:scratch', 'project', 'scratch', 'accepted');
+          `);
+            const insert = db.prepare(
+              "INSERT INTO projection_projects VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            );
+            const now = "2026-01-01T00:00:00.000Z";
+            insert.run("first", "My project", first, now, null, 1, now, null);
+            insert.run("existing", "Imported name", existing, now, null, 1, now, null);
+            insert.run("archived", "Archived", archived, now, null, 0, null, now);
+            insert.run("container", "Worktree container", container, now, null, 0, null, null);
+            insert.run("deleted", "Deleted", deleted, now, now, 0, null, null);
+            insert.run("scratch", "No project", scratch, now, null, 0, null, null);
+            insert.run("missing", "Missing", path.join(root, "missing"), now, null, 0, null, null);
+            insert.run("invalid", "Invalid", "relative/path", now, null, 0, null, null);
+          } finally {
+            db.close();
+          }
+        });
+        const original = yield* fs.readFile(sourceDb);
+        const backup = path.join(root, "backup", "userdata");
+        yield* fs.makeDirectory(backup, { recursive: true });
+        yield* fs.copyFile(sourceDb, path.join(backup, "statev2.sqlite"));
+        yield* Effect.gen(function* () {
+          const importer = yield* SettingsImport.SettingsImport;
+          const projects = yield* ProjectService.ProjectService;
+          const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+          const config = yield* ServerConfig.ServerConfig;
+          const sql = yield* SqlClient.SqlClient;
+          yield* projects.create({
+            title: "Keep Kode name",
+            workspaceRoot: existing,
+            commandId: CommandId.make("existing-command"),
+            projectId: ProjectId.make("existing-kode-project"),
+          });
+          const preview = yield* importer.inspect(backup, true);
+          assert.deepEqual(
+            preview?.categories.find(({ category }) => category === "projects"),
+            {
+              category: "projects",
+              count: 3,
+              skipped: 4,
+            },
+          );
+          assert.deepEqual(
+            preview?.projects?.map(({ id, isScratch, unavailableReason }) => ({
+              id,
+              isScratch,
+              reason: unavailableReason,
+            })),
+            [
+              { id: "archived", isScratch: false, reason: undefined },
+              { id: "container", isScratch: false, reason: "folder-unavailable" },
+              { id: "existing", isScratch: false, reason: "already-added" },
+              { id: "first", isScratch: false, reason: undefined },
+              { id: "missing", isScratch: false, reason: "folder-unavailable" },
+              { id: "scratch", isScratch: true, reason: undefined },
+            ],
+          );
+          assert.isFalse(
+            (yield* importer.inspect(source))?.categories.some(
+              ({ category }) => category === "projects",
+            ),
+          );
+          yield* importer.apply({ directory: backup, categories: ["preferences"] });
+          assert.lengthOf((yield* projects.snapshot).projects, 1);
+
+          // New projects must commit display state with their creation, not in a second update.
+          yield* sql`
+            CREATE TRIGGER reject_partial_import BEFORE UPDATE ON projection_projects
+            WHEN NEW.pinned_at IS NOT NULL AND OLD.pinned_at IS NULL
+            BEGIN SELECT RAISE(ABORT, 'Unexpected second write'); END
+          `;
+          const result = yield* importer.apply({
+            directory: backup,
+            categories: ["projects"],
+            projectIds: [
+              ProjectId.make("first"),
+              ProjectId.make("existing"),
+              ProjectId.make("missing"),
+              ProjectId.make("container"),
+            ],
+          });
+          assert.deepEqual(result.categories, [
+            { category: "projects", count: 1, skipped: 3, failed: false },
+          ]);
+          const imported = (yield* projects.snapshot).projects;
+          assert.lengthOf(imported, 2);
+          const newProject = imported.find((project) => project.workspaceRoot === first);
+          assert.equal(newProject?.title, "My project");
+          assert.exists(newProject?.pinnedAt);
+          assert.isTrue(
+            (yield* projects.listShells()).find((project) => project.workspaceRoot === first)
+              ?.hasCustomTitle,
+          );
+          assert.isUndefined(imported.find((project) => project.workspaceRoot === archived));
+          assert.isFalse(yield* fs.exists(path.join(config.baseDir, "scratch")));
+          assert.equal(
+            imported.find((project) => project.workspaceRoot === existing)?.title,
+            "Keep Kode name",
+          );
+          assert.isFalse(yield* fs.exists(path.join(root, "missing")));
+          const empty = yield* importer.apply({
+            directory: backup,
+            categories: ["projects"],
+            projectIds: [],
+          });
+          assert.deepEqual(empty.categories, [
+            { category: "projects", count: 0, skipped: 0, failed: false },
+          ]);
+          const remainder = yield* importer.apply({
+            directory: backup,
+            categories: ["projects"],
+            projectIds: [
+              ProjectId.make("archived"),
+              ProjectId.make("scratch"),
+              ProjectId.make("no-longer-in-source"),
+            ],
+          });
+          assert.deepEqual(remainder.categories, [
+            { category: "projects", count: 2, skipped: 1, failed: false },
+          ]);
+          const all = (yield* projects.snapshot).projects;
+          assert.lengthOf(all, 4);
+          assert.exists(all.find((project) => project.workspaceRoot === archived)?.archivedAt);
+          const scratchProject = all.find(
+            (project) => project.workspaceRoot === path.join(config.baseDir, "scratch"),
+          );
+          assert.exists(scratchProject);
+          assert.isTrue(yield* folders.isScratchProject(scratchProject!.id));
+          assert.isFalse(all.some((project) => project.workspaceRoot === scratch));
+          const remainingPreview = yield* importer.inspect(backup, true);
+          assert.equal(
+            remainingPreview?.categories.find(({ category }) => category === "projects")?.count,
+            0,
+          );
+          assert.equal(
+            remainingPreview?.projects?.find(({ id }) => id === "scratch")?.unavailableReason,
+            "already-added",
+          );
+          const repeated = yield* importer.apply({
+            directory: backup,
+            categories: ["projects"],
+            projectIds: [
+              ProjectId.make("first"),
+              ProjectId.make("archived"),
+              ProjectId.make("scratch"),
+            ],
+          });
+          assert.deepEqual(repeated.categories, [
+            { category: "projects", count: 0, skipped: 3, failed: false },
+          ]);
+          assert.lengthOf((yield* projects.snapshot).projects, 4);
+          assert.deepEqual(
+            yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_projection_threads`,
+            [{ count: 0 }],
+          );
+          assert.deepEqual(yield* fs.readFile(sourceDb), original);
+          assert.deepEqual(yield* fs.readFile(path.join(backup, "statev2.sqlite")), original);
+        }).pipe(
+          Effect.provide(
+            SettingsImport.layer.pipe(
+              Layer.provideMerge(ManagedProjectFolders.layer),
+              Layer.provideMerge(RuntimeLayer.layerProjectService),
+              Layer.provideMerge(ProjectEnrichmentService.layer),
+              Layer.provideMerge(RepositoryIdentityResolver.layer),
+              Layer.provideMerge(ProjectFaviconResolver.layer),
+              Layer.provideMerge(T3ProjectFileLoader.layer),
+              Layer.provideMerge(WorkspacePaths.layer),
+              Layer.provide(
+                GitWorkflow.layer.pipe(
+                  Layer.provide(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProcess.layer))),
+                  Layer.provide(Layer.mock(GitManager.GitManager)({})),
+                ),
+              ),
+              Layer.provide(GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer))),
+              Layer.provideMerge(ServerSettings.layerTest()),
+              Layer.provide(Layer.mock(Keybindings.Keybindings)({})),
+              Layer.provide(Layer.mock(EnvironmentTheme.EnvironmentThemeService)({})),
+              Layer.provideMerge(SqlitePersistence.layerMemory),
+              Layer.provideMerge(ServerConfig.layerTest(root, path.join(root, ".kode"))),
             ),
           ),
         );
@@ -259,9 +578,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
             .pipe(Effect.flip);
           assert.equal(applied.reason, "same-directory");
           assert.equal(yield* fs.readFileString(sourceSettings), '{"branchNamePrefix":"t3"}');
+          yield* fs.remove(config.settingsPath);
+          const sourceDb = path.join(source, "statev2.sqlite");
+          yield* fs.writeFileString(sourceDb, "source database");
+          yield* fs.symlink(sourceDb, config.dbPath);
+          const sharedDatabase = yield* importer.inspect(source, true).pipe(Effect.flip);
+          assert.equal(sharedDatabase.reason, "same-directory");
         }).pipe(
           Effect.provide(
             SettingsImport.layer.pipe(
+              Layer.provide(layerUnusedProjectServices),
               Layer.provide(Layer.mock(ServerSettings.ServerSettingsService)({})),
               Layer.provide(Layer.mock(Keybindings.Keybindings)({})),
               Layer.provide(Layer.mock(EnvironmentTheme.EnvironmentThemeService)({})),
@@ -294,6 +620,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("T3 Code settings
         }).pipe(
           Effect.provide(
             SettingsImport.layer.pipe(
+              Layer.provide(layerUnusedProjectServices),
               Layer.provideMerge(ServerSettings.layerTest({ branchNamePrefix: "existing" })),
               Layer.provide(Layer.mock(Keybindings.Keybindings)({})),
               Layer.provide(Layer.mock(EnvironmentTheme.EnvironmentThemeService)({})),

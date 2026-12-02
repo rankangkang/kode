@@ -1,12 +1,21 @@
+import { releaseAssetUrl } from "./releaseAssetUrl.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
 
-const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+const CLI_RELEASE_REPOSITORY = "rankangkang/kode";
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
+export const CLI_RELEASE_METADATA_FILE = "kode-release.json";
+export const CLI_RELEASE_LAUNCHER_FILE = "kode.tgz";
+export const CLI_RUNTIME_PRODUCT_FILE = ".kode-runtime";
+export const KODE_NPM_PACKAGE_NAME = "@rankangkang/kode";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
+export const KODE_INSTALL_SCRIPT_URL =
+  "https://raw.githubusercontent.com/rankangkang/kode/main/scripts/install.sh";
+export const KODE_INSTALL_POWERSHELL_URL =
+  "https://raw.githubusercontent.com/rankangkang/kode/main/scripts/install.ps1";
 
 // Keep archive keys aligned with the Linux matrix, Windows ARM64 build, and cli_archive rows in release.yml,
 // and with the SSH runner's host check in packages/ssh/src/tunnel.ts.
@@ -42,7 +51,7 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
   return `t3-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
+export const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
 
 export function cliReleaseDownloadBaseUrl(
   version: string,
@@ -51,12 +60,7 @@ export function cliReleaseDownloadBaseUrl(
   return `${(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL).replace(/\/+$/, "")}/v${version}`;
 }
 
-/** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
-export function releaseAssetUrl(baseUrl: string, ...segments: ReadonlyArray<string>): string {
-  const url = new URL(baseUrl);
-  url.pathname = [url.pathname.replace(/\/+$/, ""), ...segments.map(encodeURIComponent)].join("/");
-  return url.toString();
-}
+export { releaseAssetUrl };
 
 /** A file of release `version`, from `baseUrl` laid out as GitHub's release downloads. */
 export function cliReleaseAssetUrl(
@@ -65,6 +69,13 @@ export function cliReleaseAssetUrl(
   baseUrl: string | undefined = CLI_RELEASE_DEFAULT_BASE_URL,
 ): string {
   return releaseAssetUrl(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL, `v${version}`, fileName);
+}
+
+export function kodeReleaseLauncherCommand(
+  version: string,
+  runner: "npx" | "pnpm dlx" | "bunx" = "npx",
+): string {
+  return `${runner} --package=${cliReleaseAssetUrl(version, CLI_RELEASE_LAUNCHER_FILE)} kode`;
 }
 
 export function parseChecksums(text: string): ReadonlyMap<string, string> {
@@ -85,9 +96,19 @@ export const CLI_RELEASE_CHANNELS: ReadonlyArray<CliReleaseChannel> = [
   "preview",
 ];
 
-export function cliReleaseChannelOf(version: string): CliReleaseChannel {
-  const channel = /^[^-+]+-(nightly|preview)\.\d{8}\.\d+$/.exec(version)?.[1];
+function publishedReleaseChannelOf(version: string): CliReleaseChannel | undefined {
+  const match =
+    /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(nightly|preview)\.\d{8}\.\d+)?$/.exec(
+      version,
+    );
+  if (match === null) return undefined;
+  const channel = match[1];
   return channel === "nightly" || channel === "preview" ? channel : "stable";
+}
+
+/** Unpublished/local builds do not belong to the Stable or Nightly updater feeds. */
+export function cliReleaseChannelOf(version: string): CliReleaseChannel {
+  return publishedReleaseChannelOf(version) ?? "preview";
 }
 
 /** Whether updating between these versions crosses Stable and Nightly. Preview builds cross nothing.
@@ -136,6 +157,13 @@ export function cliReleaseIndexPageUrl(page: number): string {
   return `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases?per_page=100&page=${page}`;
 }
 
+export const CliReleaseIndex = Schema.Array(
+  Schema.Struct({
+    tag_name: Schema.String,
+    draft: Schema.optional(Schema.Boolean),
+  }),
+);
+
 /** Draft assets are not publicly downloadable; include them only when authenticated. */
 export function newestCliReleaseVersion(
   releases: ReadonlyArray<{
@@ -149,7 +177,7 @@ export function newestCliReleaseVersion(
     if (release.draft && options?.includeDrafts !== true) continue;
     const version = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(release.tag_name)?.[1];
     if (version === undefined) continue;
-    if (cliReleaseChannelOf(version) === channel) return version;
+    if (publishedReleaseChannelOf(version) === channel) return version;
   }
   return undefined;
 }

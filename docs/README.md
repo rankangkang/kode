@@ -4,7 +4,7 @@ Kode is an unofficial fork, not affiliated with or endorsed by T3 Tools, Inc. Th
 
 ## Using T3 Code
 
-For Kode specifically, see [Import T3 Code settings into Kode](./user/kode-settings-import.md) for the independent data directory and migration.
+For Kode specifically, see [Import T3 Code projects and settings into Kode](./user/kode-settings-import.md) for the independent data directory and migration.
 
 New to T3 Code? Start with the **[User Guide & Index](./user/README.md)** for how T3 Code works, prerequisites, expectations, and the complete directory of feature guides.
 

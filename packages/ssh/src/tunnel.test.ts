@@ -12,6 +12,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
+import * as Digest from "effect/crypto/Digest";
+import * as Hex from "effect/encoding/Hex";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -81,7 +83,7 @@ const makeRunningProcess = (onKill: () => void) => {
 };
 
 const testHttpClient = HttpClient.make((request) =>
-  Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status: 200 }))),
+  Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ product: "kode" }))),
 );
 
 const hangingHttpClient = HttpClient.make(() => Effect.never);
@@ -229,7 +231,7 @@ describe("ssh tunnel scripts", () => {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-launch-log-" });
       const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
-      const stateDir = NodePath.join(home, ".t3", "ssh-launch", yield* remoteStateKey(target));
+      const stateDir = NodePath.join(home, ".kode", "ssh-launch", yield* remoteStateKey(target));
       const bin = NodePath.join(home, "bin");
       yield* fs.makeDirectory(stateDir, { recursive: true });
       yield* fs.makeDirectory(bin);
@@ -306,6 +308,39 @@ describe("ssh tunnel scripts", () => {
     );
   });
 
+  it.each(["", "userdata", "userdata/statev2.sqlite", "runtime/versions", "ssh-launch"])(
+    "refuses a shared Kode data path (%s)",
+    (relativePath) => {
+      const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kode-ssh-home-"));
+      try {
+        const original = NodePath.join(home, ".t3");
+        const destination = NodePath.join(home, ".kode", relativePath);
+        const source = NodePath.join(original, relativePath);
+        if (relativePath.endsWith(".sqlite")) {
+          NodeFS.mkdirSync(NodePath.dirname(source), { recursive: true });
+          NodeFS.writeFileSync(source, "original data");
+        } else {
+          NodeFS.mkdirSync(source, { recursive: true });
+        }
+        NodeFS.mkdirSync(NodePath.dirname(destination), { recursive: true });
+        NodeFS.symlinkSync(source, destination);
+        const before = NodeFS.readdirSync(original, { recursive: true });
+        const result = NodeChildProcess.spawnSync("sh", ["-s", "--", "test-state"], {
+          input: SshTunnel.buildRemoteLaunchScript(ARCHIVE),
+          encoding: "utf8",
+          env: { ...process.env, HOME: home },
+        });
+        assert.notEqual(result.status, 0);
+        assert.include(result.stderr, "separate from ~/.t3");
+        assert.deepEqual(NodeFS.readdirSync(original, { recursive: true }), before);
+        if (relativePath.endsWith(".sqlite"))
+          assert.equal(NodeFS.readFileSync(source, "utf8"), "original data");
+      } finally {
+        NodeFS.rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.each([
     { host: "Darwin x86_64", system: "Darwin", machine: "x86_64", downloads: false },
     { host: "Darwin arm64", system: "Darwin", machine: "arm64", downloads: true },
@@ -338,7 +373,7 @@ describe("ssh tunnel scripts", () => {
           assert.include(result.stderr, "download attempt");
           // A bare curl error does not tell the user that t3 itself could not be downloaded.
           assert.include(result.stderr, ARCHIVE.archiveVersion);
-          assert.include(result.stderr, "https://github.com/pingdotgg/t3code/releases/download");
+          assert.include(result.stderr, "https://github.com/rankangkang/kode/releases/download");
         } else {
           assert.notInclude(result.stderr, "download attempt");
           assert.include(result.stderr, "has no t3 release archive.");
@@ -350,12 +385,12 @@ describe("ssh tunnel scripts", () => {
   );
 
   it.each([
-    { installed: ARCHIVE.archiveVersion, status: 0, reuses: true },
-    { installed: ARCHIVE.archiveVersion, status: 1, reuses: false },
-    { installed: "9.9.9", status: 0, reuses: false },
+    { installed: ARCHIVE.archiveVersion, status: 0 },
+    { installed: ARCHIVE.archiveVersion, status: 1 },
+    { installed: "9.9.9", status: 0 },
   ])(
-    "reuses a host t3 only at exactly the requested version: installed $installed, status $status",
-    ({ installed, status, reuses }) => {
+    "never reuses the host's t3 command: installed $installed, status $status",
+    ({ installed, status }) => {
       const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
       try {
         const bin = NodePath.join(root, "bin");
@@ -378,13 +413,9 @@ describe("ssh tunnel scripts", () => {
           encoding: "utf8",
           env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:${process.env.PATH ?? ""}` },
         });
-        if (reuses) {
-          assert.equal(result.status, 0);
-          assert.equal(result.stdout, "host t3 serve\n");
-        } else {
-          assert.notEqual(result.status, 0);
-          assert.include(result.stderr, "has no t3 release archive.");
-        }
+        assert.notEqual(result.status, 0);
+        assert.include(result.stderr, "has no t3 release archive.");
+        assert.notInclude(result.stdout, "host t3 serve");
       } finally {
         NodeFS.rmSync(root, { recursive: true, force: true });
       }
@@ -413,18 +444,7 @@ describe("ssh tunnel scripts", () => {
       NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
         cwd: release,
       });
-      for (const tool of [
-        "sh",
-        "mkdir",
-        "mktemp",
-        "cat",
-        "rm",
-        "grep",
-        "cut",
-        checksum,
-        "tar",
-        "mv",
-      ]) {
+      for (const tool of ["sh", "mkdir", "mktemp", "cat", "rm", "grep", "cut", checksum, "mv"]) {
         NodeFS.symlinkSync(
           NodeChildProcess.execFileSync("sh", ["-c", `command -v ${tool}`], {
             encoding: "utf8",
@@ -432,6 +452,12 @@ describe("ssh tunnel scripts", () => {
           NodePath.join(bin, tool),
         );
       }
+      // Simulate a tar that invokes the external gzip tool; bsdtar decompresses internally.
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "tar"),
+        "#!/bin/sh\necho 'tar: gzip: Cannot exec: No such file or directory' >&2\nexit 1\n",
+        { mode: 0o755 },
+      );
       NodeFS.writeFileSync(
         NodePath.join(bin, "uname"),
         '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
@@ -660,6 +686,133 @@ describe("ssh tunnel scripts", () => {
     }).pipe(Effect.provide(layerProcess));
   });
 
+  it.live("pairs with the running server's cached CLI when its version differs", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-pair-version-" });
+      const userdata = `${home}/.kode/userdata`;
+      yield* fs.makeDirectory(userdata, { recursive: true });
+      yield* fs.writeFileString(
+        `${userdata}/server-runtime.json`,
+        JSON.stringify({
+          pid: process.pid,
+          port: 3773,
+          origin: "http://127.0.0.1:3773",
+          serverVersion: "0.1.11",
+        }),
+      );
+      for (const version of ["0.1.11", "0.1.13"]) {
+        const directory = `${home}/.kode/runtime/versions/${version}`;
+        yield* fs.makeDirectory(directory, { recursive: true });
+        yield* fs.writeFileString(`${directory}/.install-complete`, version);
+        yield* fs.writeFileString(`${directory}/.kode-runtime`, version);
+        yield* fs.writeFileString(
+          `${directory}/t3`,
+          `#!/bin/sh\ncase "$1" in\n  --version) echo 't3 v${version}' ;;\n  __ssh-helper) echo '0.1.11' ;;\n  auth) ${version === "0.1.11" ? `echo '{"credential":"matched-server"}'` : `echo 'ServerOwnsDatabaseError' >&2; exit 1`} ;;\nesac\n`,
+        );
+        yield* fs.chmod(`${directory}/t3`, 0o755);
+      }
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const sshAsLocalShell = ChildProcessSpawner.make((command) => {
+        if (command._tag !== "StandardCommand") return spawner.spawn(command);
+        return spawner.spawn(
+          ChildProcess.make("sh", ["-s"], {
+            ...command.options,
+            env: { ...command.options.env, HOME: home, PATH: "/usr/bin:/bin" },
+          }),
+        );
+      });
+      const result = yield* SshTunnel.issueRemotePairingToken(
+        { alias: "fixture", hostname: "fixture", username: null, port: null },
+        undefined,
+        { archiveVersion: "0.1.13" },
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, sshAsLocalShell));
+      assert.equal(result.credential, "matched-server");
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.live.each([true, false])("installs only a bundled Kode archive (marked: %s)", (marked) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "kode-ssh-bundle-" });
+      const home = `${root}/home`;
+      const bin = `${root}/bin`;
+      const version = ARCHIVE.archiveVersion;
+      const stem = `t3-${version}-linux-x64`;
+      const archive = `${root}/${stem}.tar.gz`;
+      const oldRuntime = `${home}/.t3/runtime/versions/${version}`;
+      yield* fs.makeDirectory(oldRuntime, { recursive: true });
+      yield* fs.makeDirectory(bin);
+      yield* fs.makeDirectory(`${root}/${stem}`);
+      yield* fs.writeFileString(`${oldRuntime}/.install-complete`, version);
+      yield* fs.writeFileString(`${oldRuntime}/t3`, "#!/bin/sh\necho upstream\n");
+      yield* fs.chmod(`${oldRuntime}/t3`, 0o755);
+      yield* fs.symlink(`${oldRuntime}/t3`, `${bin}/t3`);
+      yield* fs.writeFileString(
+        `${bin}/uname`,
+        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+      );
+      yield* fs.chmod(`${bin}/uname`, 0o755);
+      yield* fs.writeFileString(`${bin}/curl`, "#!/bin/sh\necho unexpected-download >&2\nexit 1\n");
+      yield* fs.chmod(`${bin}/curl`, 0o755);
+      yield* fs.writeFileString(`${root}/${stem}/t3`, `#!/bin/sh\necho 't3 v${version}'\n`);
+      yield* fs.chmod(`${root}/${stem}/t3`, 0o755);
+      if (marked) yield* fs.writeFileString(`${root}/${stem}/.kode-runtime`, version);
+      NodeChildProcess.execFileSync("tar", ["-czf", archive, "-C", root, stem]);
+      const digest = yield* Digest.Digest;
+      const hash = Hex.encode(yield* digest.digest(Digest.sha256, yield* fs.readFile(archive)));
+      yield* fs.writeFileString(`${root}/SHA256SUMS`, `${hash}  ${stem}.tar.gz\n`);
+      const env = { HOME: home, PATH: `${bin}:/usr/bin:/bin` };
+      let uploads = 0;
+      const nativeSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const sshAsLocalShell = ChildProcessSpawner.make((command) => {
+        if (command._tag !== "StandardCommand") return nativeSpawner.spawn(command);
+        if (launchStateKey(command) !== undefined) {
+          return Effect.succeed(makeSuccessfulProcess('{"remotePort":3774}\n'));
+        }
+        const args = commandArgs(command);
+        const remoteArgs = args.slice(args.indexOf("fixture") + 1);
+        if (remoteArgs[1] === "-c") uploads++;
+        return nativeSpawner.spawn(
+          ChildProcess.make("sh", ["-c", remoteArgs.join(" ")], {
+            ...command.options,
+            env: { ...command.options.env, ...env },
+          }),
+        );
+      });
+      const runner = { ...ARCHIVE, archiveDirectory: root };
+      const launch = SshTunnel.launchOrReuseRemoteServer(
+        { alias: "fixture", hostname: "fixture", username: null, port: null },
+        undefined,
+        runner,
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, sshAsLocalShell));
+      yield* launch;
+      const script = `${root}/runner.sh`;
+      yield* fs.writeFileString(script, SshTunnel.buildRemoteT3RunnerScript(runner));
+      const result = NodeChildProcess.spawnSync("sh", [script, "--version"], {
+        env,
+        encoding: "utf8",
+      });
+      assert.equal(uploads, 1);
+      if (marked) {
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.trim(), `t3 v${version}`);
+        assert.equal(
+          yield* fs.readFileString(`${home}/.kode/runtime/versions/${version}/.install-complete`),
+          `${version}\n`,
+        );
+        yield* launch;
+        assert.equal(uploads, 1, "a cached runtime was uploaded again");
+      } else {
+        assert.notEqual(result.status, 0);
+        assert.include(result.stderr, "does not contain the requested Kode runtime");
+        assert.isFalse(yield* fs.exists(`${home}/.kode/runtime/versions/${version}`));
+      }
+      assert.equal(yield* fs.readFileString(`${oldRuntime}/t3`), "#!/bin/sh\necho upstream\n");
+      assert.notInclude(result.stderr, "unexpected-download");
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("retains a bounded diagnostic tail when the tunnel exits before readiness", () =>
     Effect.gen(function* () {
       const diagnostic = "Connection refused: café";
@@ -791,7 +944,7 @@ describe("ssh tunnel scripts", () => {
           Effect.flatMap((listening) =>
             listening
               ? Effect.succeed(
-                  HttpClientResponse.fromWeb(request, new Response("", { status: 200 })),
+                  HttpClientResponse.fromWeb(request, Response.json({ product: "kode" })),
                 )
               : Effect.fail(
                   new HttpClientError.HttpClientError({
@@ -877,7 +1030,7 @@ describe("ssh tunnel scripts", () => {
               }),
             });
           }
-          return HttpClientResponse.fromWeb(request, new Response("", { status: 200 }));
+          return HttpClientResponse.fromWeb(request, Response.json({ product: "kode" }));
         }),
       );
       const layer = Layer.mergeAll(
@@ -1096,6 +1249,47 @@ describe("ssh tunnel scripts", () => {
           assert.instanceOf(result.failure, SshReadinessError);
           assert.include(result.failure.message, "SSH connection to devbox did not come up");
         }
+        assert.isTrue(tunnelKilled);
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("does not pair an SSH tunnel to a server that is not Kode", () =>
+    Effect.gen(function* () {
+      let tunnelKilled = false;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.succeed(
+          commandArgs(command).includes("-N")
+            ? makeRunningProcess(() => {
+                tunnelKilled = true;
+              })
+            : makeSuccessfulProcess('{"remotePort":3773,"serverKind":"external"}\n'),
+        ),
+      );
+      const nonKodeClient = HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(request, Response.json({ serverVersion: "1.2.3" })),
+        ),
+      );
+      const layer = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, nonKodeClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+      );
+      yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        const failure = yield* Effect.flip(
+          manager.ensureEnvironment(
+            { alias: "devbox", hostname: "devbox", username: null, port: null },
+            { issuePairingToken: true },
+          ),
+        );
+        assert.instanceOf(failure, SshReadinessError);
+        assert.include(failure.message, "did not identify itself as Kode");
         assert.isTrue(tunnelKilled);
       }).pipe(Effect.provide(layer), Effect.scoped);
     }),
@@ -1396,7 +1590,7 @@ describe("ssh tunnel scripts", () => {
 child.on("exit", (code) => process.exit(code ?? 1));`,
         );
         // A launch that died holding the lock must not block or double-admit later ones.
-        const launchLock = path.join(home, ".t3", "ssh-launch", ".launch.lock");
+        const launchLock = path.join(home, ".kode", "ssh-launch", ".launch.lock");
         yield* fs.makeDirectory(path.dirname(launchLock), { recursive: true });
         yield* fs.writeFileString(launchLock, "999999999\n");
         const targets = [
@@ -1414,7 +1608,7 @@ child.on("exit", (code) => process.exit(code ?? 1));`,
         ).pipe(Effect.provide(localRemoteShellLayer(home)));
 
         const ownerPid = Number(
-          yield* fs.readFileString(path.join(home, ".t3", "userdata", "server.lock")),
+          yield* fs.readFileString(path.join(home, ".kode", "userdata", "server.lock")),
         );
         assert.sameMembers(
           launches.map((launch) => launch.remoteServerKind),
@@ -1428,7 +1622,7 @@ child.on("exit", (code) => process.exit(code ?? 1));`,
           if (launch.remoteServerKind !== "managed") continue;
           const stateKey = yield* remoteStateKey(targets[index]!);
           const recordedPid = yield* fs.readFileString(
-            path.join(home, ".t3", "ssh-launch", stateKey, "pid"),
+            path.join(home, ".kode", "ssh-launch", stateKey, "pid"),
           );
           assert.equal(
             Number(recordedPid.trim()),
@@ -1531,7 +1725,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
         holderPort,
         sshAsLocalShell,
         staleId: staleId === "an unrelated process" ? holder.pid : tid,
-        stateDir: `${home}/.t3/ssh-launch/${yield* remoteStateKey(target)}`,
+        stateDir: `${home}/.kode/ssh-launch/${yield* remoteStateKey(target)}`,
       };
     });
 
@@ -1565,7 +1759,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
       // Reboot: our server is gone and its recorded PID now names something that
       // answers on the recorded port.
       process.kill(firstPid, "SIGKILL");
-      yield* fs.remove(`${home}/.t3/userdata/server-runtime.json`);
+      yield* fs.remove(`${home}/.kode/userdata/server-runtime.json`);
       yield* fs.writeFileString(`${stateDir}/pid`, `${staleId}\n`);
       yield* fs.writeFileString(`${stateDir}/port`, `${holderPort}\n`);
 
@@ -1630,7 +1824,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
           launcherId,
         ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, sshAsLocalShell));
       const runtimePid = fs
-        .readFileString(`${home}/.t3/userdata/server-runtime.json`)
+        .readFileString(`${home}/.kode/userdata/server-runtime.json`)
         .pipe(Effect.map((runtime) => Number(JSON.parse(runtime).pid)));
       const launchedPids: Array<number> = [];
       yield* Effect.addFinalizer(() =>
@@ -1707,7 +1901,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
             launcherId,
           ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, sshAsLocalShell));
         const runtimePid = fs
-          .readFileString(`${home}/.t3/userdata/server-runtime.json`)
+          .readFileString(`${home}/.kode/userdata/server-runtime.json`)
           .pipe(Effect.map((runtime) => Number(JSON.parse(runtime).pid)));
 
         assert.equal((yield* launch("a".repeat(32))).remoteServerKind, "managed");
@@ -1887,20 +2081,20 @@ const canBind = (port) =>
     });
 
   // Installs a fake runtime per version so the runner never downloads. The
-  // seeded remembered port keeps the test off the default 3773, which a live
+  // seeded remembered port keeps the test off the default 3721, which a live
   // T3 on this machine may own.
   const prepareLaunch = (versions: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-archive-launch-" });
       const home = `${root}/home`;
-      const stateDir = `${home}/.t3/ssh-launch/test-state`;
+      const stateDir = `${home}/.kode/ssh-launch/test-state`;
       const fakeT3 = `${root}/fake-t3.cjs`;
       yield* fs.makeDirectory(stateDir, { recursive: true });
       yield* fs.writeFileString(`${stateDir}/port`, `${yield* freeLoopbackPort}\n`);
       yield* fs.writeFileString(fakeT3, FAKE_T3);
       for (const version of versions) {
-        const runtimeDir = `${home}/.t3/runtime/versions/${version}`;
+        const runtimeDir = `${home}/.kode/runtime/versions/${version}`;
         yield* fs.makeDirectory(runtimeDir, { recursive: true });
         // The runner gets only HOME, so `node` would resolve on sh's default PATH, which may not have it.
         yield* fs.writeFileString(
@@ -1909,12 +2103,13 @@ const canBind = (port) =>
         );
         yield* fs.chmod(`${runtimeDir}/t3`, 0o755);
         yield* fs.writeFileString(`${runtimeDir}/.install-complete`, `${version}\n`);
+        yield* fs.writeFileString(`${runtimeDir}/.kode-runtime`, `${version}\n`);
       }
       const readManagedPid = fs
         .readFileString(`${stateDir}/pid`)
         .pipe(Effect.map((pid) => Number(pid.trim())));
       const readServerVersion = fs
-        .readFileString(`${home}/.t3/userdata/server-runtime.json`)
+        .readFileString(`${home}/.kode/userdata/server-runtime.json`)
         .pipe(Effect.map((raw) => (JSON.parse(raw) as { serverVersion: string }).serverVersion));
       // Launched servers outlive the script, so stop each PID it recorded.
       const launchedPids = new Set<number>();
@@ -1960,15 +2155,15 @@ const canBind = (port) =>
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  // An NFS home can carry a ~/.t3 symlink whose target exists only on another host.
-  it.live.skipIf(windowsHost)("launches through a ~/.t3 symlink whose target is missing", () =>
+  // An NFS home can carry a ~/.kode symlink whose target exists only on another host.
+  it.live.skipIf(windowsHost)("launches through a ~/.kode symlink whose target is missing", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-dangling-home-" });
       const home = `${root}/home`;
       const target = `${root}/shared/t3`;
       yield* fs.makeDirectory(home, { recursive: true });
-      yield* fs.symlink(target, `${home}/.t3`);
+      yield* fs.symlink(target, `${home}/.kode`);
       const launch = `${root}/launch.sh`;
       yield* fs.writeFileString(
         launch,

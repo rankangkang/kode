@@ -1,5 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - Drives the real shell installer against a local GitHub fixture.
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { acquireKodeRuntimePublishLock } from "@t3tools/shared/kodeHome";
+import {
+  KODE_HOME_ASSERT_SCRIPT,
+  KODE_RUNTIME_PUBLISH_SCRIPT,
+} from "@t3tools/shared/kodeHomeShell";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -8,13 +13,111 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
-/** The launcher install.sh, `t3 install`, and `t3 update` write; exec by absolute path. */
+/** The launcher install.sh, `kode install`, and `kode update` write; exec by absolute path. */
 const launcherScript = (executable: string) =>
   `#!/bin/sh\nexec '${executable.replaceAll("'", "'\\''")}' "$@"\n`;
 
 const nightlies = Array.from({ length: 100 }, (_, index) => ({
   tag_name: `v1.2.4-nightly.20261020.${200 - index}`,
 }));
+
+describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode home isolation", () => {
+  it("keeps the standalone installer guard identical to SSH and WSL", async () => {
+    const script = await NodeFSP.readFile(NodePath.join(import.meta.dirname, "install.sh"), "utf8");
+    expect(script).toContain(KODE_HOME_ASSERT_SCRIPT);
+    expect(script).toContain(KODE_RUNTIME_PUBLISH_SCRIPT);
+  });
+  it("waits for a Node publisher and preserves its completed runtime", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-runtime-publication-"));
+    const target = NodePath.join(root, "1.2.3");
+    const staged = NodePath.join(root, "staged");
+    const peer = NodePath.join(root, "peer");
+    const makeRuntime = async (directory: string, content: string) => {
+      await NodeFSP.mkdir(directory);
+      await NodeFSP.writeFile(NodePath.join(directory, "t3"), content, { mode: 0o755 });
+      await NodeFSP.writeFile(NodePath.join(directory, ".install-complete"), "1.2.3\n");
+      await NodeFSP.writeFile(NodePath.join(directory, ".kode-runtime"), "1.2.3\n");
+    };
+    let release: (() => void) | undefined;
+    try {
+      await makeRuntime(staged, "shell");
+      await makeRuntime(peer, "node");
+      release = await acquireKodeRuntimePublishLock(target);
+      const child = NodeChildProcess.spawn(
+        "sh",
+        [
+          "-ec",
+          `${KODE_RUNTIME_PUBLISH_SCRIPT}
+sleep() { printf 'waiting\\n'; read -r resume; }
+kode_publish_runtime "$1" "$2" 1.2.3`,
+          "publish",
+          staged,
+          target,
+        ],
+        { stdio: ["pipe", "pipe", "pipe"] },
+      );
+      let stderr = "";
+      child.stderr.on("data", (data) => (stderr += String(data)));
+      const exit = new Promise<number | null>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("close", resolve);
+      });
+      try {
+        const waiting = await Promise.race([
+          new Promise<string>((resolve) =>
+            child.stdout.once("data", (data) => resolve(String(data))),
+          ),
+          exit.then(() => "exited"),
+        ]);
+        expect(waiting).toContain("waiting");
+        await expect(NodeFSP.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+        await NodeFSP.rename(peer, target);
+      } finally {
+        release();
+        release = undefined;
+        child.stdin.end("resume\n");
+        expect(await exit, stderr).toBe(0);
+      }
+      expect(await NodeFSP.readFile(NodePath.join(target, "t3"), "utf8")).toBe("node");
+      expect(await NodeFSP.readFile(NodePath.join(staged, "t3"), "utf8")).toBe("shell");
+      await expect(NodeFSP.stat(`${target}.publish-lock`)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    } finally {
+      release?.();
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+  it("refuses a home shared with T3 Code before preparing a release runtime", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-install-isolation-"));
+    const original = NodePath.join(root, ".t3");
+    const home = NodePath.join(root, ".kode");
+    try {
+      await NodeFSP.mkdir(original);
+      await NodeFSP.symlink(original, home);
+      const result = NodeChildProcess.spawnSync(
+        "sh",
+        [NodePath.join(import.meta.dirname, "install.sh")],
+        {
+          env: {
+            ...process.env,
+            HOME: root,
+            T3CODE_HOME: home,
+            T3CODE_VERSION: "1.2.3",
+            T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+            T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:1",
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("separate from ~/.t3");
+      expect(await NodeFSP.readdir(original)).toEqual([]);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home", () => {
   it("installs a relative home from a directory ending in a newline", async () => {
@@ -26,10 +129,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home
     const home = NodePath.join(root, homeName);
     const version = "1.2.3";
     const target = NodePath.join(home, "runtime/versions", version);
-    const launcher = NodePath.join(root, "bin/t3");
+    const launcher = NodePath.join(root, "bin/kode");
     try {
       await NodeFSP.mkdir(target, { recursive: true });
       await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), `${version}\n`);
+      await NodeFSP.writeFile(NodePath.join(target, ".kode-runtime"), `${version}\n`);
       await NodeFSP.writeFile(NodePath.join(target, "t3"), "#!/bin/sh\necho 't3 v1.2.3'\n", {
         mode: 0o755,
       });
@@ -51,7 +155,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home
       expect(first.status, first.stdout + first.stderr).toBe(0);
       const { status, stdout, stderr } = install();
       expect(status, stdout + stderr).toBe(0);
-      expect(stderr).toContain(`Installed T3 Code ${version}`);
+      expect(stderr).toContain(`Installed Kode ${version}`);
       expect(await NodeFSP.readFile(launcher, "utf8")).toBe(
         launcherScript(NodePath.join(target, "t3")),
       );
@@ -80,10 +184,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
       if (failures-- > 0) return response.writeHead(504).end();
       const url = new URL(request.url ?? "/", "http://fixture");
       const body =
-        url.pathname === "/pingdotgg/t3code/releases/latest" &&
+        url.pathname === "/rankangkang/kode/releases/latest" &&
         request.headers.accept === "application/json"
           ? { tag_name: "v1.2.3" }
-          : url.pathname === "/repos/pingdotgg/t3code/releases"
+          : url.pathname === "/repos/rankangkang/kode/releases"
             ? { "1": nightlies, "2": [{ tag_name: `v${version}` }, { tag_name: "v1.2.3" }] }[
                 url.searchParams.get("page") ?? ""
               ]
@@ -95,7 +199,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
     try {
       // An existing completed install isolates release resolution from archive downloads.
       await NodeFSP.mkdir(target, { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(target, "t3"), "#!/bin/sh\n", { mode: 0o755 });
       await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), `${version}\n`);
+      await NodeFSP.writeFile(NodePath.join(target, ".kode-runtime"), `${version}\n`);
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
@@ -128,7 +234,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
         },
       );
       expect(code, output).toBe(0);
-      expect(output).toContain(`Installed T3 Code ${version}`);
+      expect(output).toContain(`Installed Kode ${version}`);
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -179,7 +285,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           },
         );
         expect(code, output).not.toBe(0);
-        expect(output).toMatch(new RegExp(`t3 install: .*${archive.replaceAll(".", "\\.")}`));
+        expect(output).toMatch(new RegExp(`kode install: .*${archive.replaceAll(".", "\\.")}`));
       } finally {
         server.closeAllConnections();
         await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -200,6 +306,12 @@ async function installOver(input: {
   const target = NodePath.join(input.home, "runtime", "versions", "1.2.3");
   await NodeFSP.mkdir(target, { recursive: true });
   await NodeFSP.writeFile(NodePath.join(target, ".install-complete"), "1.2.3\n");
+  await NodeFSP.writeFile(NodePath.join(target, ".kode-runtime"), "1.2.3\n");
+  await NodeFSP.writeFile(
+    NodePath.join(target, input.script === "install.sh" ? "t3" : "t3.exe"),
+    "#!/bin/sh\n",
+    { mode: 0o755 },
+  );
   const installer = NodePath.resolve(import.meta.dirname, input.script);
   const [command, args] =
     input.script === "install.sh"
@@ -221,19 +333,46 @@ async function installOver(input: {
   return { code: result.status, output: `${result.stdout}${result.stderr}`, target };
 }
 
+it.skipIf(
+  HostProcess.Platform.defaultValue() === "win32" ||
+    (HostProcess.Platform.defaultValue() === "darwin" &&
+      HostProcess.Architecture.defaultValue() !== "arm64"),
+)("installs kode alongside the original t3 command without changing it", async () => {
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-install-coexist-"));
+  try {
+    const binDir = NodePath.join(root, "bin");
+    await NodeFSP.mkdir(binDir);
+    const original = NodePath.join(binDir, "t3");
+    await NodeFSP.writeFile(original, "#!/bin/sh\necho original\n", { mode: 0o755 });
+    const installed = await installOver({
+      script: "install.sh",
+      home: NodePath.join(root, ".kode"),
+      binDir,
+      env: { HOME: root, PATH: `${binDir}:${process.env.PATH}` },
+    });
+    expect(installed.code, installed.output).toBe(0);
+    expect(await NodeFSP.readFile(original, "utf8")).toBe("#!/bin/sh\necho original\n");
+    expect(await NodeFSP.readFile(NodePath.join(binDir, "kode"), "utf8")).toBe(
+      launcherScript(NodePath.join(installed.target, "t3")),
+    );
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
+
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 command", () => {
   it("replaces only this home's own launchers and prints a PATH command", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-link-"));
     try {
       const home = NodePath.join(root, "home");
       const binDir = NodePath.join(root, "bin");
-      const link = NodePath.join(binDir, "t3");
+      const link = NodePath.join(binDir, "kode");
       await NodeFSP.mkdir(binDir, { recursive: true });
 
       await NodeFSP.writeFile(link, "#!/bin/sh\necho mine\n");
       const foreign = await installOver({ script: "install.sh", home, binDir });
       expect(foreign.code).not.toBe(0);
-      expect(foreign.output).toContain(`another t3 is already at ${link}`);
+      expect(foreign.output).toContain(`another kode is already at ${link}`);
       expect(await NodeFSP.readFile(link, "utf8")).toBe("#!/bin/sh\necho mine\n");
       // Not even from inside the versions folder, where `.` would resolve into it.
       const fromVersions = await installOver({
@@ -299,7 +438,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
         env: { HOME: root, PATH: `${binDir}/:/usr/bin:/bin` },
       });
       expect(slashed.code, slashed.output).toBe(0);
-      expect(slashed.output).toContain("Run t3 to use T3 Code here");
+      expect(slashed.output).toContain("Run kode to use T3 Code here");
 
       // A relative folder is made absolute, so the PATH command never follows the working directory.
       const relative = await installOver({
@@ -320,7 +459,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
       expect(await NodeFSP.readFile(link, "utf8")).toBe(edited);
 
       await NodeFSP.rm(link);
-      await NodeFSP.symlink(NodePath.join(home, "bin/t3"), link);
+      await NodeFSP.symlink(NodePath.join(home, "bin/kode"), link);
       const overDesktop = await installOver({
         script: "install.sh",
         home: `${home}//`,
@@ -337,20 +476,114 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
 });
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3 command", () => {
-  it("replaces only its own t3.cmd, also in non-ASCII and bracketed paths", async () => {
+  it("keeps a completed runtime and repairs an incomplete one while holding the publication lock", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-windows-publication-"));
+    try {
+      const script = NodePath.join(root, "publish.ps1");
+      const source = await NodeFSP.readFile(
+        NodePath.join(import.meta.dirname, "install.ps1"),
+        "utf8",
+      );
+      await NodeFSP.writeFile(
+        script,
+        [
+          '$ErrorActionPreference = "Stop"',
+          source.slice(
+            source.indexOf("function Test-KodeRuntime("),
+            source.indexOf('$stem = "t3-$version-win32-$arch"'),
+          ),
+          'Publish-KodeRuntime $env:STAGED $env:TARGET "1.2.3"',
+        ].join("\n"),
+      );
+      const target = NodePath.join(root, "target");
+      const staged = NodePath.join(root, "staged");
+      for (const directory of [target, staged]) {
+        await NodeFSP.mkdir(directory);
+        await NodeFSP.writeFile(
+          NodePath.join(directory, "t3.exe"),
+          directory === target ? "peer" : "replacement",
+        );
+        await NodeFSP.writeFile(NodePath.join(directory, ".kode-runtime"), "1.2.3\n");
+        await NodeFSP.writeFile(NodePath.join(directory, ".install-complete"), "1.2.3\n");
+      }
+      const publish = () =>
+        NodeChildProcess.spawnSync(
+          "powershell.exe",
+          ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+          { encoding: "utf8", env: { ...process.env, STAGED: staged, TARGET: target } },
+        );
+      const preserved = publish();
+      expect(preserved.status, preserved.stdout + preserved.stderr).toBe(0);
+      expect(await NodeFSP.readFile(NodePath.join(target, "t3.exe"), "utf8")).toBe("peer");
+      await NodeFSP.unlink(NodePath.join(target, ".install-complete"));
+      const repaired = publish();
+      expect(repaired.status, repaired.stdout + repaired.stderr).toBe(0);
+      expect(await NodeFSP.readFile(NodePath.join(target, "t3.exe"), "utf8")).toBe("replacement");
+      await expect(NodeFSP.stat(`${target}.publish-lock`)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a Windows junction to the original home before creating runtime directories", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-install-junction-"));
+    try {
+      const original = NodePath.join(root, ".t3");
+      const home = NodePath.join(root, ".kode");
+      await NodeFSP.mkdir(original);
+      await NodeFSP.symlink(original, home, "junction");
+      // PowerShell's automatic HOME is read-only; use the same guard with an isolated fixture home.
+      const script = NodePath.join(root, "install.ps1");
+      const source = await NodeFSP.readFile(
+        NodePath.join(import.meta.dirname, "install.ps1"),
+        "utf8",
+      );
+      await NodeFSP.writeFile(
+        script,
+        source.replace(
+          "Assert-SeparateKodeHome $t3Home $HOME",
+          "Assert-SeparateKodeHome $t3Home $env:KODE_TEST_HOME",
+        ),
+      );
+      const result = NodeChildProcess.spawnSync(
+        "powershell.exe",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+        {
+          env: {
+            ...process.env,
+            KODE_TEST_HOME: root,
+            T3CODE_HOME: home,
+            T3CODE_VERSION: "1.2.3",
+            T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+            T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:1",
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("separate from ~/.t3");
+      expect(await NodeFSP.readdir(original)).toEqual([]);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("replaces only its own kode.cmd, also in non-ASCII and bracketed paths", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-ps1-"));
     try {
       // Windows PowerShell 5.1 reads files as ANSI by default and expands wildcards in paths.
       const home = NodePath.join(root, "José", ".t3");
       const binDir = NodePath.join(root, "bin[t3]");
-      const shim = NodePath.join(binDir, "t3.cmd");
+      const shim = NodePath.join(binDir, "kode.cmd");
       await NodeFSP.mkdir(binDir, { recursive: true });
 
       const desktopShim = '@echo off\r\n"C:\\Program Files\\T3 Code\\T3 Code.exe" "x" %*\r\n';
       await NodeFSP.writeFile(shim, desktopShim);
       const foreign = await installOver({ script: "install.ps1", home, binDir });
       expect(foreign.code).not.toBe(0);
-      expect(foreign.output).toContain("another t3 is already at");
+      expect(foreign.output).toContain("another kode is already at");
       expect(await NodeFSP.readFile(shim, "utf8")).toBe(desktopShim);
 
       // A hand-edited wrapper may set its own environment; replacing it would drop that.
@@ -380,7 +613,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
       // Another t3 first on PATH still runs, so the installer names this one in full.
       const otherBin = NodePath.join(root, "other");
       await NodeFSP.mkdir(otherBin);
-      await NodeFSP.writeFile(NodePath.join(otherBin, "t3.cmd"), "@echo off\r\n");
+      await NodeFSP.writeFile(NodePath.join(otherBin, "kode.cmd"), "@echo off\r\n");
       // Windows spells it Path; a second PATH key would be ambiguous.
       const pathKey =
         Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
@@ -392,7 +625,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
       });
       expect(shadowed.code, shadowed.output).toBe(0);
       expect(shadowed.output).toContain(
-        `Another t3 at ${NodePath.join(otherBin, "t3.cmd")} runs first`,
+        `Another kode at ${NodePath.join(otherBin, "kode.cmd")} runs first`,
       );
 
       // Its own folder on PATH with a trailing separator is already on PATH.
@@ -422,11 +655,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer checksum", () => {
   it.each(
     ["home\\data", "home\ndata"].flatMap((homeName) =>
-      [true, false].map((validChecksum) => ({ homeName, validChecksum })),
+      [
+        { validChecksum: true, validProduct: true },
+        { validChecksum: false, validProduct: true },
+        { validChecksum: true, validProduct: false },
+      ].map((row) => ({ homeName, ...row })),
     ),
   )(
-    "verifies home $homeName with valid checksum $validChecksum",
-    async ({ homeName, validChecksum }) => {
+    "verifies home $homeName with valid checksum $validChecksum and product $validProduct",
+    async ({ homeName, validChecksum, validProduct }) => {
       const availableTools = ["sha256sum", "shasum"].filter(
         (tool) =>
           NodeChildProcess.spawnSync("sh", ["-c", 'command -v "$1"', "sh", tool]).status === 0,
@@ -472,6 +709,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
             "#!/bin/sh\necho 't3 v1.2.3'\n",
             { mode: 0o755 },
           );
+          if (validProduct)
+            await NodeFSP.writeFile(NodePath.join(root, stem, ".kode-runtime"), `${version}\n`);
           const archivePath = NodePath.join(root, archiveName);
           NodeChildProcess.execFileSync("tar", ["-czf", archivePath, "-C", root, stem]);
           const archive = await NodeFSP.readFile(archivePath);
@@ -511,20 +750,22 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
             },
           );
           const versions = NodePath.join(home, "runtime/versions");
-          if (validChecksum) {
+          if (validChecksum && validProduct) {
             expect(code, `${checksumTool}: ${output}`).toBe(0);
             expect(
               await NodeFSP.readFile(NodePath.join(versions, version, ".install-complete"), "utf8"),
             ).toBe("1.2.3\n");
             expect(
-              NodeChildProcess.execFileSync(NodePath.join(root, "bin/t3"), ["--version"], {
+              NodeChildProcess.execFileSync(NodePath.join(root, "bin/kode"), ["--version"], {
                 encoding: "utf8",
               }).trim(),
             ).toBe("t3 v1.2.3");
           } else {
             expect(code).not.toBe(0);
-            expect(output).toContain("checksum mismatch");
-            expect(output).not.toContain("Installed T3 Code");
+            expect(output).toContain(
+              validChecksum ? "does not contain the requested Kode runtime" : "checksum mismatch",
+            );
+            expect(output).not.toContain("Installed Kode");
             expect(await NodeFSP.readdir(versions)).toEqual([]);
           }
         } finally {
@@ -554,6 +795,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("concurrent ins
       await NodeFSP.writeFile(NodePath.join(root, stem, "t3"), "#!/bin/sh\necho 't3 v1.2.3'\n", {
         mode: 0o755,
       });
+      await NodeFSP.writeFile(NodePath.join(root, stem, ".kode-runtime"), `${version}\n`);
       const archivePath = NodePath.join(root, archiveName);
       NodeChildProcess.execFileSync("tar", ["-czf", archivePath, "-C", root, stem]);
       const archive = await NodeFSP.readFile(archivePath);

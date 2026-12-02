@@ -8,10 +8,16 @@ import {
   AuthProvidersManageScope,
   AuthRelayReadScope,
   AuthOrchestrationReadScope,
+  isKodeEnvironment,
   type EnvironmentId,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  executeAtomQuery,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
@@ -103,7 +109,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const busy = !connected || pending !== null || running || providerBusy;
   const disabled = !allowed || busy;
   const version = config?.environment.serverVersion;
-  const checkedRelease = release?.fromVersion === version ? release : null;
+  const kode = isKodeEnvironment(config?.environment);
+  const preview = version !== undefined && cliReleaseChannelOf(version) === "preview";
+  const checkedRelease = kode && !preview && release?.fromVersion === version ? release : null;
   const capabilities = config?.environment.capabilities;
   const managedPolicy = config?.managedPolicy;
   const supportUrl = managedPolicy?.supportUrl;
@@ -131,7 +139,13 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
 
   function requestServerUpdate() {
     const targetVersion = checkedRelease?.targetVersion;
-    if (disabled || !targetVersion || !capabilities || !supportsEnvironmentUpdate(capabilities))
+    if (
+      disabled ||
+      !targetVersion ||
+      !config ||
+      !capabilities ||
+      !supportsEnvironmentUpdate(config.environment)
+    )
       return;
     Dialog.alert(
       environment
@@ -140,11 +154,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
       capabilities.serverSelfUpdate === "desktop-managed"
         ? gt(
             "Install {product} {version}. The desktop app will close and relaunch. Running threads may be interrupted.",
-            { product: "T3 Code", version: targetVersion },
+            { product: "Kode", version: targetVersion },
           )
         : gt(
             "Install {product} {version}. The server will restart and reconnect. Running threads may be interrupted.",
-            { product: "T3 Code", version: targetVersion },
+            { product: "Kode", version: targetVersion },
           ),
       [
         { text: gt("Cancel"), style: "cancel" },
@@ -264,7 +278,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
             {config && !outdated ? (
               <>
-                <SettingsSection title="T3 Code">
+                <SettingsSection title={kode ? "Kode" : "T3 Code"}>
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">
                       <T>
@@ -278,7 +292,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                         </T>
                       </Text>
                     ) : null}
-                    {updatesDenial ? (
+                    {!kode ? (
+                      <Text className="text-sm text-foreground-muted">
+                        <T>
+                          This environment does not identify itself as Kode. Update it on its own
+                          machine.
+                        </T>
+                      </Text>
+                    ) : preview ? (
+                      <Text className="text-sm text-foreground-muted">
+                        <T>Preview builds must be updated manually.</T>
+                      </Text>
+                    ) : updatesDenial ? (
                       <Text className="text-sm text-foreground-muted">{updatesDenial}</Text>
                     ) : null}
                     {running ? (
@@ -303,12 +328,12 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     ) : null}
                     {checkedRelease?.targetVersion &&
                     !updatesDenial &&
-                    !supportsEnvironmentUpdate(config.environment.capabilities) ? (
+                    !supportsEnvironmentUpdate(config.environment) ? (
                       <Text className="text-sm text-foreground-muted">
                         {capabilities?.serverSelfUpdate === "desktop-managed"
                           ? gt("Update the desktop app on this machine.")
                           : gt("Update and restart {product} on this machine.", {
-                              product: "T3 Code",
+                              product: "Kode",
                             })}
                       </Text>
                     ) : null}
@@ -322,7 +347,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       onPress={() => void tryOpenExternalUrl(supportUrl)}
                     />
                   ) : null}
-                  {updatesDenial ? null : (
+                  {updatesDenial || !kode || preview ? null : (
                     <SettingsActionRow
                       icon="arrow.clockwise"
                       label={gt("Check for updates")}
@@ -330,9 +355,27 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       loading={pending === "check"}
                       onPress={() => {
                         if (disabled) return;
-                        const fromVersion = config.environment.serverVersion;
                         void run("check", async () => {
-                          const exit = await checkRelease(async () => fromVersion);
+                          const exit = await checkRelease({
+                            readEnvironment: async () => config.environment,
+                            ...(config.environment.capabilities.npmReleaseLookup === true
+                              ? {
+                                  lookupRelease: async (spec, signal) => {
+                                    const response = await executeAtomQuery(
+                                      appAtomRegistry,
+                                      serverEnvironment.npmRelease({
+                                        environmentId,
+                                        input: { spec },
+                                      }),
+                                      { signal, refresh: true, reportFailure: false },
+                                    );
+                                    if (response._tag === "Failure")
+                                      throw squashAtomCommandFailure(response);
+                                    return response.value;
+                                  },
+                                }
+                              : {}),
+                          });
                           // `run` owns the error message, so a failed lookup rethrows to it.
                           if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
                         });
@@ -341,7 +384,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                   )}
                   {checkedRelease?.targetVersion &&
                   !updatesDenial &&
-                  supportsEnvironmentUpdate(config.environment.capabilities) ? (
+                  supportsEnvironmentUpdate(config.environment) ? (
                     <SettingsActionRow
                       icon="arrow.up.circle"
                       label={gt("Update to {version}", { version: checkedRelease.targetVersion })}

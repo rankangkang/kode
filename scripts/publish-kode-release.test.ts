@@ -1,0 +1,131 @@
+// @effect-diagnostics nodeBuiltinImport:off -- exercises the release script with a local gh fixture.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeChildProcess from "node:child_process";
+import { describe, expect, it } from "vite-plus/test";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { fromYaml } from "@t3tools/shared/schemaYaml";
+import * as Schema from "effect/Schema";
+
+describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode release publication", () => {
+  it("uses the version's real release channel and refuses to publish arbitrary local versions", () => {
+    const workflow = Schema.decodeSync(
+      fromYaml(
+        Schema.Struct({
+          jobs: Schema.Struct({
+            bundle: Schema.Struct({
+              steps: Schema.Array(
+                Schema.Struct({
+                  id: Schema.optional(Schema.String),
+                  run: Schema.optional(Schema.String),
+                }),
+              ),
+            }),
+            desktop: Schema.Struct({ with: Schema.Struct({ release_channel: Schema.String }) }),
+          }),
+        }),
+      ),
+    )(
+      NodeFS.readFileSync(
+        NodePath.join(import.meta.dirname, "../.github/workflows/kode-release.yml"),
+        "utf8",
+      ),
+    );
+    expect(workflow.jobs.desktop.with.release_channel).toBe(
+      "${{ needs.bundle.outputs.release_channel }}",
+    );
+    const preflight = workflow.jobs.bundle.steps.find((step) => step.id === "release_config")?.run;
+    expect(preflight).toBeDefined();
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kode-release-channel-"));
+    try {
+      const output = NodePath.join(root, "output");
+      for (const [version, publish, expected] of [
+        ["1.2.3", true, "stable"],
+        ["1.2.3-nightly.20261201.1", true, "nightly"],
+        ["1.2.3-preview.20261201.1", true, "preview"],
+        ["1.2.3-kode.20261201", false, "preview"],
+        ["1.2.3-kode.20261201", true, null],
+      ] as const) {
+        NodeFS.writeFileSync(output, "");
+        const result = NodeChildProcess.spawnSync("bash", ["-c", preflight!], {
+          env: {
+            PATH: process.env.PATH,
+            VERSION: version,
+            PUBLISH: String(publish),
+            GITHUB_OUTPUT: output,
+            CSC_LINK: "fixture",
+            CSC_KEY_PASSWORD: "fixture",
+            APPLE_API_KEY: "fixture",
+            APPLE_API_KEY_ID: "fixture",
+            APPLE_API_ISSUER: "fixture",
+          },
+          encoding: "utf8",
+        });
+        if (expected === null) {
+          expect(result.status).not.toBe(0);
+        } else {
+          expect(result.status, result.stderr).toBe(0);
+          expect(NodeFS.readFileSync(output, "utf8").trim()).toBe(`channel=${expected}`);
+        }
+      }
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("resumes a failed draft without changing its reserved commit or overwriting a published release", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kode-release-test-"));
+    try {
+      NodeFS.writeFileSync(
+        NodePath.join(root, "gh"),
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "$FIXTURE/calls"
+case "$1 $2" in
+  "release view") cat "$FIXTURE/draft" ;;
+  "api repos/"*) cat "$FIXTURE/tag" ;;
+  "api --method") printf '%s\\n' "$REF" > "$FIXTURE/tag" ;;
+  "release create") printf 'true\\n' > "$FIXTURE/draft" ;;
+  "release upload") [ "$FAIL_UPLOAD" != 1 ] ;;
+  "release edit") printf 'false\\n' > "$FIXTURE/draft" ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      const run = (ref: string, failUpload = false) =>
+        NodeChildProcess.spawnSync(
+          "bash",
+          [NodePath.join(import.meta.dirname, "publish-kode-release.sh"), "fixture"],
+          {
+            env: {
+              ...process.env,
+              PATH: `${root}:${process.env.PATH}`,
+              FIXTURE: root,
+              GITHUB_REPOSITORY: "fixture/kode",
+              VERSION: "1.2.3",
+              REF: ref,
+              RELEASE_CHANNEL: "stable",
+              FAIL_UPLOAD: failUpload ? "1" : "",
+            },
+            encoding: "utf8",
+          },
+        );
+      const failed = run("commit-one", true);
+      expect(failed.status).not.toBe(0);
+      expect(NodeFS.existsSync(NodePath.join(root, "draft")), failed.stderr).toBe(true);
+      expect(NodeFS.readFileSync(NodePath.join(root, "draft"), "utf8").trim()).toBe("true");
+      expect(run("commit-two").stderr).toContain("different commit");
+      const retry = run("commit-one");
+      expect(retry.status, retry.stderr).toBe(0);
+      expect(run("commit-one").stderr).toContain("already published");
+      const calls = NodeFS.readFileSync(NodePath.join(root, "calls"), "utf8").split("\n");
+      expect(calls.filter((line) => line.startsWith("api --method POST"))).toHaveLength(1);
+      expect(calls.filter((line) => line.startsWith("release create "))).toHaveLength(1);
+      expect(calls.filter((line) => line.startsWith("release upload "))).toHaveLength(2);
+      expect(calls.filter((line) => line.startsWith("release edit "))).toHaveLength(1);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

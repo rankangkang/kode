@@ -6,6 +6,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -87,7 +88,8 @@ function layerPairingHttp(
             os: "linux",
             arch: "x64",
           },
-          serverVersion: "0.0.0-test",
+          serverVersion: "0.0.0",
+          product: "kode",
           orchestrationProtocolVersion: options?.protocolVersion ?? ORCHESTRATION_PROTOCOL_VERSION,
           capabilities: {
             repositoryIdentity: true,
@@ -334,6 +336,44 @@ describe("connection onboarding", () => {
       ]);
     }).pipe(Effect.provide(layerPairingOnboarding(undefined, calls)));
   });
+
+  it.effect("restores the previous environment after cancelled or failed SSH migration", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const fail = yield* Deferred.make<void>();
+      const layer = layerPairingOnboarding(undefined, [], () =>
+        Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(fail)),
+          Effect.andThen(Effect.fail(UNSUPPORTED_ERROR)),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const onboarding = yield* Onboarding.ConnectionOnboarding;
+        yield* registerSwitchedOffEnvironment;
+        const enabled = SubscriptionRef.get(registry.entries).pipe(
+          Effect.map((entries) => entries.get(PAIRED_ENVIRONMENT_ID)?.enabled),
+        );
+        const migrate = onboarding.registerSsh({
+          target: { alias: "devbox", hostname: "devbox.example.test", username: null, port: null },
+          previousEnvironmentId: PAIRED_ENVIRONMENT_ID,
+        });
+        yield* registry.setEnabled(PAIRED_ENVIRONMENT_ID, true);
+        const fiber = yield* migrate.pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        expect(yield* enabled).toBe(false);
+        yield* Fiber.interrupt(fiber);
+        expect(yield* enabled).toBe(true);
+
+        yield* Deferred.succeed(fail, undefined);
+        expect(yield* migrate.pipe(Effect.flip)).toBe(UNSUPPORTED_ERROR);
+        expect(yield* enabled).toBe(true);
+        yield* registry.setEnabled(PAIRED_ENVIRONMENT_ID, false);
+        yield* migrate.pipe(Effect.flip);
+        expect(yield* enabled).toBe(false);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
 
   it.effect(
     "refuses to add an SSH route to a saved environment during untargeted onboarding",

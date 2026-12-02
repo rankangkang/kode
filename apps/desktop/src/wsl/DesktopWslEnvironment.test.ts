@@ -90,7 +90,7 @@ const readField = (stdout: string, field: string) => {
   return line.slice(field.length + 1).trim();
 };
 
-const SERVER_ENTRY_SOURCE = '#!/bin/sh\necho "t3code wsl runtime test server 0.0.0"\n';
+const SERVER_ENTRY_SOURCE = '#!/bin/sh\necho "t3 v0.0.0"\n';
 
 describe("WSL runtime cache", () => {
   it.each([
@@ -124,6 +124,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         'mkdir -p "$stage/node_modules/node-pty/build/Release" "$work/home"',
         `printf '%s' ${sh(serverEntry)} > "$stage/t3"`,
         'chmod +x "$stage/t3"',
+        'printf "0.0.0\\n" > "$stage/.kode-runtime"',
         `printf '%s' 'pty-native-payload' > "$stage/node_modules/node-pty/build/Release/pty.node"`,
         `tar -czf "$work/wsl-runtime.tar.gz" -C "$work/stage" t3-0.0.0-linux-x64`,
         `printf 'work:%s\\n' "$work"`,
@@ -494,7 +495,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         expect(prepared).toEqual({ ok: true, linuxAppRoot: fixture.runtimeRoot });
         const version = runShell(`${sh(fixture.serverEntry)} --version`);
         expect(version.status, version.stderr).toBe(0);
-        expect(version.stdout).toBe("t3code wsl runtime test server 0.0.0\n");
+        expect(version.stdout).toBe("t3 v0.0.0\n");
       }).pipe(Effect.provide(layerWslEnvironment(`${fixture.work}/home`)));
     });
   });

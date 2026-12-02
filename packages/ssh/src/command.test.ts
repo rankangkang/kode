@@ -100,6 +100,35 @@ describe("ssh command", () => {
     }),
   );
 
+  it.effect("shows remote errors even when SSH writes a successful authentication banner", () => {
+    const spawner = ChildProcessSpawner.make(() =>
+      Effect.succeed(
+        makeFailedProcess({
+          stdout: "ServerOwnsDatabaseError: incompatible CLI\n",
+          stderr: "authz success\n",
+        }),
+      ),
+    );
+    return runSshCommand({
+      alias: "fixture",
+      hostname: "fixture",
+      username: null,
+      port: null,
+    }).pipe(
+      Effect.flip,
+      Effect.map((error) => {
+        assert.include(error.message, "ServerOwnsDatabaseError: incompatible CLI");
+      }),
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        ),
+      ),
+    );
+  });
+
   // Remote servers store state under this key, so it must not change across releases.
   it.effect("derives a stable remote state key", () =>
     Effect.gen(function* () {
@@ -161,7 +190,10 @@ describe("ssh command", () => {
       assert.instanceOf(failure, SshCommandError);
       assert.equal(failure.exitCode, 1);
       assert.equal(failure.stderr, stderr);
-      assert.equal(failure.message, stderr.trim() || failure.stdout?.trim());
+      assert.equal(
+        failure.message,
+        [failure.stdout?.trim(), stderr.trim()].filter(Boolean).join("\n\n"),
+      );
       const redacted = `${prefix}{"credential":"[redacted]"}${diagnostic}`;
       assert.equal(
         failure.stdout,

@@ -1,10 +1,17 @@
-import type {
-  EnvironmentId,
-  ServerConfig,
-  ServerInstallation,
-  ServerSelfUpdateCapability,
+import {
+  isKodeEnvironment,
+  type EnvironmentId,
+  type ServerConfig,
+  type ServerInstallation,
+  type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
+import {
+  cliReleaseAssetUrl,
+  cliReleaseChannelOf,
+  CLI_RELEASE_LAUNCHER_FILE,
+  kodeReleaseLauncherCommand,
+} from "@t3tools/shared/cliRelease";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
@@ -77,7 +84,7 @@ export function resolveVersionMismatch(
     clientVersion: normalizedClientVersion,
     serverVersion: normalizedServerVersion,
     hint: resolve(
-      msg("Version mismatch. Try syncing the client and server to the same T3 Code version."),
+      msg("Version mismatch. Try syncing the client and server to the same Kode version."),
     ),
   };
 }
@@ -86,19 +93,31 @@ export function resolveServerConfigVersionMismatch(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
   resolve: MessageResolver = m,
 ): VersionMismatch | null {
+  if (
+    !serverConfig ||
+    !isKodeEnvironment(serverConfig.environment) ||
+    cliReleaseChannelOf(serverConfig.environment.serverVersion) === "preview" ||
+    cliReleaseChannelOf(APP_VERSION) === "preview"
+  )
+    return null;
   return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
 }
 
 export function resolveServerSelfUpdateCapability(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
 ): ServerSelfUpdateCapability | null {
-  return serverConfig?.environment.capabilities.serverSelfUpdate ?? null;
+  return isKodeEnvironment(serverConfig?.environment)
+    ? (serverConfig?.environment.capabilities.serverSelfUpdate ?? null)
+    : null;
 }
 
 export function supportsDesktopAppUpdate(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
 ): boolean {
-  return serverConfig?.environment.capabilities.desktopAppUpdate === true;
+  return (
+    isKodeEnvironment(serverConfig?.environment) &&
+    serverConfig?.environment.capabilities.desktopAppUpdate === true
+  );
 }
 
 export function manualServerUpdateCommand(
@@ -107,7 +126,7 @@ export function manualServerUpdateCommand(
 ): string {
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   if (installation?.kind === "npm-global") {
-    return `npm install --global --prefix ${quote(installation.prefix)} t3@${targetVersion}`;
+    return `npm install --global --prefix ${quote(installation.prefix)} ${cliReleaseAssetUrl(targetVersion, CLI_RELEASE_LAUNCHER_FILE)}`;
   }
   if (installation?.kind === "t3-launcher") {
     // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
@@ -115,7 +134,7 @@ export function manualServerUpdateCommand(
   }
   const runner =
     installation?.kind === "pnpm-dlx" ? "pnpm dlx" : installation?.kind === "bunx" ? "bunx" : "npx";
-  return `${runner} t3@${targetVersion}`;
+  return kodeReleaseLauncherCommand(targetVersion, runner);
 }
 
 export function buildVersionMismatchDismissalKey(

@@ -1,7 +1,11 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { canMaintainEnvironment, findEnvironmentUpdate } from "./environment-maintenance";
+import {
+  canMaintainEnvironment,
+  findEnvironmentUpdate,
+  supportsEnvironmentUpdate,
+} from "./environment-maintenance";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -56,9 +60,30 @@ describe("environment maintenance access", () => {
 
 describe("environment release checks", () => {
   const signal = new AbortController().signal;
+  it("does not look up or offer a Kode update for an unidentified or original T3 host", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const host = {
+      serverVersion: "1.0.0",
+      capabilities: { repositoryIdentity: true, serverSelfUpdate: "boot-service" as const },
+    };
+    expect(supportsEnvironmentUpdate(host)).toBe(false);
+    expect(supportsEnvironmentUpdate({ ...host, product: "t3" })).toBe(false);
+    expect(supportsEnvironmentUpdate({ ...host, product: "kode" })).toBe(true);
+    expect(
+      supportsEnvironmentUpdate({ ...host, product: "kode", serverVersion: "1.0.0-kode.1" }),
+    ).toBe(false);
+    await expect(findEnvironmentUpdate(host, signal)).rejects.toThrow(
+      "does not identify itself as Kode",
+    );
+    await expect(findEnvironmentUpdate({ ...host, product: "t3" }, signal)).rejects.toThrow(
+      "does not identify itself as Kode",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
   const feed = (...tags: ReadonlyArray<string>) =>
     new Response(
-      `<feed><id>tag:github.com,2008:https://github.com/pingdotgg/t3code/releases</id>${tags
+      `<feed><id>tag:github.com,2008:https://github.com/rankangkang/kode/releases</id>${tags
         .map((tag) => `<entry><id>tag:github.com,2008:Repository/1/${tag}</id></entry>`)
         .join("")}</feed>`,
     );
@@ -67,7 +92,7 @@ describe("environment release checks", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
-        url === "https://github.com/pingdotgg/t3code/releases.atom"
+        url === "https://github.com/rankangkang/kode/releases.atom"
           ? feed(
               "desktop-preview",
               "v1.0.0-preview.20260924.3",
@@ -78,14 +103,30 @@ describe("environment release checks", () => {
           : new Response(null, { status: 403 }),
       ),
     );
-    expect(await findEnvironmentUpdate("1.0.0-nightly.20260923.1", signal)).toBe(
-      "1.0.0-nightly.20260924.2",
-    );
-    expect(await findEnvironmentUpdate("1.0.0-nightly.20260924.2", signal)).toBeNull();
-    expect(await findEnvironmentUpdate("1.0.0-preview.20260923.1", signal)).toBe(
-      "1.0.0-preview.20260924.3",
-    );
-    expect(await findEnvironmentUpdate("1.0.0-preview.20260925.1", signal)).toBeNull();
+    expect(
+      await findEnvironmentUpdate(
+        { product: "kode", serverVersion: "1.0.0-nightly.20260923.1" },
+        signal,
+      ),
+    ).toBe("1.0.0-nightly.20260924.2");
+    expect(
+      await findEnvironmentUpdate(
+        { product: "kode", serverVersion: "1.0.0-nightly.20260924.2" },
+        signal,
+      ),
+    ).toBeNull();
+    expect(
+      await findEnvironmentUpdate(
+        { product: "kode", serverVersion: "1.0.0-preview.20260923.1" },
+        signal,
+      ),
+    ).toBe("1.0.0-preview.20260924.3");
+    expect(
+      await findEnvironmentUpdate(
+        { product: "kode", serverVersion: "1.0.0-preview.20260925.1" },
+        signal,
+      ),
+    ).toBeNull();
   });
 
   it("finds a published preview beyond the ten-entry feed and first API page", async () => {
@@ -93,11 +134,11 @@ describe("environment release checks", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
-        if (url === "https://github.com/pingdotgg/t3code/releases.atom") return feed(...nightlies);
-        if (url === "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=100&page=1") {
+        if (url === "https://github.com/rankangkang/kode/releases.atom") return feed(...nightlies);
+        if (url === "https://api.github.com/repos/rankangkang/kode/releases?per_page=100&page=1") {
           return Response.json(Array.from({ length: 100 }, () => ({ tag_name: "v2.0.0" })));
         }
-        if (url === "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=100&page=2") {
+        if (url === "https://api.github.com/repos/rankangkang/kode/releases?per_page=100&page=2") {
           return Response.json([
             { tag_name: "v1.0.0-preview.20260925.1", draft: true },
             { tag_name: "v1.0.0-preview.20260924.3" },
@@ -106,15 +147,20 @@ describe("environment release checks", () => {
         throw new Error(`Unexpected release request: ${url}`);
       }),
     );
-    expect(await findEnvironmentUpdate("1.0.0-preview.20260923.1", signal)).toBe(
-      "1.0.0-preview.20260924.3",
-    );
+    expect(
+      await findEnvironmentUpdate(
+        { product: "kode", serverVersion: "1.0.0-preview.20260923.1" },
+        signal,
+      ),
+    ).toBe("1.0.0-preview.20260924.3");
   });
 
   it("reports failed checks instead of claiming the server is current", async () => {
     for (const status of [403, 429]) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status })));
-      await expect(findEnvironmentUpdate("1.0.0", signal)).rejects.toThrow(String(status));
+      await expect(
+        findEnvironmentUpdate({ product: "kode", serverVersion: "1.0.0" }, signal),
+      ).rejects.toThrow(String(status));
     }
     vi.stubGlobal(
       "fetch",
@@ -122,10 +168,12 @@ describe("environment release checks", () => {
         url.endsWith(".atom") ? feed("v1.0.0") : Response.json([{ tag_name: "v1.0.0" }]),
       ),
     );
-    await expect(findEnvironmentUpdate("1.0.0-nightly.20260923.1", signal)).rejects.toThrow(
-      "No nightly release",
-    );
+    await expect(
+      findEnvironmentUpdate({ product: "kode", serverVersion: "1.0.0-nightly.20260923.1" }, signal),
+    ).rejects.toThrow("No nightly release");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "invalid" })));
-    await expect(findEnvironmentUpdate("1.0.0", signal)).rejects.toThrow();
+    await expect(
+      findEnvironmentUpdate({ product: "kode", serverVersion: "1.0.0" }, signal),
+    ).rejects.toThrow();
   });
 });

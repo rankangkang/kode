@@ -376,7 +376,10 @@ describe("desktop SSH pairing", () => {
         bearerToken: "saved-token",
       }).pipe(Effect.flip);
 
-      expect(error).toMatchObject({ reason: "configuration" });
+      expect(error).toMatchObject({
+        reason: "configuration",
+        failureCause: "ssh_environment_changed",
+      });
       expect(calls).toEqual(["ensure", "descriptor"]);
     }),
   );

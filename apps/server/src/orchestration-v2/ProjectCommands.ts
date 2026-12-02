@@ -22,7 +22,11 @@ export interface ProjectCreateCommand {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly title: string;
+  readonly hasCustomTitle?: boolean;
   readonly workspaceRoot: string;
+  readonly projectIcon?: ProjectIconOverride | null;
+  readonly pinned?: boolean;
+  readonly archived?: boolean;
   readonly scripts?: ReadonlyArray<ProjectScript>;
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
 }
@@ -146,6 +150,10 @@ export function planProjectCommand(input: {
     metadata: {},
   };
 
+  const invalidMonogram =
+    command.type !== "project.delete" &&
+    command.projectIcon?.kind === "monogram" &&
+    Array.from(monogramSegmenter.segment(command.projectIcon.text)).length > 2;
   switch (command.type) {
     case "project.create": {
       if (state.project !== undefined) {
@@ -153,6 +161,8 @@ export function planProjectCommand(input: {
           `Project '${command.projectId}' already exists and cannot be created twice.`,
         );
       }
+      if (invalidMonogram)
+        return invariant("Project monograms must contain at most two characters.");
       const conflict = requireWorkspaceAvailable(command.workspaceRoot);
       if (conflict !== undefined) return Result.fail(conflict);
       return Result.succeed({
@@ -161,10 +171,13 @@ export function planProjectCommand(input: {
         payload: {
           projectId: command.projectId,
           title: command.title,
+          ...(command.hasCustomTitle ? { hasCustomTitle: true } : {}),
           workspaceRoot: command.workspaceRoot,
           defaultModelSelection: null,
           faviconPath: null,
-          projectIcon: null,
+          projectIcon: command.projectIcon ?? null,
+          ...(command.pinned ? { pinnedAt: occurredAt } : {}),
+          ...(command.archived ? { archivedAt: occurredAt } : {}),
           scripts: command.scripts ?? [],
           ...(command.trackedFolders === undefined || command.trackedFolders.length === 0
             ? {}
@@ -178,12 +191,8 @@ export function planProjectCommand(input: {
     case "project.meta.update": {
       const project = activeProject;
       if (project === undefined) return missingProject();
-      if (
-        command.projectIcon?.kind === "monogram" &&
-        Array.from(monogramSegmenter.segment(command.projectIcon.text)).length > 2
-      ) {
+      if (invalidMonogram)
         return invariant("Project monograms must contain at most two characters.");
-      }
       if (command.scripts !== undefined) {
         // Allow editing or removing persisted invalid script ids, while rejecting new invalid ids.
         const existingIds = new Set(project.scripts.map((script) => script.id));

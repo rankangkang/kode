@@ -15,6 +15,7 @@ const descriptor = (orchestrationProtocolVersion?: number): ExecutionEnvironment
   label: "Build Mac",
   platform: { os: "darwin", arch: "arm64" },
   serverVersion: "9.0.0",
+  product: "kode",
   ...(orchestrationProtocolVersion === undefined ? {} : { orchestrationProtocolVersion }),
   capabilities: { repositoryIdentity: true },
 });
@@ -64,6 +65,20 @@ describe("orchestration protocol compatibility", () => {
     expect(
       withCapabilities({ repositoryIdentity: true, serverSelfUpdate: "boot-service" }),
     ).toMatchObject({ serverUpdateRequired: true });
+    const { product: _product, ...unidentified } = older;
+    expect(
+      orchestrationProtocolCompatibilityError({
+        ...unidentified,
+        capabilities: { repositoryIdentity: true, serverSelfUpdate: "boot-service" },
+      }),
+    ).not.toHaveProperty("serverUpdateRequired");
+    expect(
+      orchestrationProtocolCompatibilityError({
+        ...older,
+        serverVersion: "9.0.0-kode.1",
+        capabilities: { repositoryIdentity: true, serverSelfUpdate: "boot-service" },
+      }),
+    ).not.toHaveProperty("serverUpdateRequired");
     expect(withCapabilities({ repositoryIdentity: true })).not.toHaveProperty(
       "serverUpdateRequired",
     );

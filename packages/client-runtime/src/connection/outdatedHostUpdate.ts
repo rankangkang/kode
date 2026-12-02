@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import { MarkedText, translatableMessage } from "../errors/translatable.ts";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
+  isKodeEnvironment,
   type EnvironmentId,
   type ExecutionEnvironmentDescriptor,
   type ServerSelfUpdateInput,
@@ -9,6 +10,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -105,6 +107,24 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     if (isCompatibleDescriptor(descriptor)) {
       yield* switchBackOn;
       return { targetVersion: descriptor.serverVersion };
+    }
+
+    if (!isKodeEnvironment(descriptor)) {
+      return yield* new OutdatedHostUpdateError({
+        environmentId,
+        ...translatableMessage(
+          msg("This environment does not identify itself as Kode. Update it on its own machine."),
+        ),
+      });
+    }
+    if (
+      cliReleaseChannelOf(descriptor.serverVersion) === "preview" ||
+      cliReleaseChannelOf(input.targetVersion) === "preview"
+    ) {
+      return yield* new OutdatedHostUpdateError({
+        environmentId,
+        ...translatableMessage(msg("Preview builds must be updated manually.")),
+      });
     }
 
     const capabilities = descriptor.capabilities;

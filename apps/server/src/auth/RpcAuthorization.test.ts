@@ -54,13 +54,6 @@ describe("RPC authorization scopes", () => {
     }
   });
 
-  it("lets only a session that operates threads approve sending a feedback report", () => {
-    // Guest links have no RPC session, and read-only sessions lack this scope.
-    expect(requiredScopeForRpcMethod(WS_METHODS.agentFeedbackAnswerRequest)).toBe(
-      AuthOrchestrationOperateScope,
-    );
-  });
-
   it("keeps triage, which seeds an agent that reads logs and the database, behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.serverPrepareTriage)).toBe(
       AuthOrchestrationOperateScope,
@@ -536,7 +529,22 @@ describe("T3 Code settings import authorization", () => {
         directory: "/source",
         categories: ["providers"],
       });
+      const projectImport = { directory: "/source", categories: ["projects"] as const };
+      const projectError = yield* allowed[WS_METHODS.serverImportT3Settings](projectImport).pipe(
+        Effect.flip,
+      );
+      expect(projectError).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
       expect(handled).toBe(2);
+      const projectAllowed = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([...required, AuthOrchestrationOperateScope]),
+          ),
+        ),
+      );
+      yield* projectAllowed[WS_METHODS.serverImportT3Settings](projectImport);
+      expect(handled).toBe(3);
     }),
   );
 });

@@ -22,6 +22,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { bootstrapRemoteBearerSession } from "@t3tools/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
+import { translatableDetail } from "@t3tools/client-runtime/errors";
 import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import { EnvironmentRpcRequestObserver } from "@t3tools/client-runtime/rpc";
 import {
@@ -283,6 +284,19 @@ export const provisionDesktopSshEnvironment = Effect.fn(
   );
 });
 
+const sshEnvironmentChanged = (label: string) =>
+  new ConnectionBlockedError({
+    reason: "configuration",
+    hop: "server",
+    failureCause: "ssh_environment_changed",
+    ...translatableDetail(
+      msg(
+        "That host reaches {label}, a different machine. Add it as its own environment instead.",
+        { label },
+      ),
+    ),
+  });
+
 const authenticateDesktopSshEnvironment = Effect.fn(
   "web.connectionPlatform.ssh.authenticateDesktop",
 )(function* (
@@ -302,15 +316,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
     catch: sshPreparationError,
   });
   if (expectedEnvironmentId !== undefined && descriptor.environmentId !== expectedEnvironmentId) {
-    return yield* new ConnectionBlockedError({
-      reason: "configuration",
-      detail: m(
-        msg(
-          "That host reaches {label}, a different machine. Add it as its own environment instead.",
-          { label: descriptor.label },
-        ),
-      ),
-    });
+    return yield* sshEnvironmentChanged(descriptor.label);
   }
   const access = yield* Effect.tryPromise({
     try: () => bridge.bootstrapSshBearerSession(bootstrap.httpBaseUrl, pairingToken),
@@ -370,15 +376,7 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
         catch: sshPreparationError,
       });
       if (descriptor.environmentId !== input.expectedEnvironmentId) {
-        return yield* new ConnectionBlockedError({
-          reason: "configuration",
-          detail: m(
-            msg(
-              "That host reaches {label}, a different machine. Add it as its own environment instead.",
-              { label: descriptor.label },
-            ),
-          ),
-        });
+        return yield* sshEnvironmentChanged(descriptor.label);
       }
       const session = yield* Effect.tryPromise({
         try: () => bridge.fetchSshSessionState(bootstrap.httpBaseUrl, bearerToken),

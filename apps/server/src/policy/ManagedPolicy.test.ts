@@ -55,6 +55,44 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
     }),
   );
 
+  it.effect("loads existing policies with retired agent feedback settings", () =>
+    Effect.gen(function* () {
+      for (const [path, value] of [
+        ["agentFeedback", { mode: "auto" }],
+        ["agentFeedback.mode", "off"],
+      ] as const) {
+        const policy = yield* loadFrom(
+          JSON.stringify({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            settings: {
+              [path]: { value, locked: true },
+              "storageCleanup.logsAfterDays": { value: 30, locked: true },
+            },
+          }),
+        );
+        assert.deepEqual(policy.summary?.lockedSettings, ["storageCleanup.logsAfterDays"]);
+        assert.equal(
+          policy.settings.applyLocks(DEFAULT_SERVER_SETTINGS).storageCleanup.logsAfterDays,
+          30,
+        );
+      }
+    }),
+  );
+
+  it("still refuses unrecognized agent feedback restrictions", () => {
+    for (const [path, value] of [
+      ["agentFeedback.future", false],
+      ["agentFeedback", { mode: "off", future: false }],
+      ["agentFeedback.mode", "future"],
+    ] as const) {
+      assert.equal(
+        ManagedSettings.makeManagedSettings({ [path]: { value, locked: true } })._tag,
+        "Invalid",
+      );
+    }
+  });
+
   it("lists only settings a policy can manage", () => {
     const listed = ManagedSettings.listManageableSettings();
     const paths = listed.map(([path]) => path);

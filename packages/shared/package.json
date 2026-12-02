@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./backendPort": {
+      "types": "./src/backendPort.ts",
+      "import": "./src/backendPort.ts"
+    },
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"
@@ -286,6 +290,14 @@
     "./symlink": {
       "types": "./src/symlink.ts",
       "import": "./src/symlink.ts"
+    },
+    "./kodeHome": {
+      "types": "./src/kodeHome.ts",
+      "import": "./src/kodeHome.ts"
+    },
+    "./kodeHomeShell": {
+      "types": "./src/kodeHomeShell.ts",
+      "import": "./src/kodeHomeShell.ts"
     },
     "./path": {
       "types": "./src/path.ts",

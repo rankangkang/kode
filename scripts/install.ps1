@@ -1,32 +1,98 @@
 # Installs the T3 Code CLI from a GitHub Release archive on Windows. Needs
 # only PowerShell 5.1+; no Node, npm, or compiler.
 #
-#   irm https://t3.codes/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/rankangkang/kode/main/scripts/install.ps1 | iex
 #
 # Environment:
 #   T3CODE_CHANNEL           release train to follow: stable, nightly, or preview
 #                            (default: stable; preview is a maintainers' test train)
 #   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
-#   T3CODE_HOME              T3 home directory (default: ~\.t3)
+#   T3CODE_HOME              T3 home directory (default: ~\.kode)
 #   T3CODE_INSTALL_BIN_DIR   where t3.exe is linked (default: ~\.local\bin)
 #   T3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
 #
 # The archive is unpacked into $T3CODE_HOME\runtime\versions\<version>, the
-# same layout `t3 service install` uses, so the service reuses this download.
+# same layout `kode service install` uses, so the service reuses this download.
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$repo = "pingdotgg/t3code"
+$repo = "rankangkang/kode"
 $baseUrl = if ($env:T3CODE_RELEASE_BASE_URL) { $env:T3CODE_RELEASE_BASE_URL.TrimEnd("/") } else { "https://github.com/$repo/releases/download" }
-$t3Home = if ($env:T3CODE_HOME) { $env:T3CODE_HOME } else { Join-Path $HOME ".t3" }
+$t3Home = if ($env:T3CODE_HOME) { $env:T3CODE_HOME } else { Join-Path $HOME ".kode" }
 $binDir = if ($env:T3CODE_INSTALL_BIN_DIR) { $env:T3CODE_INSTALL_BIN_DIR } else { Join-Path $HOME ".local\bin" }
 # Absolute, so PATH never gets a folder that changes with the working directory.
 $binDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($binDir)
+$t3Home = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($t3Home)
 
 function Fail([string] $message) {
-  Write-Error "t3 install: $message"
+  Write-Error "kode install: $message"
   exit 1
 }
+
+function Read-HomeItem([string] $location) {
+  try { Get-Item -LiteralPath $location -Force -ErrorAction Stop }
+  catch [System.Management.Automation.ItemNotFoundException] {
+    $parent = [IO.Path]::GetDirectoryName($location)
+    # Windows PowerShell can report a dangling reparse point as missing.
+    if ($parent -and [IO.Directory]::Exists($parent)) {
+      Get-ChildItem -LiteralPath $parent -Force | Where-Object Name -eq ([IO.Path]::GetFileName($location)) | Select-Object -First 1
+    }
+  }
+}
+function Resolve-PhysicalHomePath([string] $location, [int] $depth = 0) {
+  if ($depth -ge 64) { Fail "could not resolve the Kode home (too many links)" }
+  $full = [IO.Path]::GetFullPath($location)
+  if ($full -eq [IO.Path]::GetPathRoot($full)) { return $full }
+  $parent = Resolve-PhysicalHomePath ([IO.Path]::GetDirectoryName($full.TrimEnd('\', '/'))) ($depth + 1)
+  $resolved = [IO.Path]::Combine($parent, [IO.Path]::GetFileName($full.TrimEnd('\', '/')))
+  $item = Read-HomeItem $resolved
+  if ($item -and $item.LinkType -in @("Junction", "SymbolicLink")) {
+    $target = [string](@($item.Target)[0])
+    if (-not $target) { Fail "could not resolve the Kode home link" }
+    if ($target.StartsWith('\\?\UNC\') -or $target.StartsWith('\??\UNC\')) { $target = '\\' + $target.Substring(8) }
+    elseif ($target.StartsWith('\\?\') -or $target.StartsWith('\??\')) { $target = $target.Substring(4) }
+    if (-not [IO.Path]::IsPathRooted($target)) { $target = [IO.Path]::Combine($parent, $target) }
+    return Resolve-PhysicalHomePath $target ($depth + 1)
+  }
+  return $resolved
+}
+function Get-HomeLocations([string] $base) {
+  Resolve-PhysicalHomePath $base
+  $managedHomeEntries = @("userdata", "dev", "runtime", "ssh-launch", "wsl-runtime", "bin", "caches", "worktrees", "workflows", "tools", "source", "scratch", "usage-host-id", "service.env")
+  $runtimeParents = @("runtime\versions", "runtime\archives", "ssh-launch", "wsl-runtime")
+  $folders = @($base, (Join-Path $base "userdata"), (Join-Path $base "userdata\secrets"),
+    (Join-Path $base "userdata\themes"), (Join-Path $base "runtime"))
+  foreach ($relative in $runtimeParents) {
+    $folder = Join-Path $base $relative
+    $folders += $folder
+    if ([IO.Directory]::Exists($folder)) {
+      $folders += @(Get-ChildItem -LiteralPath $folder -Force -Directory | ForEach-Object FullName)
+    }
+  }
+  foreach ($folder in $folders) {
+    if (-not [IO.Directory]::Exists($folder)) { continue }
+    foreach ($item in (Get-ChildItem -LiteralPath $folder -Force)) {
+      if ($folder -eq $base -and $item.Name -notin $managedHomeEntries) { continue }
+      if ($item.LinkType -in @("Junction", "SymbolicLink")) { Resolve-PhysicalHomePath $item.FullName }
+    }
+  }
+}
+function Assert-SeparateKodeHome([string] $kodeHome, [string] $homeDirectory) {
+  $originalHome = Join-Path $homeDirectory ".t3"
+  $originalPresent = $null -ne (Read-HomeItem $originalHome)
+  $originalLocations = @(Get-HomeLocations $originalHome)
+  foreach ($kodeLocation in (Get-HomeLocations $kodeHome)) {
+    $kodePrefix = $kodeLocation.TrimEnd('\', '/') + '\'
+    foreach ($sourceLocation in $originalLocations) {
+      $sourcePrefix = $sourceLocation.TrimEnd('\', '/') + '\'
+      if ($kodePrefix.StartsWith($sourcePrefix, [StringComparison]::OrdinalIgnoreCase) -or
+          ($originalPresent -and $sourcePrefix.StartsWith($kodePrefix, [StringComparison]::OrdinalIgnoreCase))) {
+        Fail "Kode needs its own data and runtime directories, separate from ~/.t3."
+      }
+    }
+  }
+}
+Assert-SeparateKodeHome $t3Home $HOME
 
 $terminal = -not [Console]::IsErrorRedirected -and $env:TERM -ne "dumb"
 $interactive = $terminal -and $Host.UI.SupportsVirtualTerminal
@@ -176,13 +242,83 @@ if ($version -match '-preview\.') {
   }
 }
 
+function Test-KodeRuntime([string] $directory, [string] $runtimeVersion) {
+  $marker = Join-Path $directory ".install-complete"
+  $productMarker = Join-Path $directory ".kode-runtime"
+  try {
+    return ([IO.File]::Exists((Join-Path $directory "t3.exe")) -and
+      [IO.File]::ReadAllText($marker).Trim() -eq $runtimeVersion -and
+      [IO.File]::ReadAllText($productMarker).Trim() -eq $runtimeVersion)
+  } catch [IO.IOException] { return $false }
+}
+
+function Try-ClaimPublishLock([string] $lock) {
+  try {
+    $stream = [IO.File]::Open($lock, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+  } catch [IO.IOException] {
+    $code = $_.Exception.GetBaseException().HResult -band 0xffff
+    if ($code -eq 80 -or $code -eq 183) { return $false }
+    throw
+  }
+  try {
+    $bytes = [Text.Encoding]::ASCII.GetBytes("$PID`n")
+    $stream.Write($bytes, 0, $bytes.Length)
+  } finally { $stream.Dispose() }
+  return $true
+}
+
+function Read-PublishLockOwner([string] $lock) {
+  try { return [IO.File]::ReadAllText($lock).Trim() }
+  catch [IO.IOException] { return "" }
+}
+
+# Same short publication lock as the Node and POSIX installers.
+function Enter-PublishLock([string] $lock) {
+  for ($attempt = 0; $attempt -le 30; $attempt++) {
+    if (Try-ClaimPublishLock $lock) { return }
+    $previous = Read-PublishLockOwner $lock
+    $previousPid = 0
+    if ([int]::TryParse($previous, [ref]$previousPid) -and $previousPid -gt 0 -and
+        -not (Get-Process -Id $previousPid -ErrorAction SilentlyContinue) -and
+        (Try-ClaimPublishLock "$lock.break")) {
+      try {
+        if ((Read-PublishLockOwner $lock) -eq $previous) { [IO.File]::Delete($lock) }
+      } finally { [IO.File]::Delete("$lock.break") }
+      continue
+    }
+    if ($attempt -lt 30) { Start-Sleep -Seconds 1 }
+  }
+  throw "Another Kode installer holds $lock. Retry after it finishes."
+}
+
+function Publish-KodeRuntime([string] $staged, [string] $target, [string] $runtimeVersion) {
+  $lock = "$target.publish-lock"
+  Enter-PublishLock $lock
+  try {
+    if (Test-KodeRuntime $target $runtimeVersion) { return }
+    $stale = "$staged.stale"
+    $hadStale = Test-Path -LiteralPath $target
+    if ($hadStale) { Move-Item -LiteralPath $target -Destination $stale }
+    try {
+      [IO.Directory]::Move($staged, $target)
+    } catch {
+      if ($hadStale -and -not (Test-Path -LiteralPath $target)) {
+        Move-Item -LiteralPath $stale -Destination $target
+      }
+      throw
+    }
+    if ($hadStale) { Remove-Item -LiteralPath $stale -Recurse -Force -ErrorAction SilentlyContinue }
+  } finally {
+    if ((Read-PublishLockOwner $lock) -eq "$PID") { [IO.File]::Delete($lock) }
+  }
+}
+
 $stem = "t3-$version-win32-$arch"
 $archive = "$stem.zip"
 $versionsDir = Join-Path $t3Home "runtime\versions"
 $targetDir = Join-Path $versionsDir $version
-$marker = Join-Path $targetDir ".install-complete"
 
-if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
+if (Test-KodeRuntime $targetDir $version) {
   Step "Version $version is already downloaded."
 } else {
   New-Item -ItemType Directory -Force -Path $versionsDir | Out-Null
@@ -197,7 +333,7 @@ if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
     } catch {
       $status = $_.Exception.Response.StatusCode.value__
       if ($status -eq 404) {
-        Fail "t3 $version has no release archive for win32-$arch; releases before the self-contained CLI can only be installed with 'npm install -g t3@$version'"
+        Fail "Kode $version has no release archive for win32-$arch"
       }
       throw
     }
@@ -211,32 +347,34 @@ if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
     $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $staging $archive)).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { Fail "checksum mismatch for $archive" }
 
-    Step "Extracting T3 Code..."
+    Step "Extracting Kode..."
     # The archive module reads the global preference, not the caller's local scope.
     $savedProgress = $global:ProgressPreference
     try {
       $global:ProgressPreference = "SilentlyContinue"
       Expand-Archive -Path (Join-Path $staging $archive) -DestinationPath $staging -Force
     } finally { $global:ProgressPreference = $savedProgress }
-    Get-ChildItem (Join-Path $staging $stem) | Move-Item -Destination $staging
+    Get-ChildItem (Join-Path $staging $stem) -Force | Move-Item -Destination $staging
     Remove-Item (Join-Path $staging $stem), (Join-Path $staging $archive), (Join-Path $staging "SHA256SUMS") -Recurse -Force
 
-    & (Join-Path $staging "t3.exe") --version | Out-Null
-    if ($LASTEXITCODE -ne 0) { Fail "the downloaded executable does not run" }
+    $stagedProduct = Join-Path $staging ".kode-runtime"
+    if (-not (Test-Path $stagedProduct) -or (Get-Content $stagedProduct -Raw).Trim() -ne $version) {
+      Fail "the archive does not contain the requested Kode runtime ($version)"
+    }
+    $reportedVersion = & (Join-Path $staging "t3.exe") --version
+    if ($LASTEXITCODE -ne 0 -or "$reportedVersion".Trim() -ne "t3 v$version") { Fail "the downloaded Kode executable does not report the requested version" }
     Set-Content -Path (Join-Path $staging ".install-complete") -Value $version -NoNewline
 
-    if (Test-Path $targetDir) { Remove-Item $targetDir -Recurse -Force }
-    Move-Item $staging $targetDir
-  } catch {
-    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
-    throw
+    Publish-KodeRuntime $staging $targetDir $version
+  } finally {
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
   }
 }
 
-Step "Setting up the t3 command..."
+Step "Setting up the kode command..."
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-$shim = Join-Path $binDir "t3.cmd"
-# Replace only a shim that runs a version in this home; never the desktop app's or another t3.
+$shim = Join-Path $binDir "kode.cmd"
+# Replace only a shim that runs a version in this home; never the desktop app's or another kode.
 if (Test-Path -LiteralPath $shim) {
   $existingTarget = ""
   # The shim is UTF-8 without a BOM; Windows PowerShell 5.1 reads files as ANSI by default.
@@ -250,7 +388,7 @@ if (Test-Path -LiteralPath $shim) {
   $owned = $existingTarget.StartsWith($ownedPrefix, [System.StringComparison]::OrdinalIgnoreCase) -and
     ($existingTarget.Substring($ownedPrefix.Length) -match '^[^\\/]+\\t3\.exe$')
   if (-not $owned) {
-    Fail "another t3 is already at $shim. Remove it and run this again, or run $(Join-Path $targetDir 't3.exe') directly."
+    Fail "another kode is already at $shim. Remove it and run this again, or run $(Join-Path $targetDir 't3.exe') directly."
   }
 }
 # UTF-8 without a BOM: cmd.exe reads the shim as-is, and ASCII would corrupt
@@ -263,7 +401,7 @@ if (-not ((Test-Path $launchers) -and ((Get-Content $launchers) -contains $shimP
   [System.IO.File]::AppendAllText($launchers, "$shimPath`r`n", (New-Object System.Text.UTF8Encoding $false))
 }
 if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
-[Console]::Error.WriteLine("  ${green}Installed T3 Code $version$reset`n")
+[Console]::Error.WriteLine("  ${green}Installed Kode $version$reset`n")
 if ($binDir.Contains(";")) {
   # PATH would split the folder at the `;`, so name the command in full instead.
   Write-Host "  Run ${bold}& '$($shim.Replace("'", "''"))'$reset to get started.`n"
@@ -271,15 +409,15 @@ if ($binDir.Contains(";")) {
   # Either side may end in a separator. Trim only here: a drive root keeps its `\` for Join-Path.
   $added = ($env:PATH -split ";" | ForEach-Object { $_.TrimEnd('\', '/') }) -notcontains $binDir.TrimEnd('\', '/')
   # `irm | iex` runs in the user's own session, so t3 works in this window right away.
-  # Last, so it never shadows another t3.
+  # Last, so it never shadows another kode.
   if ($added) { $env:Path = "$env:Path;$binDir" }
   # A t3 earlier on PATH runs instead, so name this one in full.
-  $first = Get-Command t3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  $first = Get-Command kode -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($first -and [System.IO.Path]::GetFullPath($first.Source) -ne [System.IO.Path]::GetFullPath($shimPath)) {
-    Write-Host "  Another t3 at $($first.Source) runs first, so run ${bold}& '$($shim.Replace("'", "''"))'$reset to use this one.`n"
+    Write-Host "  Another kode at $($first.Source) runs first, so run ${bold}& '$($shim.Replace("'", "''"))'$reset to use this one.`n"
   } elseif ($added) {
-    Write-Host "  Run ${bold}t3$reset to get started. For new windows, add $binDir to your PATH.`n"
+    Write-Host "  Run ${bold}kode$reset to get started. For new windows, add $binDir to your PATH.`n"
   } else {
-    Write-Host "  Run ${bold}t3$reset to use T3 Code here, or ${bold}t3 up$reset to use it from your other devices.`n"
+    Write-Host "  Run ${bold}kode$reset to use Kode here, or ${bold}kode up$reset to use it from your other devices.`n"
   }
 }

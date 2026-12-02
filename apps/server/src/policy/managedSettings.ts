@@ -64,6 +64,17 @@ const syncIdleCompaction = (settings: ServerSettings): ServerSettings =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+// Older policies could manage the removed feature as a whole or by its mode.
+function isRetiredFeedbackSetting(path: string, value: unknown): boolean {
+  if (path === "agentFeedback") {
+    if (!isRecord(value) || Object.keys(value).length !== 1) return false;
+    value = value.mode;
+  } else if (path !== "agentFeedback.mode") {
+    return false;
+  }
+  return value === "off" || value === "on-request" || value === "auto";
+}
+
 const getPath = (tree: unknown, segments: Segments): unknown => {
   let current = tree;
   for (const segment of segments) {
@@ -286,6 +297,7 @@ export function makeManagedSettings(
   const defaults: Entry[] = [];
   const locks: Entry[] = [];
   for (const [path, setting] of Object.entries(settings)) {
+    if (isRetiredFeedbackSetting(path, setting.value)) continue;
     const segments = path.split(".");
     const [head] = segments;
     if (head === undefined || segments.some((segment) => segment.length === 0)) {

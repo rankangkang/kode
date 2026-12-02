@@ -1,4 +1,5 @@
 import { T } from "gt-react";
+import { KODE_INSTALL_POWERSHELL_URL, KODE_INSTALL_SCRIPT_URL } from "@t3tools/shared/cliRelease";
 import { cn } from "~/lib/utils";
 
 import { CommandBlock } from "./CommandBlock";
@@ -17,17 +18,17 @@ export function InstallT3Commands({
   return (
     <div className={cn("space-y-2", className)}>
       <p className="text-xs text-muted-foreground">macOS, Linux</p>
-      <CommandBlock command="curl -fsSL https://t3.codes/install.sh | sh" />
+      <CommandBlock command={`curl -fsSL ${KODE_INSTALL_SCRIPT_URL} | sh`} />
       <p className="text-xs text-muted-foreground">Windows (PowerShell)</p>
-      <CommandBlock command="irm https://t3.codes/install.ps1 | iex" />
+      <CommandBlock command={`irm ${KODE_INSTALL_POWERSHELL_URL} | iex`} />
       <p className="text-xs text-muted-foreground">
         <T>Then</T>
       </p>
       <CommandBlock command={command} />
       <p className="text-xs text-muted-foreground">
         <T>
-          Skip the install if you already have <code className="font-mono">t3</code>. If{" "}
-          <code className="font-mono">t3</code> is not found after installing, add the folder the
+          Skip the install if you already have <code className="font-mono">kode</code>. If{" "}
+          <code className="font-mono">kode</code> is not found after installing, add the folder the
           installer names to your PATH.
         </T>
       </p>

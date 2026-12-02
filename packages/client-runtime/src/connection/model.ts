@@ -102,6 +102,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "tunnel_pending",
   "tunnel_not_enabled",
   "approval_pending",
+  "ssh_environment_changed",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

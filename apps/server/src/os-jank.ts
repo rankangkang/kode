@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { assertSeparateKodeHome, KODE_HOME_CONFLICT_MESSAGE } from "@t3tools/shared/kodeHome";
 import {
   buildEnvironmentCaptureCommand,
   extractEnvironmentValues,
@@ -19,6 +20,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as CliError from "effect/cli/CliError";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the shared login shell probe runs synchronously through execFileSync.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
@@ -292,8 +294,14 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
-  if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".kode");
-  }
-  return resolve(yield* expandHomePath(raw.trim()));
+  const home = yield* HostProcess.HomeDirectory;
+  const baseDir =
+    !raw || raw.trim().length === 0
+      ? join(home, ".kode")
+      : resolve(yield* expandHomePath(raw.trim()));
+  yield* Effect.try({
+    try: () => assertSeparateKodeHome(baseDir, home),
+    catch: () => new CliError.UserError({ cause: KODE_HOME_CONFLICT_MESSAGE }),
+  });
+  return baseDir;
 });
