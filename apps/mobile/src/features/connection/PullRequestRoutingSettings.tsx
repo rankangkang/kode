@@ -41,7 +41,9 @@ const options: ReadonlyArray<{
   },
 ];
 
-export function PullRequestRoutingSettings() {
+export function PullRequestRoutingSettings({
+  standalone = false,
+}: { readonly standalone?: boolean } = {}) {
   const gt = useGT();
   const m = useMessages();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
@@ -52,8 +54,8 @@ export function PullRequestRoutingSettings() {
   if (catalog.entries.size === 0) return null;
 
   return (
-    <View className="mt-5 gap-3">
-      <SettingsSection title={gt("Pull request routing")}>
+    <View className={standalone ? "gap-3" : "mt-5 gap-3"}>
+      <SettingsSection title={standalone ? undefined : gt("Pull request routing")}>
         {[...catalog.entries.values()].map((entry) => {
           const environmentId = entry.target.environmentId;
           const selected = pullRequestRoutingPermissionFor(entry, permissions);

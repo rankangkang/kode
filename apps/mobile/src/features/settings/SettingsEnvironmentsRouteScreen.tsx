@@ -8,11 +8,11 @@ import { useRef, useState } from "react";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ConnectManagement } from "./ConnectManagement";
+import { connectManagement } from "../../connection/connect";
+import { SettingsSection } from "./components/SettingsSection";
+import { SettingsRow } from "./components/SettingsRow";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
-import { PullRequestRoutingSettings } from "../connection/PullRequestRoutingSettings";
 import { splitEnvironmentSections } from "../connection/environmentSections";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
@@ -21,7 +21,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import {
   applyShowcaseLocalEnvironmentDisplayUrls,
   resolveShowcaseEnvironmentUpdateDisplayUrl,
-  SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS,
   SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS,
 } from "../showcase/showcaseEnvironmentRows";
 
@@ -49,6 +48,10 @@ export function SettingsEnvironmentsRouteScreen() {
     ? SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS
     : environmentSections.connectedCloudEnvironments;
   const headerIconColor = useUniwindTheme()["--color-icon"];
+  const services = useAtomValue(connectManagement.instances);
+  const saved = SHOWCASE_ENABLED
+    ? [...localEnvironments, ...connectedCloudEnvironments]
+    : connectedEnvironments;
   const relaySession = useAtomValue(managedRelaySessionAtom);
   const refreshRelayEnvironments = useAtomCommand(
     relayEnvironmentDiscovery.refresh,
@@ -116,8 +119,6 @@ export function SettingsEnvironmentsRouteScreen() {
       <ScrollView
         alwaysBounceVertical
         contentInsetAdjustmentBehavior="automatic"
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
         contentContainerClassName="gap-4 px-5 pt-4"
@@ -133,35 +134,34 @@ export function SettingsEnvironmentsRouteScreen() {
           ) : undefined
         }
       >
-        <ConnectManagement />
-        {/* Its empty state would claim nothing is connected while saved T3 Connect rows are listed below. */}
-        {localEnvironments.length > 0 || connectedCloudEnvironments.length === 0 ? (
-          <LocalEnvironmentList
-            environments={localEnvironments}
-            expandedId={null}
-            onToggle={openEnvironment}
-            opensDetails
-            onReconnect={onReconnectEnvironment}
-            onRemove={onRemoveEnvironmentPress}
-            onSetEnabled={onSetEnvironmentEnabled}
-            onUpdate={handleUpdateEnvironment}
-          />
-        ) : null}
-
-        {/* Keep connected relays visible and removable without cloud config or sign-in; this component gates discovery. */}
-        <CloudEnvironmentRows
-          connectedCloudEnvironments={connectedCloudEnvironments}
-          onOpenEnvironment={openEnvironment}
-          onSetEnvironmentEnabled={onSetEnvironmentEnabled}
-          onRemoveEnvironment={onRemoveEnvironmentPress}
-          {...(SHOWCASE_ENABLED
-            ? {
-                showcaseAvailableEnvironments: SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS,
-                showcaseSignedIn: true,
-              }
-            : {})}
+        <LocalEnvironmentList
+          title={gt("My environments")}
+          environments={saved}
+          expandedId={null}
+          onToggle={openEnvironment}
+          opensDetails
+          onReconnect={onReconnectEnvironment}
+          onRemove={onRemoveEnvironmentPress}
+          onSetEnabled={onSetEnvironmentEnabled}
+          onUpdate={handleUpdateEnvironment}
         />
-        <PullRequestRoutingSettings />
+        <SettingsSection title={gt("Connections")}>
+          <SettingsRow
+            icon="cloud"
+            label={gt("Connect services")}
+            value={String(services.length)}
+            valuePosition="trailing"
+            onPress={() => navigation.navigate("SettingsConnectServices")}
+          />
+        </SettingsSection>
+        <SettingsSection title={gt("Advanced")}>
+          <SettingsRow
+            icon="arrow.triangle.branch"
+            label={gt("Pull request routing")}
+            disabled={connectedEnvironments.length === 0}
+            onPress={() => navigation.navigate("SettingsPullRequestRouting")}
+          />
+        </SettingsSection>
       </ScrollView>
     </SettingsScreen>
   );

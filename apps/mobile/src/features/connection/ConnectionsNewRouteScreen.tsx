@@ -104,16 +104,20 @@ function PairingForm({
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
   const connectDisabled = connecting || hostInput.trim().length === 0;
-  const openConnectServices = () => openSettings(navigation, "SettingsEnvironments");
+  const openConnectServices = () => openSettings(navigation, "SettingsConnectServices");
   const showConnectReferenceNotice = (value: string) => {
     const reference = parseKodeConnectReference(value);
     if (!reference || reference.kind === "address") return false;
     Dialog.alert(
       gt("Connect reference"),
-      gt("Open Connect services to scan or paste this reference. It is not a pairing code."),
+      gt("Review this reference in Connect services. It is not a pairing code."),
       [
         { text: gt("Cancel"), style: "cancel" },
-        { text: gt("Open Connect settings"), onPress: openConnectServices },
+        {
+          text: gt("Open Connect settings"),
+          onPress: () =>
+            openSettings(navigation, "SettingsConnectServiceNew", { initialAddress: value.trim() }),
+        },
       ],
     );
     return true;

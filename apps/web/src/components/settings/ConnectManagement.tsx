@@ -7,7 +7,16 @@ import {
 } from "@t3tools/contracts/kode-connect";
 import { useGT, T } from "gt-react";
 import { useId, useState } from "react";
-import { ClipboardPasteIcon } from "lucide-react";
+import {
+  ClipboardPasteIcon,
+  EllipsisIcon,
+  InfoIcon,
+  LogOutIcon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { connectManagement } from "../../connection/connect";
 import {
   cancelConnectSignIn,
@@ -19,9 +28,34 @@ import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { EnvironmentRow } from "./EnvironmentRow";
+import { ConnectionStatusDot } from "../ConnectionStatusDot";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { useSearchableSetting } from "./settingsSearch";
 import { readTextFromClipboard } from "../../hooks/useCopyToClipboard";
@@ -54,35 +88,132 @@ function instanceError(error: unknown, fallback: string) {
     : fallback;
 }
 
+function DetailField({ label, value }: { readonly label: string; readonly value: string }) {
+  return (
+    <div className="space-y-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="wrap-anywhere select-text text-sm">{value}</dd>
+    </div>
+  );
+}
+
 export function ConnectManagement({ standalone = false }: { readonly standalone?: boolean } = {}) {
   const instances = useAtomValue(connectManagement.instances);
   const available = useAtomValue(connectManagement.managementAvailable);
   const gt = useGT();
   const searchable = useSearchableSetting();
-  const addressId = useId();
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
-  const [origin, setOrigin] = useState("");
-  const [review, setReview] = useState<KodeConnectService | null>(null);
+  const [addAddress, setAddAddress] = useState<string | null>(null);
   const [hostReference, setHostReference] = useState<HostReference | null>(null);
-  const [busy, setBusy] = useState(false);
-  const platform = window.desktopBridge ? "desktop" : "web";
-  const reference = parseKodeConnectReference(origin);
   const visibleInstances = hostReference
     ? instances.filter(
         (instance) =>
           instance.providerId === "kode-connect" && instance.serviceId === hostReference.origin,
       )
     : instances;
+
+  return (
+    <>
+      <SettingsSection
+        {...searchable("connect-services")}
+        title={standalone ? gt("Services") : gt("Connect services")}
+        headerAction={
+          available ? (
+            <Button size="sm" variant="outline" onClick={() => setAddAddress("")}>
+              <PlusIcon aria-hidden />
+              <T>Add Connect service</T>
+            </Button>
+          ) : null
+        }
+      >
+        {hostReference ? (
+          <SettingsRow
+            title={gt("Host reference")}
+            description={gt(
+              "Sign in to this service to find the host. Scanning a reference does not grant access.",
+            )}
+            control={
+              <Button size="xs" variant="outline" onClick={() => setHostReference(null)}>
+                <T>Show all services</T>
+              </Button>
+            }
+          >
+            {visibleInstances.length === 0 ? (
+              <div className="space-y-2 px-4 pb-3">
+                <p className="wrap-anywhere text-xs text-muted-foreground">
+                  {hostReference.origin}
+                </p>
+                <Button
+                  size="xs"
+                  disabled={!available}
+                  onClick={() => setAddAddress(hostReference.origin)}
+                >
+                  <T>Add this service first</T>
+                </Button>
+              </div>
+            ) : null}
+          </SettingsRow>
+        ) : null}
+        {visibleInstances.map((instance) => (
+          <ConnectInstanceRow
+            key={instance.id}
+            instance={instance}
+            environmentId={hostReference?.environmentId}
+          />
+        ))}
+        {!available ? (
+          <SettingsRow
+            title={gt("Secure Connect storage unavailable")}
+            description={gt(
+              "Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.",
+            )}
+          />
+        ) : null}
+        {instances.length === 0 && available && !hostReference ? (
+          <SettingsRow
+            title={gt("No Connect services")}
+            description={gt(
+              "Add a Connect service to discover and use your own environments. Independent pairing does not require Connect.",
+            )}
+          />
+        ) : null}
+      </SettingsSection>
+      {addAddress !== null ? (
+        <AddConnectServiceDialog
+          initialAddress={addAddress}
+          onClose={() => setAddAddress(null)}
+          onHostReference={(reference) => setHostReference(reference)}
+          onAdded={(origin) => {
+            if (hostReference?.origin !== origin) setHostReference(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function AddConnectServiceDialog({
+  initialAddress,
+  onClose,
+  onHostReference,
+  onAdded,
+}: {
+  readonly initialAddress: string;
+  readonly onClose: () => void;
+  readonly onHostReference: (reference: HostReference) => void;
+  readonly onAdded: (origin: string) => void;
+}) {
+  const gt = useGT();
+  const addressId = useId();
+  const nameId = useId();
+  const [name, setName] = useState("");
+  const [origin, setOrigin] = useState(initialAddress);
+  const [review, setReview] = useState<KodeConnectService | null>(null);
+  const [busy, setBusy] = useState(false);
+  const platform = window.desktopBridge ? "desktop" : "web";
+  const reference = parseKodeConnectReference(origin);
   const updateAddress = (value: string) => {
     setOrigin(value);
     setReview(null);
-  };
-  const closeForm = () => {
-    setAdding(false);
-    setReview(null);
-    setOrigin("");
-    setName("");
   };
   const perform = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -100,192 +231,156 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
     }
     setBusy(false);
   };
-  return (
-    <SettingsSection
-      {...searchable("connect-services")}
-      title={standalone ? gt("Services") : gt("Connect services")}
-      headerAction={
-        available ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              if (adding) closeForm();
-              else {
-                setHostReference(null);
-                setAdding(true);
-              }
-            }}
-          >
-            {adding ? <T>Cancel</T> : <T>Add Connect service</T>}
-          </Button>
-        ) : null
+
+  const submit = () => {
+    if (busy || !reference) return;
+    return perform(async () => {
+      if (reference.kind === "host") {
+        onHostReference(reference);
+        onClose();
+      } else if (!review) {
+        setReview(
+          await runConnectCommand(connectManagement.discover, {
+            origin: reference.origin,
+            platform,
+          }),
+        );
+      } else {
+        await runConnectCommand(connectManagement.add, {
+          name: name.trim() || new URL(reference.origin).hostname,
+          service: review,
+          platform,
+        });
+        onAdded(reference.origin);
+        onClose();
       }
+    });
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
     >
-      {hostReference ? (
-        <SettingsRow
-          title={gt("Host reference")}
-          description={gt(
-            "Sign in to this service to find the host. Scanning a reference does not grant access.",
-          )}
-          control={
-            <Button size="xs" variant="outline" onClick={() => setHostReference(null)}>
-              <T>Show all services</T>
-            </Button>
-          }
+      <DialogPopup className="max-w-md" showCloseButton={!busy}>
+        <form
+          className="flex min-h-0 flex-col"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
         >
-          {visibleInstances.length === 0 ? (
-            <div className="space-y-2 px-4 pb-3">
-              <p className="break-all text-xs text-muted-foreground">{hostReference.origin}</p>
+          <DialogHeader>
+            <DialogTitle>
+              {review ? <T>Confirm service identity</T> : <T>Add Connect service</T>}
+            </DialogTitle>
+            <DialogDescription>
+              {review
+                ? gt("Only continue if these details match the service you intend to trust.")
+                : gt(
+                    "Paste the address or reference from a trusted Connect service. Verify its identity before signing in. A host reference only finds environments you can already access.",
+                  )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            {review ? (
+              <dl className="space-y-3 rounded-lg border p-4">
+                <DetailField
+                  label={gt("Name")}
+                  value={name.trim() || (reference ? new URL(reference.origin).hostname : "")}
+                />
+                <DetailField label={gt("Service address")} value={review.discovery.serviceId} />
+                <DetailField label={gt("Issuer")} value={review.version.authentication.issuer} />
+                <DetailField
+                  label={gt("Signing key")}
+                  value={review.discovery.signingIdentity.keyId}
+                />
+                {platform === "web" ? (
+                  <DetailField label={gt("Redirect URI")} value={connectRedirectUri()} />
+                ) : null}
+              </dl>
+            ) : (
+              <>
+                <div className="grid gap-1.5">
+                  <Label htmlFor={addressId}>
+                    <T>Service address or host reference</T>
+                  </Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id={addressId}
+                      value={origin}
+                      onChange={(event) => updateAddress(event.target.value)}
+                      placeholder="https://connect.example.com"
+                      disabled={busy}
+                      autoFocus
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void perform(async () => updateAddress(await readTextFromClipboard()))
+                      }
+                    >
+                      <ClipboardPasteIcon aria-hidden />
+                      <T>Paste</T>
+                    </Button>
+                  </div>
+                  {origin.trim() && !reference ? (
+                    <p role="alert" className="text-xs text-destructive">
+                      <T>Enter a valid HTTPS service address or Connect reference.</T>
+                    </p>
+                  ) : null}
+                </div>
+                {reference?.kind !== "host" ? (
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={nameId}>
+                      <T>Name (optional)</T>
+                    </Label>
+                    <Input
+                      id={nameId}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder={
+                        reference ? new URL(reference.origin).hostname : gt("My Connect")
+                      }
+                      disabled={busy}
+                    />
+                  </div>
+                ) : null}
+              </>
+            )}
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>
+              <T>Cancel</T>
+            </DialogClose>
+            {review ? (
               <Button
-                size="xs"
-                disabled={!available || busy}
-                onClick={() => {
-                  updateAddress(hostReference.origin);
-                  setHostReference(null);
-                  setAdding(true);
-                }}
-              >
-                <T>Add this service first</T>
-              </Button>
-            </div>
-          ) : null}
-        </SettingsRow>
-      ) : null}
-      {visibleInstances.map((instance) => (
-        <ConnectInstanceRow
-          key={instance.id}
-          instance={instance}
-          environmentId={hostReference?.environmentId}
-        />
-      ))}
-      {!available ? (
-        <SettingsRow
-          title={gt("Secure Connect storage unavailable")}
-          description={gt(
-            "Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.",
-          )}
-        />
-      ) : null}
-      {available && adding ? (
-        <div className="space-y-3 px-4 py-3">
-          <div className="space-y-1 text-sm">
-            <label htmlFor={addressId}>
-              <T>Service address or host reference</T>
-            </label>
-            <div className="flex gap-2">
-              <Input
-                id={addressId}
-                value={origin}
-                onChange={(event) => updateAddress(event.target.value)}
-                placeholder="https://connect.example.com"
-                disabled={busy}
-              />
-              <Button
-                size="sm"
+                type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() =>
-                  void perform(async () => updateAddress(await readTextFromClipboard()))
-                }
+                onClick={() => setReview(null)}
               >
-                <ClipboardPasteIcon aria-hidden />
-                <T>Paste</T>
+                <T>Back</T>
               </Button>
-            </div>
-          </div>
-          {reference?.kind !== "host" ? (
-            <label className="block space-y-1 text-sm">
-              <span>
-                <T>Name (optional)</T>
-              </span>
-              <Input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder={reference ? new URL(reference.origin).hostname : gt("Company Connect")}
-                disabled={busy}
-              />
-            </label>
-          ) : null}
-          <p className="text-xs text-muted-foreground">
-            <T>
-              Paste the address or reference from a trusted Connect service. Verify its identity
-              before signing in. A host reference only finds environments you can already access.
-            </T>
-          </p>
-          {origin.trim() && !reference ? (
-            <p role="alert" className="text-xs text-destructive">
-              <T>Enter a valid HTTPS service address or Connect reference.</T>
-            </p>
-          ) : null}
-          {review ? (
-            <div className="space-y-1 rounded-md border p-3 text-xs">
-              <p>
-                <T>Confirm service identity</T>
-              </p>
-              <p className="break-all">{review.discovery.serviceId}</p>
-              <p className="break-all">
-                <T>Issuer:</T> {review.version.authentication.issuer}
-              </p>
-              <p className="break-all">
-                <T>Signing key:</T> {review.discovery.signingIdentity.keyId}
-              </p>
-              {platform === "web" ? (
-                <p className="break-all text-muted-foreground">{connectRedirectUri()}</p>
-              ) : null}
-              <p className="text-muted-foreground">
-                <T>Only continue if these details match the service you intend to trust.</T>
-              </p>
-            </div>
-          ) : null}
-          <Button
-            disabled={busy || !reference}
-            size="sm"
-            onClick={() =>
-              void perform(async () => {
-                if (!reference) return;
-                if (reference.kind === "host") {
-                  setHostReference(reference);
-                  closeForm();
-                } else if (!review) {
-                  setReview(
-                    await runConnectCommand(connectManagement.discover, {
-                      origin: reference.origin,
-                      platform,
-                    }),
-                  );
-                } else {
-                  await runConnectCommand(connectManagement.add, {
-                    name: name.trim() || new URL(reference.origin).hostname,
-                    service: review,
-                    platform,
-                  });
-                  closeForm();
-                }
-              })
-            }
-          >
-            {busy ? <Spinner /> : null}
-            {reference?.kind === "host" ? (
-              <T>Find host</T>
-            ) : review ? (
-              <T>Confirm and add</T>
-            ) : (
-              <T>Review service</T>
-            )}
-          </Button>
-        </div>
-      ) : null}
-      {instances.length === 0 && available && !adding && !hostReference ? (
-        <SettingsRow
-          title={gt("No Connect services")}
-          description={gt(
-            "Add a Connect service to discover and use your own environments. Independent pairing does not require Connect.",
-          )}
-        />
-      ) : null}
-    </SettingsSection>
+            ) : null}
+            <Button disabled={busy || !reference} type="submit">
+              {busy ? <Spinner /> : null}
+              {reference?.kind === "host" ? (
+                <T>Find host</T>
+              ) : review ? (
+                <T>Confirm and add</T>
+              ) : (
+                <T>Review service</T>
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
@@ -297,10 +392,12 @@ function ConnectInstanceRow({
   readonly environmentId: string | undefined;
 }) {
   const gt = useGT();
+  const renameId = useId();
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState(instance.name);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [details, setDetails] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -319,18 +416,19 @@ function ConnectInstanceRow({
     ? instance.environments.filter((record) => record.environmentId === environmentId)
     : instance.environments;
   const status = !instance.enabled
-    ? gt("Disabled")
+    ? { text: gt("Disabled"), dot: "bg-muted-foreground/40" }
     : instance.loginPending
-      ? gt("Sign-in pending")
+      ? { text: gt("Sign-in pending"), dot: "bg-warning" }
       : instance.error
-        ? instance.error.detail
+        ? { text: gt("Connection failed"), dot: "bg-destructive" }
         : !instance.account
-          ? gt("Signed out")
+          ? { text: gt("Signed out"), dot: "bg-muted-foreground/40" }
           : instance.refreshing
-            ? gt("Refreshing")
+            ? { text: gt("Refreshing"), dot: "bg-warning" }
             : instance.listed
-              ? gt("Signed in")
-              : gt("Connecting");
+              ? { text: gt("Signed in"), dot: "bg-success" }
+              : { text: gt("Connecting"), dot: "bg-warning" };
+
   function select(record: ConnectDirectoryView) {
     return run(() =>
       runConnectCommand(connectManagement.select, {
@@ -340,193 +438,306 @@ function ConnectInstanceRow({
       }),
     );
   }
+
   return (
-    <div className="space-y-2 px-4 py-3" role="region" aria-label={instance.name}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 space-y-1">
-          <h3 className="text-sm font-medium">{instance.name}</h3>
-          <p className="break-all text-xs text-muted-foreground">{instance.serviceId}</p>
-          <p className="break-all text-xs text-muted-foreground">
-            {status}
-            {instance.account ? ` · ${instance.account.subject}` : ""}
-          </p>
-          {!official && instance.issuer ? (
-            <p className="break-all text-xs text-muted-foreground">{instance.issuer}</p>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
+    <div role="region" aria-label={instance.name}>
+      <EnvironmentRow
+        kind="cloud"
+        label={instance.name}
+        subtitle={
+          <SharedTooltipTrigger render={<span />} label={instance.serviceId}>
+            {instance.serviceId}
+          </SharedTooltipTrigger>
+        }
+        dimmed={!instance.enabled}
+        below={
+          <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <ConnectionStatusDot dotClassName={status.dot} />
+            <span className="truncate">
+              {status.text}
+              {instance.account ? ` · ${instance.account.subject}` : ""}
+            </span>
+          </div>
+        }
+        detail={
+          instance.enabled && instance.error && !instance.loginPending ? (
+            <p className="mt-2 wrap-anywhere text-xs text-destructive">{instance.error.detail}</p>
+          ) : null
+        }
+      >
+        {official ? (
+          hasCloudPublicConfig() ? (
+            <OfficialAccountButton />
+          ) : null
+        ) : instance.loginPending ? (
           <Button
             size="xs"
             variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void run(() =>
-                runConnectCommand(connectManagement.setEnabled, {
-                  id: instance.id,
-                  enabled: !instance.enabled,
-                }),
-              )
+            onClick={() => void run(() => cancelConnectSignIn(instance.id))}
+          >
+            <T>Cancel sign-in</T>
+          </Button>
+        ) : instance.enabled && !instance.account ? (
+          <Button size="xs" disabled={busy} onClick={() => void run(() => signInConnect(instance))}>
+            <T>Sign in</T>
+          </Button>
+        ) : null}
+        <Switch
+          size="sm"
+          checked={instance.enabled}
+          disabled={busy}
+          aria-label={
+            instance.enabled
+              ? gt("Switch off {label}", { label: instance.name })
+              : gt("Switch on {label}", { label: instance.name })
+          }
+          onCheckedChange={(enabled) =>
+            void run(() =>
+              runConnectCommand(connectManagement.setEnabled, { id: instance.id, enabled }),
+            )
+          }
+        />
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="icon-xs"
+                disabled={busy}
+                aria-label={gt("More actions for {label}", { label: instance.name })}
+              />
             }
           >
-            {instance.enabled ? <T>Disable</T> : <T>Enable</T>}
-          </Button>
-          {official ? (
-            hasCloudPublicConfig() ? (
-              <OfficialAccountButton />
-            ) : null
-          ) : (
-            <>
-              {instance.loginPending ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => void run(() => cancelConnectSignIn(instance.id))}
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => setDetails(true)}>
+              <InfoIcon />
+              <T>Service details</T>
+            </MenuItem>
+            {!official ? (
+              <>
+                <MenuItem
+                  onClick={() => {
+                    setName(instance.name);
+                    setEditing(true);
+                  }}
                 >
-                  <T>Cancel sign-in</T>
-                </Button>
-              ) : instance.enabled && !instance.account ? (
-                <Button
-                  size="xs"
-                  disabled={busy}
-                  onClick={() => void run(() => signInConnect(instance))}
-                >
-                  <T>Sign in</T>
-                </Button>
-              ) : null}
-              {instance.account ? (
-                <>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(() => runConnectCommand(connectManagement.refresh, instance.id))
-                    }
-                  >
-                    <T>Refresh</T>
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(() => runConnectCommand(connectManagement.signOut, instance.id))
-                    }
-                  >
-                    <T>Sign out</T>
-                  </Button>
-                </>
-              ) : null}
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setName(instance.name);
-                  setEditing(!editing);
-                }}
-              >
-                <T>Edit</T>
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={busy}
-                onClick={() => setRemoving(!removing)}
-              >
-                <T>Remove</T>
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-      {editing ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            <T>
-              To change the trusted service address, remove this instance and add the new service.
-            </T>
-          </p>
-          <div className="flex gap-2">
-            <Input
-              aria-label={gt("Name")}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-            <Button
-              size="sm"
-              disabled={busy || !name.trim()}
-              onClick={() =>
-                void run(async () => {
-                  await runConnectCommand(connectManagement.rename, { id: instance.id, name });
-                  setEditing(false);
-                })
-              }
-            >
-              <T>Save</T>
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      {removing ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <T>Remove this service and sign out of its environments?</T>
-          <Button
-            size="xs"
-            variant="destructive"
-            disabled={busy}
-            onClick={() => void run(() => runConnectCommand(connectManagement.remove, instance.id))}
-          >
-            <T>Remove service</T>
-          </Button>
-          <Button size="xs" variant="outline" onClick={() => setRemoving(false)}>
-            <T>Cancel</T>
-          </Button>
-        </div>
-      ) : null}
+                  <PencilIcon />
+                  <T>Rename…</T>
+                </MenuItem>
+                {instance.account ? (
+                  <>
+                    <MenuItem
+                      onClick={() =>
+                        void run(() => runConnectCommand(connectManagement.refresh, instance.id))
+                      }
+                    >
+                      <RefreshCwIcon />
+                      <T>Refresh</T>
+                    </MenuItem>
+                    <MenuItem
+                      onClick={() =>
+                        void run(() => runConnectCommand(connectManagement.signOut, instance.id))
+                      }
+                    >
+                      <LogOutIcon />
+                      <T>Sign out</T>
+                    </MenuItem>
+                  </>
+                ) : null}
+                <MenuSeparator />
+                <MenuItem variant="destructive" onClick={() => setRemoving(true)}>
+                  <Trash2Icon />
+                  <T>Remove service</T>
+                </MenuItem>
+              </>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      </EnvironmentRow>
       {environmentId && instance.account && instance.listed && environments.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="px-4 pb-3 text-xs text-muted-foreground">
           <T>This host is not available to the signed-in account.</T>
         </p>
       ) : null}
-      {official
-        ? null
-        : environments.map((record) => (
-            <div
-              key={record.environmentId}
-              className="flex items-center justify-between gap-2 border-t pt-2"
-            >
-              <div className="min-w-0 space-y-0.5">
-                <p className="truncate text-sm">{record.label}</p>
-                <p className="break-all text-xs text-muted-foreground">
-                  {record.endpoint.httpBaseUrl}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {record.conflict === "unverified-legacy-identity"
-                    ? gt("Saved connection identity is not verified")
-                    : record.conflict
-                      ? gt("Host identity conflict")
-                      : record.selected
-                        ? gt("Selected source")
-                        : record.availability === "online"
-                          ? gt("Online")
-                          : record.availability === "checking"
-                            ? gt("Checking")
-                            : gt("Unavailable")}
-                </p>
-              </div>
-              {!record.selected && !record.conflict ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy || record.availability !== "online"}
-                  onClick={() => void select(record)}
-                >
-                  <T>Use this source</T>
-                </Button>
+      {!official && environments.length > 0 ? (
+        <div className="mx-3 border-t sm:mx-4 sm:ms-11">
+          {environments.map((record) => {
+            const availability =
+              record.availability === "online"
+                ? gt("Online")
+                : record.availability === "checking"
+                  ? gt("Checking")
+                  : gt("Unavailable");
+            const label =
+              record.conflict === "unverified-legacy-identity"
+                ? gt("Saved connection identity is not verified")
+                : record.conflict
+                  ? gt("Host identity conflict")
+                  : record.selected
+                    ? `${gt("Selected connection")} · ${availability}`
+                    : availability;
+            return (
+              <EnvironmentRow
+                key={record.environmentId}
+                kind="server"
+                label={record.label}
+                className="px-0 sm:px-0"
+                subtitle={
+                  <SharedTooltipTrigger
+                    render={<span className="flex items-center gap-1" />}
+                    label={record.endpoint.httpBaseUrl}
+                  >
+                    <ConnectionStatusDot
+                      dotClassName={
+                        record.conflict
+                          ? "bg-destructive"
+                          : record.availability === "online"
+                            ? "bg-success"
+                            : record.availability === "checking"
+                              ? "bg-warning"
+                              : "bg-muted-foreground/40"
+                      }
+                    />
+                    <span className="truncate">{label}</span>
+                  </SharedTooltipTrigger>
+                }
+              >
+                {!record.selected && !record.conflict ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy || record.availability !== "online"}
+                    onClick={() => void select(record)}
+                  >
+                    <T>Use this connection</T>
+                  </Button>
+                ) : null}
+              </EnvironmentRow>
+            );
+          })}
+        </div>
+      ) : null}
+      <Dialog open={details} onOpenChange={setDetails}>
+        <DialogPopup className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              <T>Service details</T>
+            </DialogTitle>
+            <DialogDescription>{instance.name}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <dl className="space-y-3">
+              <DetailField label={gt("Service address")} value={instance.serviceId} />
+              <DetailField label={gt("Status")} value={status.text} />
+              {instance.account ? (
+                <DetailField label={gt("Account")} value={instance.account.subject} />
               ) : null}
-            </div>
-          ))}
+              {!official && instance.issuer ? (
+                <DetailField label={gt("Issuer")} value={instance.issuer} />
+              ) : null}
+              {!official && instance.signingKeyId ? (
+                <DetailField label={gt("Signing key")} value={instance.signingKeyId} />
+              ) : null}
+            </dl>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>
+              <T>Close</T>
+            </DialogClose>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+      <Dialog
+        open={editing}
+        onOpenChange={(open) => {
+          if (!busy) setEditing(open);
+        }}
+      >
+        <DialogPopup className="max-w-md" showCloseButton={!busy}>
+          <form
+            className="flex min-h-0 flex-col"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (busy || !name.trim()) return;
+              void run(async () => {
+                await runConnectCommand(connectManagement.rename, { id: instance.id, name });
+                setEditing(false);
+              });
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>
+                <T>Rename service</T>
+              </DialogTitle>
+              <DialogDescription>
+                <T>
+                  To change the trusted service address, remove this instance and add the new
+                  service.
+                </T>
+              </DialogDescription>
+            </DialogHeader>
+            <DialogPanel>
+              <div className="grid gap-1.5">
+                <Label htmlFor={renameId}>
+                  <T>Name</T>
+                </Label>
+                <Input
+                  id={renameId}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  disabled={busy}
+                  autoFocus
+                />
+              </div>
+            </DialogPanel>
+            <DialogFooter>
+              <DialogClose disabled={busy} render={<Button type="button" variant="outline" />}>
+                <T>Cancel</T>
+              </DialogClose>
+              <Button type="submit" disabled={busy || !name.trim()}>
+                <T>Save</T>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogPopup>
+      </Dialog>
+      <AlertDialog
+        open={removing}
+        onOpenChange={(open) => {
+          if (!busy) setRemoving(open);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <T>Remove service</T>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>Remove this service and sign out of its environments?</T>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose disabled={busy} render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await runConnectCommand(connectManagement.remove, instance.id);
+                  setRemoving(false);
+                })
+              }
+            >
+              <T>Remove service</T>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </div>
   );
 }

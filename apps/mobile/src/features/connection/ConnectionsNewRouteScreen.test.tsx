@@ -9,6 +9,8 @@ const { Children, harness } = vi.hoisted(() => ({
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
     connectPress: vi.fn(),
+    alert: vi.fn(),
+    openSettings: vi.fn(),
   },
 }));
 
@@ -43,7 +45,7 @@ vi.mock("expo-haptics", () => ({
   NotificationFeedbackType: { Success: "success", Error: "error" },
 }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
-vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
+vi.mock("../../components/ui/Dialog", () => ({ alert: harness.alert }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
@@ -69,10 +71,30 @@ vi.mock("../../lib/useUniwindTheme", () => ({ useUniwindTheme: () => ({}) }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: "dark" }),
 }));
-vi.mock("../settings/components/SettingsScreen", () => ({ SettingsScreen: Children }));
+vi.mock("../settings/components/SettingsScreen", () => ({
+  SettingsScreen: ({
+    children,
+    actions,
+  }: {
+    children?: ReactNode;
+    actions?: { accessibilityLabel: string; disabled?: boolean; onPress: () => void }[];
+  }) => (
+    <>
+      {children}
+      {actions?.map((action) => (
+        <button
+          key={action.accessibilityLabel}
+          aria-label={action.accessibilityLabel}
+          disabled={action.disabled}
+          onClick={action.onPress}
+        />
+      ))}
+    </>
+  ),
+}));
 vi.mock("../settings/settings-navigation", () => ({
   leaveSettingsPage: vi.fn(),
-  openSettings: vi.fn(),
+  openSettings: harness.openSettings,
 }));
 vi.mock("../layout/workspace/workspace-selection-store", () => ({
   workspaceHasColumns: () => false,
@@ -152,6 +174,47 @@ it("splits a pasted pairing link and preserves the code during address edits", (
       expect(address.value).toBe(value);
       expect(code.value).toBe("replacement-code");
     }
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("offers to review a Connect reference without attempting independent pairing", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  harness.alert.mockClear();
+  harness.openSettings.mockClear();
+  harness.connectPress.mockClear();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const reference = "https://connect.example.test/#kode-connect-service";
+
+  try {
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+    const address = container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        address,
+        reference,
+      );
+      address.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add environment"]')!.click(),
+    );
+    expect(harness.connectPress).not.toHaveBeenCalled();
+    expect(harness.openSettings).not.toHaveBeenCalled();
+    expect(harness.alert).toHaveBeenCalledWith(
+      "Connect reference",
+      expect.any(String),
+      expect.any(Array),
+    );
+    act(() => harness.alert.mock.calls[0]![2][1].onPress());
+    expect(harness.openSettings).toHaveBeenCalledWith(
+      expect.anything(),
+      "SettingsConnectServiceNew",
+      { initialAddress: reference },
+    );
   } finally {
     act(() => root.unmount());
   }

@@ -1,3 +1,5 @@
+import { RegistryContext } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -35,36 +37,50 @@ const { harness, Children } = vi.hoisted(() => ({
     clipboard: "",
     command: vi.fn(),
     alert: vi.fn(),
+    dispatch: vi.fn(),
+    openSettings: vi.fn(),
+    prompt: vi.fn(),
+    confirm: vi.fn(),
+    focused: true,
   },
 }));
 
 vi.mock("react-native", () => ({
   View: Children,
-  Alert: { alert: harness.alert },
   Linking: { openSettings: vi.fn() },
 }));
 vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ navigate: vi.fn() }),
-  useIsFocused: () => true,
+  useNavigation: () => ({ dispatch: harness.dispatch, isFocused: () => harness.focused }),
+  StackActions: {
+    popTo: (name: string) => ({ name }),
+    push: (name: string, params: object) => ({ name, params }),
+  },
+  useIsFocused: () => harness.focused,
 }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-camera", () => ({
   useCameraPermissions: () => [null, async () => ({ granted: true, canAskAgain: true })],
 }));
 vi.mock("expo-clipboard", () => ({
   getStringAsync: async () => harness.clipboard,
 }));
-vi.mock("@effect/atom-react", () => ({
-  useAtomValue: (atom: string) => (atom === "instances" ? harness.instances : true),
-}));
-vi.mock("../../connection/connect", () => ({
-  connectManagement: {
-    instances: "instances",
-    managementAvailable: "available",
-    discover: "discover",
-    add: "add",
-    select: "select",
-  },
-}));
+vi.mock("../../connection/connect", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    connectManagement: {
+      instances: Atom.make(harness.instances),
+      managementAvailable: Atom.make(true),
+      discover: "discover",
+      add: "add",
+      select: "select",
+      setEnabled: "setEnabled",
+      rename: "rename",
+      refresh: "refresh",
+      signOut: "signOut",
+      remove: "remove",
+    },
+  };
+});
 vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
 vi.mock("../cloud/kodeConnectAuth", () => ({
   runConnectCommand: harness.command,
@@ -73,11 +89,31 @@ vi.mock("../cloud/kodeConnectAuth", () => ({
   mobileConnectRedirectUri: () => "example://callback",
 }));
 vi.mock("../connection/ConnectionQrScanCard", () => ({
-  ConnectionQrScanCard: ({ onScan }: { onScan: (result: { data: string }) => void }) => (
-    <button onClick={() => onScan({ data: harness.scan })}>Read QR</button>
-  ),
+  ConnectionQrScanCard: ({
+    onScan,
+    onScanPress,
+    cameraActive,
+  }: {
+    onScan: (result: { data: string }) => void;
+    onScanPress: () => void;
+    cameraActive: boolean;
+  }) =>
+    cameraActive ? (
+      <button onClick={() => onScan({ data: harness.scan })}>Read QR</button>
+    ) : (
+      <button onClick={onScanPress}>Scan QR code</button>
+    ),
 }));
+vi.mock("../connection/ConnectionStatusDot", () => ({ ConnectionStatusDot: () => null }));
 vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
+vi.mock("./components/SettingsScreen", () => ({ SettingsScreen: Children }));
+vi.mock("./settings-navigation", () => ({ openSettings: harness.openSettings }));
+vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
+vi.mock("../../components/ui/Dialog", () => ({
+  alert: harness.alert,
+  prompt: harness.prompt,
+  confirm: harness.confirm,
+}));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: Children,
   AppTextInput: ({
@@ -94,6 +130,70 @@ vi.mock("../../components/ui/AppText", () => ({
       value={value}
       onChange={(event) => onChangeText(event.currentTarget.value)}
     />
+  ),
+}));
+vi.mock("../../components/ui/ListRowLayout", () => ({
+  ListRowLayout: ({
+    label,
+    description,
+    accessory,
+    meta,
+  }: {
+    label: string;
+    description?: string;
+    accessory?: ReactNode;
+    meta?: ReactNode;
+  }) => (
+    <div>
+      {label}
+      {description}
+      {meta}
+      {accessory}
+    </div>
+  ),
+}));
+vi.mock("../../components/ui/ListRow", () => ({
+  ListRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button onClick={onPress}>{label}</button>
+  ),
+}));
+vi.mock("../../components/ui/ThemedSwitch", () => ({
+  ThemedSwitch: ({
+    accessibilityLabel,
+    value,
+    onValueChange,
+  }: {
+    accessibilityLabel: string;
+    value: boolean;
+    onValueChange: (value: boolean) => void;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      type="checkbox"
+      checked={value}
+      onChange={(event) => onValueChange(event.currentTarget.checked)}
+    />
+  ),
+}));
+vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({
+    actions,
+    onPressAction,
+  }: {
+    actions: { id: string; title: string }[];
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) => (
+    <>
+      {actions.map((action) => (
+        <button
+          key={action.id}
+          onClick={() => onPressAction({ nativeEvent: { event: action.id } })}
+        >
+          {action.title}
+        </button>
+      ))}
+    </>
   ),
 }));
 vi.mock("../../components/ui/Button", () => ({
@@ -115,13 +215,22 @@ vi.mock("../../components/ui/Button", () => ({
 }));
 
 import { ConnectManagement } from "./ConnectManagement";
+import { ConnectServiceAddScreen } from "./ConnectServiceAddScreen";
+import { connectHostReferenceAtom } from "./connectReferenceSelection";
 
-function mount() {
+function mount(node: ReactNode) {
+  const registry = AtomRegistry.make();
   const container = document.createElement("div");
   const root = createRoot(container);
-  act(() => root.render(<ConnectManagement />));
+  const render = (next: ReactNode) =>
+    act(() =>
+      root.render(<RegistryContext.Provider value={registry}>{next}</RegistryContext.Provider>),
+    );
+  render(node);
   return {
     container,
+    registry,
+    render,
     async click(label: string) {
       const button = [...container.querySelectorAll("button")].find(
         (item) => item.textContent === label,
@@ -131,13 +240,29 @@ function mount() {
     },
     dispose() {
       act(() => root.unmount());
+      registry.dispose();
     },
   };
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   harness.command.mockReset();
-  harness.alert.mockReset();
+  harness.focused = true;
+});
+
+it("opens the dedicated add-service page from the service list", async () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    await screen.click("Add Connect service");
+    expect(harness.dispatch).toHaveBeenCalledWith({
+      name: "SettingsConnectServiceNew",
+      params: { initialAddress: "" },
+    });
+    expect(harness.command).not.toHaveBeenCalled();
+  } finally {
+    screen.dispose();
+  }
 });
 
 it("scans a service reference, then waits for review and confirmation", async () => {
@@ -148,21 +273,29 @@ it("scans a service reference, then waits for review and confirmation", async ()
   };
   harness.scan = `${origin}/#kode-connect-service`;
   harness.command.mockResolvedValue(service);
-  const screen = mount();
+  const screen = mount(<ConnectServiceAddScreen route={{ params: undefined }} />);
   try {
-    await screen.click("Add Connect service");
     await screen.click("Scan QR code");
     await screen.click("Read QR");
     expect(harness.command).not.toHaveBeenCalled();
     await screen.click("Review service");
     expect(harness.command).toHaveBeenCalledWith("discover", { origin, platform: "mobile" });
-    expect(screen.container.textContent).toContain("Confirm service identity");
+    expect(screen.container.textContent).toContain("fixture-key");
+    expect(harness.command).toHaveBeenCalledTimes(1);
+    await screen.click("Back");
+    expect(
+      screen.container.querySelector<HTMLInputElement>(
+        'input[aria-label="Service address or host reference"]',
+      )?.value,
+    ).toBe(harness.scan);
+    await screen.click("Review service");
     await screen.click("Confirm and add");
     expect(harness.command).toHaveBeenCalledWith("add", {
       name: "new.example.test",
       service,
       platform: "mobile",
     });
+    expect(harness.dispatch).toHaveBeenCalledWith({ name: "SettingsConnectServices" });
   } finally {
     screen.dispose();
   }
@@ -170,16 +303,42 @@ it("scans a service reference, then waits for review and confirmation", async ()
 
 it("pastes a host reference and only shows matching authorized records", async () => {
   harness.clipboard = "https://connect.example.test/#kode-connect-environment=host-1";
-  const screen = mount();
+  const screen = mount(<ConnectServiceAddScreen route={{ params: undefined }} />);
   try {
-    await screen.click("Add Connect service");
     await screen.click("Paste");
     await screen.click("Find host");
+    expect(harness.command).not.toHaveBeenCalled();
+    expect(screen.registry.get(connectHostReferenceAtom)).toMatchObject({
+      environmentId: "host-1",
+    });
+    screen.render(<ConnectManagement />);
     expect(screen.container.textContent).toContain("First host");
     expect(screen.container.textContent).not.toContain("Second host");
-    expect(harness.command).not.toHaveBeenCalled();
     await screen.click("Show all services");
     expect(screen.container.textContent).toContain("Second host");
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("renames and removes through the native menu, with removal confirmation", async () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    await screen.click("Rename…");
+    expect(harness.prompt).toHaveBeenCalledWith(
+      expect.objectContaining({ initialValue: "Example Connect" }),
+    );
+    await act(async () => harness.prompt.mock.calls[0]![0].onConfirm("Renamed"));
+    expect(harness.command).toHaveBeenCalledWith("rename", {
+      id: "fixture-instance",
+      name: "Renamed",
+    });
+    harness.command.mockClear();
+    await screen.click("Remove service");
+    expect(harness.confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }));
+    expect(harness.command).not.toHaveBeenCalled();
+    await act(async () => harness.confirm.mock.calls[0]![0].onConfirm());
+    expect(harness.command).toHaveBeenCalledWith("remove", "fixture-instance");
   } finally {
     screen.dispose();
   }

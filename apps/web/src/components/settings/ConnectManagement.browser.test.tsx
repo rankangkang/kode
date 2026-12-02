@@ -3,12 +3,18 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
+import "~/index.css";
 
 const { commands } = vi.hoisted(() => ({
   commands: {
     discover: vi.fn(),
     add: vi.fn(),
     select: vi.fn(),
+    setEnabled: vi.fn(),
+    rename: vi.fn(),
+    refresh: vi.fn(),
+    signOut: vi.fn(),
+    remove: vi.fn(),
   },
 }));
 
@@ -110,4 +116,50 @@ it("a host reference only filters the signed-in directory, without connecting or
   await userEvent.click(page.getByRole("button", { name: "Show all services" }));
   await expect.element(page.getByText("Other host 0", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Host 1", { exact: true })).toBeVisible();
+});
+
+it("cancelling the add dialog keeps the list and starts with a blank form next time", async () => {
+  vi.clearAllMocks();
+  await using _screen = await render(<ConnectManagement />);
+  await userEvent.click(page.getByRole("button", { name: "Add Connect service" }));
+  await page.getByPlaceholder("https://connect.example.com").fill("https://new.example.test");
+  await page.getByRole("textbox", { name: "Name (optional)" }).fill("My test service");
+  await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Add Connect service" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Add Connect service" }));
+  await expect.element(page.getByPlaceholder("https://connect.example.com")).toHaveValue("");
+  await expect.element(page.getByRole("textbox", { name: "Name (optional)" })).toHaveValue("");
+  expect(commands.discover).not.toHaveBeenCalled();
+  expect(commands.add).not.toHaveBeenCalled();
+});
+
+it("keeps secondary service actions in the menu and uses dialogs for rename and removal", async () => {
+  vi.clearAllMocks();
+  await using _screen = await render(<ConnectManagement />);
+  const row = page.getByRole("region", { name: "Service 0", exact: true });
+  const menu = row.getByRole("button", { name: "More actions for Service 0" });
+  await expect.element(row.getByRole("switch", { name: "Switch off Service 0" })).toBeChecked();
+  expect(page.getByText("fixture-owner", { exact: true }).query()).toBeNull();
+  expect(row.getByRole("button", { name: "Remove service" }).query()).toBeNull();
+  await userEvent.click(menu);
+  await userEvent.click(page.getByRole("menuitem", { name: "Service details" }));
+  await expect.element(page.getByRole("dialog", { name: "Service details" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Close", exact: true }).first());
+  await userEvent.click(menu);
+  await userEvent.click(page.getByRole("menuitem", { name: "Rename…" }));
+  await expect.element(page.getByRole("dialog", { name: "Rename service" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Name" }).fill("Renamed");
+  await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+  expect(commands.rename).toHaveBeenCalledWith({ id: "0", name: "Renamed" });
+
+  await userEvent.click(menu);
+  await userEvent.click(page.getByRole("menuitem", { name: "Remove service" }));
+  await expect.element(page.getByRole("alertdialog")).toBeVisible();
+  expect(commands.remove).not.toHaveBeenCalled();
+  await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+  expect(commands.remove).not.toHaveBeenCalled();
+
+  await userEvent.click(row.getByRole("switch", { name: "Switch off Service 0" }));
+  expect(commands.setEnabled).toHaveBeenCalledWith({ id: "0", enabled: false });
 });

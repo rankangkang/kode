@@ -20,9 +20,7 @@ function SettingsConnectRoute() {
       <SettingsSection title={gt("Share a host")}>
         <SettingsRow
           title={gt("Host settings and device approval")}
-          description={gt(
-            "Manage your own host's Connect binding and device approvals in Sharing & access. A host reference is available once a binding is active.",
-          )}
+          description={gt("Manage host sharing, device approvals and the host QR code.")}
           control={
             <Button render={<Link to="/settings/access" />} size="sm" variant="outline">
               <T>Sharing & access</T>
