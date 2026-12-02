@@ -84,6 +84,8 @@ Kode desktop packaging also requires matching SSH runtime archives and checksums
 
 On macOS, set `CSC_NAME` in the ignored `.env.local` file to the name or team qualifier of your existing Developer ID Application certificate (without the `Developer ID Application:` prefix). The packager signs macOS builds by default when this is configured and fails if signing is unavailable. Keep the same Apple team and bundle identifier across updates so macOS retains the app's identity for privacy permissions. Use `--no-signed` only for disposable builds: ad-hoc signatures change with each build. The optional passkey provisioning profile is not needed for ordinary local signing. Notarization is configured separately for distribution.
 
+For a packaged app smoke test beside the installed app, keep `HOME` unchanged (macOS needs its login keychain) and point both `T3CODE_HOME` and `T3CODE_DESKTOP_APP_DATA_DIR` at separate test directories. `scripts/smoke-desktop-app.ts` does this automatically, so the packaged app does not compete for the installed app's Electron profile or backend state.
+
 ### Linux AppImage prerequisites
 
 Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):

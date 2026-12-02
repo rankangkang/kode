@@ -400,6 +400,7 @@ export const make = Effect.gen(function* () {
         }));
         continue;
       }
+      if (record.availability !== "online") continue;
       const entry = (yield* SubscriptionRef.get(registry.entries)).get(selection.environmentId);
       if (entry !== undefined) continue;
       yield* registry

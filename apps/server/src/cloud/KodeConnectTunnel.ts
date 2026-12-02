@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeHttp from "node:http";
-import { WebSocket as UndiciWebSocket } from "undici";
+import * as NodeModule from "node:module";
+import type * as Undici from "undici";
 import {
   KODE_CONNECT_PROOF_TTL_SECONDS,
   KODE_CONNECT_PROOF_TYPES,
@@ -33,6 +34,9 @@ import {
 import { EnvironmentSigningKey } from "./environmentKeys.ts";
 import * as KodeConnectHost from "./KodeConnectHost.ts";
 import { readKodeConnectBindings } from "./kodeConnectBindingState.ts";
+
+// The single-executable CLI loads its staged Undici dependency through require.
+const requireUndici = NodeModule.createRequire(import.meta.url);
 
 export const KODE_CONNECT_TUNNEL_FLAGS = {
   HTTP_DATA: 0x01,
@@ -178,6 +182,7 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   readonly authProof: string;
   readonly localPort: number;
 }) {
+  const { WebSocket: UndiciWebSocket } = requireUndici("undici") as typeof Undici;
   const ws = new UndiciWebSocket(input.tunnelUrl, {
     protocols: [KODE_CONNECT_TUNNEL_SUBPROTOCOL],
     headers: { authorization: `Bearer ${input.authProof}` },
@@ -185,7 +190,7 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   ws.binaryType = "arraybuffer";
 
   const httpStreams = new Map<number, NodeHttp.ClientRequest>();
-  const wsStreams = new Map<number, UndiciWebSocket>();
+  const wsStreams = new Map<number, Undici.WebSocket>();
   let opened = false;
   let missedPongs = 0;
 

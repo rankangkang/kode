@@ -223,9 +223,20 @@ export async function provePersistentRestart(f) {
     (await execute(p3.catalog.read)).selections.filter((s) => s.source.instanceId === "a").length,
     1,
   );
+  hostA.fault.blockService = true;
+  const identityRequests = hostA.fault.clientIdentityRequests;
   blockSessionA(false);
   await execute(getCurrent().connect.kodeConnect.refresh("a"));
+  const offline = await execute(SubscriptionRef.get(getCurrent().instances.state));
+  assert.equal(offline.get("a").environments.get(hostA.environmentId).availability, "offline");
+  await probe(hostB.environmentId);
+  assert(!(await entries()).has(hostA.environmentId));
+  assert((await execute(p3.catalog.read)).selections.some((s) => s.source.instanceId === "a"));
+  assert.equal(hostA.fault.clientIdentityRequests, identityRequests);
+  hostA.fault.blockService = false;
+  await execute(getCurrent().connect.kodeConnect.refresh("a"));
   await waitSaved(hostA.environmentId);
+  assert(hostA.fault.clientIdentityRequests > identityRequests);
   note(
     "P3: AS successfully rotated A's refresh while service session was interrupted; new refresh persisted before use, selection retained but no socket until fresh verification recovered; B/direct stayed connected",
   );

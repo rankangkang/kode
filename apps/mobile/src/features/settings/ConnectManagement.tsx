@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+} from "@t3tools/client-runtime/connection";
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import type { KodeConnectService } from "@t3tools/client-runtime/connect/v1";
 import { useNavigation } from "@react-navigation/native";
+import { Schema } from "effect";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Alert, View } from "react-native";
@@ -17,6 +22,9 @@ import {
   signInConnect,
 } from "../cloud/kodeConnectAuth";
 
+const isBlocked = Schema.is(ConnectionBlockedError);
+const isTransient = Schema.is(ConnectionTransientError);
+
 function ConnectActions({ instance }: { readonly instance: ConnectInstanceView }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -27,8 +35,13 @@ function ConnectActions({ instance }: { readonly instance: ConnectInstanceView }
     setBusy(true);
     try {
       await action();
-    } catch {
-      Alert.alert(gt("Connect service request failed"), gt("Check the service and sign in again."));
+    } catch (error) {
+      Alert.alert(
+        gt("Connect service request failed"),
+        isBlocked(error) || isTransient(error)
+          ? error.detail
+          : gt("Check the service and sign in again."),
+      );
     } finally {
       setBusy(false);
     }

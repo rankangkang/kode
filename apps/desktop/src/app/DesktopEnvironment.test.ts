@@ -72,4 +72,22 @@ describe("DesktopEnvironment", () => {
       assert.equal(production.stateDir, "/Users/alice/.kode/userdata");
     }),
   );
+
+  it.effect("isolates an explicit desktop data directory without changing HOME", () =>
+    Effect.gen(function* () {
+      const normal = yield* makeEnvironment();
+      const isolated = yield* makeEnvironment(
+        {},
+        {
+          T3CODE_HOME: "/tmp/kode-test",
+          T3CODE_DESKTOP_APP_DATA_DIR: "/tmp/kode-test/profile",
+        },
+      );
+
+      assert.equal(normal.appDataDirectory, "/Users/alice/Library/Application Support");
+      assert.equal(isolated.homeDirectory, "/Users/alice");
+      assert.equal(isolated.appDataDirectory, "/tmp/kode-test/profile");
+      assert.equal(isolated.stateDir, "/tmp/kode-test/userdata");
+    }),
+  );
 });

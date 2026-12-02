@@ -177,9 +177,10 @@ function retainServer(server) {
   });
 }
 function proxy(backendPort, virtualHost) {
-  const state = { blockService: false, blockClient: false };
+  const state = { blockService: false, blockClient: false, clientIdentityRequests: 0 };
   const server = httpsServer(tls, (request, response) => {
     const command = request.url.startsWith("/api/kode-connect/v1/command");
+    if (request.url === "/api/kode-connect/v1/identity") state.clientIdentityRequests++;
     if ((command && state.blockService) || (!command && state.blockClient)) {
       request.socket.destroy();
       return;
