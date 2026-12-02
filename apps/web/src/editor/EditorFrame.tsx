@@ -4,6 +4,7 @@ import {
   AuthFilesystemWriteScope,
   ReaderQueryKind,
   type EnvironmentId,
+  type KeybindingShortcut,
   type ProjectEntry,
   type ReaderLocation,
 } from "@t3tools/contracts";
@@ -11,7 +12,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Hash from "effect/Hash";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, use, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -27,7 +28,7 @@ import {
 import { toastManager } from "~/components/ui/toast";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { openCommandPalette } from "~/commandPaletteBus";
-import { useComposerHandleContext } from "~/composerHandleContext";
+import { SelectionQuoteContext } from "~/lib/selectionQuote";
 import { resolveDiffPathForWorkspace } from "~/diffFileActions";
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -68,7 +69,10 @@ import {
   symbolLocation,
   type EditorLocation,
 } from "./editorLocation";
-import { formatEditorSelection } from "./editorSelection";
+import {
+  formatEditorSelection,
+  SELECTION_EXCERPT_MAX_CHARS,
+} from "@t3tools/shared/selectionExcerpts";
 import { loadEditorHtml, mountEditor } from "./runtime";
 import { useReaderChanges } from "./workspaceChanges";
 import { useReaderWorkspace } from "./useReaderWorkspace";
@@ -134,13 +138,13 @@ interface EditorFrameProps {
   readonly activePaths: ReadonlyArray<string>;
   readonly workspaceMutationId: string | null;
   readonly preferences: EditorPreferences;
+  readonly quoteShortcuts: ReadonlyArray<KeybindingShortcut>;
   readonly onView: (location: EditorLocation) => void;
   readonly onJump: (source: EditorLocation, target: EditorLocation) => void;
   readonly onHistory: (direction: "back" | "forward") => void;
   readonly onShowNavigator: (mode: "files" | "search", query?: string) => void;
   readonly onDismissNavigator: () => void;
   readonly onCloseFile: () => void;
-  readonly onQuote: () => void;
   readonly onQuoteNew: (message: string) => Promise<boolean>;
   readonly onResults: (result: EditorSymbolResults) => void;
   readonly onComparison: (comparing: boolean, available: boolean) => void;
@@ -195,7 +199,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const diffLayout = useClientSettings((settings) => settings.diffLayout);
   const appearance = useRenderedAppearance();
   const { theme, themeHalves } = useTheme();
-  const composer = useComposerHandleContext();
+  const selectionContext = use(SelectionQuoteContext);
   const frame = useRef<HTMLIFrameElement>(null);
   const channel = useRef<MessagePort | null>(null);
   const abortQuery = useRef<AbortController | null>(null);
@@ -209,7 +213,11 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const refreshedDocument = useRef<SentEditorDocument | null>(null);
   const replacedGeneration = useRef<number | null>(null);
   const generation = useRef(0);
-  const quoteRequest = useRef<{ generation: number; destination: QuoteDestination } | null>(null);
+  const quoteRequest = useRef<{
+    generation: number;
+    destination: QuoteDestination;
+    owner: string | null;
+  } | null>(null);
   const createRuleRequest = useRef<{ generation: number } | null>(null);
   const ruleConfirmation = useRef<{
     readonly resolve: (confirmed: boolean) => void;
@@ -371,16 +379,16 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       !current ||
       current.path !== location?.path ||
       current.requestId !== props.requestId ||
-      (destination === "current" && !composer?.current)
+      (destination === "current" && !selectionContext?.composer.current)
     )
       return;
-    quoteRequest.current = { generation: current.generation, destination };
+    quoteRequest.current = {
+      generation: current.generation,
+      destination,
+      owner: selectionContext?.owner ?? null,
+    };
     channel.current?.postMessage({ type: "selection" });
   });
-  const focusComposer = () => {
-    props.onQuote();
-    requestAnimationFrame(() => composer?.current?.focusAtEnd());
-  };
   const formatForSave = useStableCallback((relativePath: string, contents: string) => {
     const port = channel.current;
     if (!port || !props.preferences.formatOnSave || contents.length > 1024 * 1024) {
@@ -794,18 +802,31 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       return;
     }
     if (payload.type === "selection" && quoteRequest.current?.generation === current.generation) {
-      const { destination } = quoteRequest.current;
+      const { destination, owner } = quoteRequest.current;
       quoteRequest.current = null;
+      if (destination === "current" && owner !== selectionContext?.owner) return;
       const coordinates = selectionCoordinates(viewport);
       if (destination === "current" && !coordinates && "value" in payload && payload.value === "") {
-        focusComposer();
+        selectionContext?.composer.current?.focusSelectionComposer();
+        return;
+      }
+      if (
+        coordinates &&
+        "value" in payload &&
+        (payload.value === null ||
+          (typeof payload.value === "string" && payload.value.length > SELECTION_EXCERPT_MAX_CHARS))
+      ) {
+        toastManager.add({
+          type: "info",
+          title: gt("Selection is too long to cite"),
+          description: gt("Shorten selection"),
+        });
         return;
       }
       if (
         !coordinates ||
         !("value" in payload) ||
         typeof payload.value !== "string" ||
-        payload.value.length > 64000 ||
         !payload.value ||
         !isEditorPath(sourcePath) ||
         (viewport.diffSide === "original" && !sourceRevision)
@@ -813,15 +834,13 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         toastManager.add({ type: "info", title: gt("Select code to add to chat.") });
         return;
       }
-      const selection = formatEditorSelection(
-        {
-          path: sourcePath,
-          ...coordinates,
-          ...(sourceRevision ? { revision: sourceRevision } : {}),
-        },
-        payload.value,
-      );
+      const location = {
+        path: sourcePath,
+        ...coordinates,
+        ...(sourceRevision ? { revision: sourceRevision } : {}),
+      };
       if (destination !== "current") {
+        const selection = formatEditorSelection(location, payload.value);
         const prompt =
           destination === "rule"
             ? `${gt("Draft a project rule based on this code.")}\n\n${selection}`
@@ -831,14 +850,15 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         }
         return;
       }
-      const draft = composer?.current;
-      const value = draft?.readSnapshot().value ?? "";
-      const prefix = value && !value.endsWith("\n") ? "\n" : "";
-      if (draft?.insertTextAtEnd(prefix + selection + "\n")) {
-        focusComposer();
-      } else {
+      if (!selectionContext?.composer.current) {
         toastManager.add({ type: "error", title: gt("Unable to add to chat") });
+        return;
       }
+      selectionContext.composer.current.addSelectionQuote(selectionContext.owner, {
+        kind: "excerpt",
+        selection: location,
+        text: payload.value,
+      });
       return;
     }
     if (
@@ -992,7 +1012,12 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     props.onComparison(comparing.current, Boolean(patch));
   });
   const sendPreferences = useStableCallback(() => {
-    channel.current?.postMessage({ type: "preferences", ...props.preferences, diffLayout });
+    channel.current?.postMessage({
+      type: "preferences",
+      ...props.preferences,
+      diffLayout,
+      quoteShortcuts: props.quoteShortcuts,
+    });
   });
   const sendPalette = useStableCallback(() => {
     const port = channel.current;
@@ -1096,7 +1121,12 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- supply the active document's current Git patch
   useEffect(sendPatch, [sendPatch, patch, basePath]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- apply editor settings in the sandbox without reloading it
-  useEffect(sendPreferences, [sendPreferences, props.preferences, diffLayout]);
+  useEffect(sendPreferences, [
+    sendPreferences,
+    props.preferences,
+    diffLayout,
+    props.quoteShortcuts,
+  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the sandbox palette in sync with the active Kode theme
   useEffect(sendPalette, [sendPalette, appearance, theme, themeHalves]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release models whose tabs were closed

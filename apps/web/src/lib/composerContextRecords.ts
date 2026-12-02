@@ -111,7 +111,7 @@ export function reviewCommentContextLabel(
   const rangeLabel = diffRange
     ? diffRangeLabel(diffRange[2]!, diffRange[3], diffRange[1] === "-", resolve)
     : comment.rangeLabel;
-  const sectionPullRequest = /^pull-request:(\d+)$/u.exec(comment.sectionId)?.[1];
+  const sectionPullRequest = /^(?:selection:)?pull-request:(\d+)$/u.exec(comment.sectionId)?.[1];
   const prefix = sectionPullRequest === undefined ? "" : `#${sectionPullRequest} `;
   return `${prefix}${basename(comment.filePath)} ${rangeLabel}`;
 }

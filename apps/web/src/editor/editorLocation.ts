@@ -1,11 +1,8 @@
 import { ReaderRevision, type ProjectContentMatch, type ReaderLocation } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-export const EditorPath = Schema.String.check(
-  Schema.isMaxLength(4096),
-  Schema.isPattern(/^(?![~/])(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!.*[\\:\0]).+$/),
-);
-export const isEditorPath = Schema.is(EditorPath);
+import { EditorPath } from "@t3tools/shared/selectionExcerpts";
+export { EditorPath, isEditorPath } from "@t3tools/shared/selectionExcerpts";
 
 const coordinate = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 export const EditorViewport = Schema.Struct({

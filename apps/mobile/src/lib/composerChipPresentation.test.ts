@@ -6,7 +6,9 @@ import type { MessageResolver } from "../i18n/messages";
 import {
   composerChipSizeSuffix,
   contextChipAccent,
+  contextChipIcon,
   contextChipPresentation,
+  messageContextChipVariables,
 } from "./composerChipPresentation";
 import {
   flattenThemeColor,
@@ -97,6 +99,21 @@ const BUILT_IN_THEMES = MOBILE_THEME_IDS.filter((id) => id !== "material-you").f
 describe("contextChipAccent", () => {
   it("draws one color per theme that reads at 5:1 in messages, replies and the composer", () => {
     for (const { name, theme } of BUILT_IN_THEMES) {
+      const messageVariables = messageContextChipVariables(theme);
+      expect(messageVariables["--color-message-chip-mention"]).toBe(
+        contextChipAccent(
+          contextChipPresentation("mention").accent,
+          theme,
+          theme["--color-foreground"],
+        ),
+      );
+      expect(messageVariables["--color-message-chip-citation"]).toBe(
+        contextChipAccent(
+          contextChipPresentation("citation").accent,
+          theme,
+          theme["--color-foreground"],
+        ),
+      );
       for (const accent of CHIP_ACCENTS) {
         const shown = contextChipAccent(accent, theme, theme["--color-md-body"])!;
         for (const { surface, text } of chipSurfaces(theme)) {
@@ -116,6 +133,9 @@ describe("contextChipAccent", () => {
       "--color-user-bubble": "#6750a4",
       "--color-user-bubble-foreground": "#ffffff",
     };
+    for (const accent of Object.values(messageContextChipVariables(theme))) {
+      expect(contrastRatio(accent, theme["--color-user-bubble"])).toBeGreaterThanOrEqual(5);
+    }
     for (const { surface, text } of chipSurfaces(theme)) {
       for (const accent of CHIP_ACCENTS) {
         const shown = contextChipAccent(accent, theme, text)!;
@@ -134,6 +154,17 @@ describe("contextChipAccent", () => {
 });
 
 describe("contextChipPresentation", () => {
+  it("keeps file excerpts and text excerpts visually distinct in the composer and messages", () => {
+    const path = "src/selection.ts";
+    const file = contextChipPresentation("excerpt", { path });
+    const quote = contextChipPresentation("excerpt", { kind: "excerpt" });
+
+    expect(file).toEqual(contextChipPresentation("mention"));
+    expect(contextChipIcon(file, path)).toEqual({ kind: "file", name: "typescript" });
+    expect(quote).toEqual(contextChipPresentation("citation"));
+    expect(contextChipIcon(quote, "")).toEqual({ kind: "chip", name: "message-circle" });
+  });
+
   it("draws a mentioned machine as a machine, not the generic file chip", () => {
     expect(contextChipPresentation("environment")).toEqual({ accent: "#3f9a4f", icon: "server" });
   });

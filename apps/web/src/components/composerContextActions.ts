@@ -1,6 +1,6 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { createContext, type MouseEvent } from "react";
-import type { EditorSelection } from "~/editor/editorSelection";
+import type { EditorSelection } from "@t3tools/shared/selectionExcerpts";
 
 export interface ComposerContextActions {
   environmentId: EnvironmentId | null;

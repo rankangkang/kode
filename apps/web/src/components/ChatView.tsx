@@ -70,6 +70,13 @@ import { cancelHeldComposerSend, useComposerSendHeld } from "./chat/preparingCom
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
+import {
+  readAssistantSelection,
+  readRegisteredSelection,
+  selectionSourceFocus,
+  SelectionQuoteContext,
+} from "../lib/selectionQuote";
+import { SelectionQuoteOverlay } from "./chat/SelectionQuoteActions";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import * as Schema from "effect/Schema";
 import {
@@ -148,7 +155,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -260,7 +267,7 @@ import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useWorktreeRepositoryChoices } from "../hooks/useWorktreeRepositoryChoices";
 import { useRememberedWorktreeRepositories } from "../worktreeRepositoryChoiceStore";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
-import { isPreviewFocused } from "../lib/previewFocus";
+import { previewShortcutFocusContext } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { draftModelSelectionApplies, threadHasStarted } from "../lib/chatThreadActions";
 import {
@@ -1845,6 +1852,7 @@ export default function ChatView(props: ChatViewProps) {
   };
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const hiddenThread = use(HiddenThreadContext);
   const chatOnlySidebar =
     settings.stackedThreadSidebarChatOnly &&
     stackedRightPanel &&
@@ -2998,28 +3006,41 @@ export default function ChatView(props: ChatViewProps) {
     setTerminalUiLaunchContext(null);
   }
 
-  const getShortcutContext = (eventTarget: EventTarget | null = document.activeElement) => ({
-    terminalFocus: getTerminalFocusOwner() !== null,
+  const draftShortcutState = useComposerDraftStore(
+    useShallow((store) => {
+      const prompt = store.getComposerDraft(composerDraftTarget)?.prompt ?? "";
+      return {
+        empty: prompt.trim().length === 0,
+        requiresModifier: composerRequiresModifier(settings.sendShortcut, prompt),
+      };
+    }),
+  );
+  // A queued-message edit or a question's answer owns the composer even when its text is empty.
+  const canBeEmptyComposer =
+    !queuedRunEdit.isEditing && pendingUserInputs.length === 0 && !composerHasNonPromptContent;
+  const shortcutState = {
     terminalOpen: Boolean(terminalUiState.terminalOpen),
-    previewFocus: isPreviewFocused(),
     previewOpen: previewPanelOpen,
     rightPanelOpen,
+    draftThreadRoute: routeKind === "draft",
+    turnRunning: phase === "running" || phase === "connecting",
+    composerEmpty: canBeEmptyComposer && draftShortcutState.empty,
+    composerRequiresModifier: draftShortcutState.requiresModifier,
+    isWeb: !isElectron,
+    isDesktop: isElectron,
+  };
+  const getShortcutContext = (eventTarget: EventTarget | null = document.activeElement) => ({
+    ...shortcutState,
+    terminalFocus: getTerminalFocusOwner() !== null,
+    ...previewShortcutFocusContext(),
     editableFocus: isEditableFocused(eventTarget),
+    selectionSourceFocus: selectionSourceFocus(eventTarget, composerDraftTargetKey),
     modelPickerOpen: composerRef.current?.isModelPickerOpen() ?? false,
     composerFocus:
       document.activeElement?.getAttribute("data-testid") === "composer-editor" &&
       isInSideChatPane(document.activeElement) === embedded,
-    draftThreadRoute: routeKind === "draft",
-    turnRunning: phase === "running" || phase === "connecting",
-    // A queued-message edit or a question's answer owns the composer even when its text is empty.
-    composerEmpty:
-      !queuedRunEdit.isEditing &&
-      pendingUserInputs.length === 0 &&
-      !composerHasNonPromptContent &&
-      promptRef.current.trim().length === 0,
+    composerEmpty: canBeEmptyComposer && promptRef.current.trim().length === 0,
     composerRequiresModifier: composerRequiresModifier(settings.sendShortcut, promptRef.current),
-    isWeb: !isElectron,
-    isDesktop: isElectron,
   });
   const getShortcutContextStable = useStableCallback(getShortcutContext);
   const timelineSkills = activeProviderStatus
@@ -3040,7 +3061,7 @@ export default function ChatView(props: ChatViewProps) {
   });
 
   useChatShortcuts({
-    enabled: activeThreadId !== null && !backgroundThread,
+    enabled: activeThreadId !== null && !hiddenThread && (!backgroundThread || embedded),
     embedded,
     composerElement: composerOverlayElement,
     keybindings,
@@ -3063,6 +3084,40 @@ export default function ChatView(props: ChatViewProps) {
       },
       "thread.copyReference": ({ event }) => {
         if (!event.repeat) copyActiveThreadReference();
+      },
+      "composer.addSelection": ({ event, terminalFocusOwner }) => {
+        if (terminalFocusOwner || event.isComposing || event.keyCode === 229) return false;
+        if (event.repeat) return;
+        const composer = composerRef.current;
+        if (!composer) return false;
+        const captured =
+          readRegisteredSelection(composerDraftTargetKey, event.target) ??
+          readAssistantSelection(activeThreadRef, event.target);
+        if (captured) {
+          if (composer.addSelectionQuote(composerDraftTargetKey, captured.quote))
+            captured.clear?.();
+          return;
+        }
+        if (
+          isEditableFocused(event.target) &&
+          !selectionSourceFocus(event.target, composerDraftTargetKey)
+        )
+          return false;
+        if (document.getSelection()?.toString().trim()) {
+          toastManager.add({
+            type: "info",
+            title: gt("Unable to add to chat"),
+            description: gt("Select text within one content source."),
+          });
+          return;
+        }
+        if (
+          event.target instanceof Element &&
+          event.target.closest('[role="alertdialog"], [role="dialog"]') &&
+          !workspaceLayoutElement?.contains(event.target)
+        )
+          return false;
+        composer.focusSelectionComposer();
       },
       "chat.find": () => {
         if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)
@@ -4462,7 +4517,17 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <SelectionQuoteContext
+        value={{
+          owner: composerDraftTargetKey,
+          composer: composerRef,
+          shortcutState,
+          getShortcutContext: getShortcutContextStable,
+        }}
+      >
+        {content}
+        <SelectionQuoteOverlay root={workspaceLayoutElement} />
+      </SelectionQuoteContext>
     </FileMetadataThreadProvider>
   );
 }

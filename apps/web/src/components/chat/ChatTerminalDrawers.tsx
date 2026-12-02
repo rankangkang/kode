@@ -30,7 +30,7 @@ interface ChatTerminalDrawersProps {
   readonly newShortcutLabel: string | undefined;
   readonly closeShortcutLabel: string | undefined;
   readonly keybindings: ResolvedKeybindingsConfig;
-  readonly onAddTerminalContext: (selection: TerminalContextSelection) => void;
+  readonly onAddTerminalContext: (selection: TerminalContextSelection | null) => boolean;
 }
 
 /**

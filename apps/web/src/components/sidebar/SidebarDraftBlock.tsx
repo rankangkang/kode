@@ -15,7 +15,7 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useShallow } from "zustand/react/shallow";
-import { editorSelectionsToPlainText } from "~/editor/editorSelection";
+import { editorSelectionsToPlainText } from "@t3tools/shared/selectionExcerpts";
 import { terminalContextDisplayLabels } from "~/lib/terminalContext";
 import { cn } from "~/lib/utils";
 import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";

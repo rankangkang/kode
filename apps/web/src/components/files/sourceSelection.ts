@@ -1,3 +1,54 @@
+import { isEditorPath } from "~/editor/editorLocation";
+import type { SelectionExcerpt } from "@t3tools/shared/selectionExcerpts";
+
+/** Line and column are 1-based. `end` is exclusive, matching a caret after the selection. */
+export function editorPointsForTextRange(
+  text: string,
+  start: number,
+  end: number,
+  cachedStarts?: readonly number[],
+): { text: string; start: [number, number]; end: [number, number] } | null {
+  if (end <= start || start < 0 || end > text.length) return null;
+  const selected = text.slice(start, end);
+  if (selected.trim().length === 0) return null;
+  const starts = cachedStarts ?? lineStarts(text);
+  const point = (offset: number): [number, number] => {
+    const line = lineAt(starts, offset);
+    return [line + 1, offset - starts[line]! + 1];
+  };
+  return { text: selected, start: point(start), end: point(end) };
+}
+
+type EditorRange = {
+  start: { line: number; character: number };
+  end: { line: number; character: number };
+};
+
+export function excerptForEditorRange(text: string, range: EditorRange, starts = lineStarts(text)) {
+  const offset = ({ line, character }: { line: number; character: number }) => {
+    const start = starts[line];
+    if (start === undefined || character < 0) return -1;
+    const next = starts[line + 1];
+    const end =
+      next === undefined ? text.length : text.startsWith("\r\n", next - 2) ? next - 2 : next - 1;
+    return start + character <= end ? start + character : -1;
+  };
+  return editorPointsForTextRange(text, offset(range.start), offset(range.end), starts);
+}
+
+/** Host files and attachments may not have a valid workspace-relative editor path. */
+export function fileSelectionExcerpt(
+  path: string,
+  excerpt: { start: [number, number]; end: [number, number] },
+): SelectionExcerpt {
+  const fallback = {
+    kind: "excerpt" as const,
+    label: (path.split("/").at(-1) || path).slice(0, 200),
+    source: path.slice(0, 4096),
+  };
+  return isEditorPath(path) ? { path, start: excerpt.start, end: excerpt.end } : fallback;
+}
+
 interface Point {
   readonly node: Node;
   readonly offset: number;
@@ -21,6 +72,17 @@ function lineStarts(text: string) {
   const starts = [0];
   for (const match of text.matchAll(/\r\n|\r|\n/g)) starts.push(match.index + match[0].length);
   return starts;
+}
+
+function lineAt(starts: readonly number[], offset: number) {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (starts[middle]! <= offset) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 
 function sameRange(a: StaticRange | undefined, b: StaticRange | undefined) {
@@ -77,17 +139,6 @@ export class SourceSelection {
     return this.#text.startsWith("\r\n", next - 2) ? next - 2 : next - 1;
   }
 
-  #lineAt(offset: number) {
-    let low = 0;
-    let high = this.#starts.length - 1;
-    while (low < high) {
-      const middle = (low + high + 1) >> 1;
-      if (this.#starts[middle]! <= offset) low = middle;
-      else high = middle - 1;
-    }
-    return low;
-  }
-
   #mounted(root: ShadowRoot): Mounted | undefined {
     const rows = root.querySelectorAll<HTMLElement>("[data-line]");
     const first = rows[0];
@@ -133,7 +184,7 @@ export class SourceSelection {
 
   #pointAt(offset: number, mounted: Mounted): Point {
     const clamped = Math.max(mounted.start, Math.min(offset, mounted.end));
-    const line = this.#lineAt(clamped);
+    const line = lineAt(this.#starts, clamped);
     const row = mounted.rows[line - mounted.firstLine];
     if (!row) return { node: mounted.rows[0]!, offset: 0 };
     let column = clamped - this.#starts[line]!;
@@ -284,6 +335,31 @@ export class SourceSelection {
     this.#pressed = false;
     this.#clicking = false;
     this.#draw(root, mounted);
+  }
+
+  /**
+   * The selected span as editor coordinates. End is the caret after the selection, so a
+   * selection that finishes on a line break starts the next line at column 1.
+   */
+  excerpt(root: ShadowRoot, text: string, options?: { preserveVirtualSelection?: boolean }) {
+    this.#use(text);
+    if (options?.preserveVirtualSelection === false) {
+      this.#ends = undefined;
+      this.#parked = undefined;
+    }
+    const mounted = this.#read(root, false);
+    if (!mounted || !this.#ends) return null;
+    return editorPointsForTextRange(
+      this.#text,
+      Math.min(this.#ends.anchor, this.#ends.focus),
+      Math.max(this.#ends.anchor, this.#ends.focus),
+      this.#starts,
+    );
+  }
+
+  excerptForEditorRange(text: string, range: EditorRange) {
+    this.#use(text);
+    return excerptForEditorRange(text, range, this.#starts);
   }
 
   /** The text to copy when the browser's own copy would miss part of it, else `undefined`. */

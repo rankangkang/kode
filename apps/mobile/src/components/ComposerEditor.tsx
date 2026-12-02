@@ -14,7 +14,9 @@ import {
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
+import { collectSelectionExcerpts } from "@t3tools/shared/selectionExcerpts";
 import { AssistantCitationSheet } from "./AssistantCitationSheet";
+import { SelectionExcerptSheet } from "./SelectionExcerptSheet";
 import { ComposerEditor as NativeComposerEditor } from "../native/T3ComposerEditor";
 import type { ComposerEditorProps as NativeComposerEditorProps } from "../native/T3ComposerEditor";
 import {
@@ -193,6 +195,7 @@ export function ComposerEditor({
   const selectedCitation = selected
     ? collectAssistantCitations(selected.source)[0]?.citation
     : undefined;
+  const selectedExcerpt = selected ? collectSelectionExcerpts(selected.source)[0] : undefined;
   const selectedSkillName = selected?.source.match(/^\p{Sc}(.+)$/u)?.[1];
   const selectedSkill = selectedSkillName
     ? props.skills?.find((skill) => skill.name === selectedSkillName)
@@ -305,6 +308,13 @@ export function ComposerEditor({
                   )
               : undefined
           }
+        />
+      ) : null}
+      {selectedExcerpt ? (
+        <SelectionExcerptSheet
+          {...selectedExcerpt}
+          onClose={() => setSelected(null)}
+          onRemove={removeSelected}
         />
       ) : null}
       {selected && (selectedReference || selectedSkill) ? (

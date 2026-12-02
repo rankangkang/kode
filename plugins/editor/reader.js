@@ -1,4 +1,5 @@
 import * as monaco from "./editor.js";
+import { matchesKeybindingShortcut } from "@t3tools/shared/keybindingMatching";
 import { PasteAction } from "monaco-editor/editor/contrib/clipboard/browser/clipboard.js";
 import { workspaceModels } from "./previewModels.js";
 import { SymbolNavigationAction } from "monaco-editor/editor/contrib/gotoSymbol/browser/goToCommands.js";
@@ -58,6 +59,9 @@ const defaultPreferences = {
   formatOnSave: false,
 };
 let preferences = { ...defaultPreferences };
+let quoteShortcuts = [
+  { key: "l", modKey: true, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false },
+];
 let saveInProgress = false;
 let palette;
 let enabledLanguageTools = true;
@@ -898,7 +902,6 @@ function registerReaderMenu() {
     5,
     hasSelection,
     (editor) => requestQuote("chat", editor),
-    [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL],
   );
   action(
     "kode.addSymbolToChat",
@@ -1385,6 +1388,24 @@ document.querySelector("#back").onclick = () =>
 document.addEventListener(
   "keydown",
   (e) => {
+    if (
+      !e.isComposing &&
+      e.keyCode !== 229 &&
+      doc &&
+      activeEditor()?.hasTextFocus() &&
+      !e.target.closest(".find-widget, .quick-input-widget, .peekview-widget")
+    ) {
+      const current = quoteShortcuts.some((shortcut) =>
+        matchesKeybindingShortcut(e, shortcut, navigator.platform),
+      );
+      const newChat = (e.ctrlKey || e.metaKey) && e.code === "KeyL" && e.shiftKey && !e.altKey;
+      if (current || newChat) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) requestQuote(current ? "chat" : "new");
+        return;
+      }
+    }
     if ((e.metaKey || e.ctrlKey) && e.code === "KeyW" && !e.shiftKey && !e.altKey && doc) {
       e.preventDefault();
       e.stopPropagation();
@@ -1402,20 +1423,6 @@ document.addEventListener(
       e.preventDefault();
       e.stopPropagation();
       void saveDocument();
-      return;
-    }
-    if (
-      (e.ctrlKey || e.metaKey) &&
-      e.code === "KeyL" &&
-      !e.altKey &&
-      !e.repeat &&
-      doc &&
-      activeEditor()?.hasTextFocus() &&
-      !e.target.closest(".find-widget, .quick-input-widget, .peekview-widget")
-    ) {
-      e.preventDefault();
-      e.stopPropagation();
-      requestQuote(e.shiftKey ? "new" : "chat");
       return;
     }
     if (
@@ -1490,6 +1497,7 @@ port.onmessage = ({ data }) => {
   if (data.type === "syncEdits") port.postMessage({ type: "editsSynced", id: data.id });
   else if (data.type === "formatForSave") void handleFormatForSave(data);
   else if (data.type === "preferences") {
+    if (Array.isArray(data.quoteShortcuts)) quoteShortcuts = data.quoteShortcuts;
     applyPreferences(data);
     if (data.diffLayout === "stacked" || data.diffLayout === "split") {
       applyComparisonLayout(data.diffLayout);

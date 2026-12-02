@@ -259,6 +259,38 @@ describe("provider projection", () => {
     expect(captured).not.toContain("assistant_citations");
   });
 
+  it("preserves excerpt contents while expanding references outside the excerpt", () => {
+    const citation = serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("env"),
+      threadId: ThreadId.make("thread"),
+      messageId: MessageId.make("message"),
+      text: "Example response",
+      start: 0,
+      end: 16,
+      prefix: "",
+      suffix: "",
+    });
+    const link = "[example](t3-context://v1/file/demo)";
+    const excerpt = [
+      '~~~~text kode-selection {"kind":"excerpt","label":"Example","source":"tool:example"}',
+      citation,
+      link,
+      "~~~",
+      "~~~~",
+    ].join("\n");
+    for (const prefix of ["", "```md\nUnfinished draft\n"]) {
+      const text = prefix + excerpt;
+      expect(projectComposerContextForProvider({ text, records: [] })).toBe(text);
+      const projected = projectComposerContextForProvider({
+        text: text + "\n" + citation + "\n" + link,
+        records: [],
+      });
+      expect(projected).toContain(text + "\n[assistant-quote-1]\n[File: example; ref=demo]");
+      expect(projected).toContain('<context kind="file" id="demo" unavailable="true"/>');
+    }
+  });
+
   it("uses the payload kind when a reference disagrees with its record", () => {
     const projected = projectComposerContextForProvider({
       text: "[log](t3-context://v1/image/ctx_t)",
