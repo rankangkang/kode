@@ -9,8 +9,12 @@ import * as ServerConfig from "./config.ts";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import { KnownWorkspaces } from "./workspace/KnownWorkspaces.ts";
 import { makeReaderLanguageSession } from "./readerLanguage.ts";
+import * as ReaderLanguageServers from "./readerLanguageServers.ts";
+import { ServerSettingsService } from "./serverSettings.ts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
 
 const testLayer = Layer.mergeAll(
   VcsProcess.layer,
@@ -23,8 +27,12 @@ const testLayer = Layer.mergeAll(
       }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
   }),
   ServerConfig.layerTest(".", { prefix: "reader-snapshot-config-" }),
+  Layer.mock(ServerSettingsService)({ getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS) }),
   Layer.mock(KnownWorkspaces)({ assertContains: () => Effect.void }),
 ).pipe(Layer.provideMerge(NodeServices.layer));
+
+const makeSession = (connectionScope?: Scope.Scope) =>
+  makeReaderLanguageSession(connectionScope).pipe(Effect.provide(ReaderLanguageServers.layer));
 
 it.live("reads a deleted caller and resolves its definition against the pinned commit", () =>
   Effect.gen(function* () {
@@ -51,7 +59,7 @@ it.live("reads a deleted caller and resolves its definition against the pinned c
     );
     yield* fs.remove(cwd + "/caller.ts");
     yield* fs.writeFileString(cwd + "/lib.ts", "export const changed = true;");
-    const session = yield* makeReaderLanguageSession();
+    const session = yield* makeSession();
     const doc = yield* session.read({ cwd, path: "caller.ts", revision: "HEAD" });
     assert.strictEqual(doc.contents, contents);
     const locations = yield* session.query({
@@ -69,6 +77,61 @@ it.live("reads a deleted caller and resolves its definition against the pinned c
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
+it.live("applies changes to an active custom server without reconnecting the editor", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const executable = yield* HostProcess.ExecutablePath;
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    yield* fs.writeFileString(path.join(cwd, "first.py"), "def first(): pass");
+    yield* fs.writeFileString(path.join(cwd, "entry.demo"), "first()");
+    const fixture = yield* path.fromFileUrl(
+      new URL("./readerLanguageServer.fixture.mjs", import.meta.url),
+    );
+    const custom = {
+      kind: "custom" as const,
+      enabled: true,
+      name: "Test custom server",
+      languageId: "python",
+      extensions: [".demo"],
+      command: executable,
+      args: [fixture],
+    };
+    let current: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      editorLanguageServers: { "custom-demo": custom },
+    };
+    yield* Effect.gen(function* () {
+      const connectionScope = yield* Effect.scope;
+      const session = yield* Effect.scoped(makeSession(connectionScope));
+      const request = { cwd, path: "entry.demo", kind: "definition" as const, line: 1, column: 2 };
+      assert.strictEqual((yield* session.query(request))[0]?.path, "first.py");
+      current = {
+        ...current,
+        editorLanguageServers: { "custom-demo": { ...custom, enabled: false } },
+      };
+      assert.include(
+        (yield* Effect.flip(session.query(request))).message,
+        "No enabled language server",
+      );
+      current = { ...current, editorLanguageServers: { "custom-demo": custom } };
+      assert.strictEqual((yield* session.query(request))[0]?.path, "first.py");
+      current = {
+        ...current,
+        editorLanguageServers: {
+          "custom-demo": { ...custom, command: path.join(cwd, "missing-server") },
+        },
+      };
+      assert.include((yield* Effect.flip(session.query(request))).message, "was not found");
+    }).pipe(
+      Effect.provide(
+        Layer.mock(ServerSettingsService)({ getSettings: Effect.sync(() => current) }),
+      ),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
 it.live("queries clean documents by version and uses the requesting client's unsaved text", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -76,7 +139,7 @@ it.live("queries clean documents by version and uses the requesting client's uns
     const contents = "export function first(){}\nexport function second(){}\nfirst();";
     yield* fs.writeFileString(cwd + "/entry.ts", contents);
     yield* fs.writeFileString(cwd + "/tsconfig.json", "{}");
-    const session = yield* makeReaderLanguageSession();
+    const session = yield* makeSession();
     const request = { cwd, path: "entry.ts", kind: "definition" as const, line: 3, column: 2 };
     const clean = yield* session.query({ ...request, contentHash: Hash.string(contents) });
     assert.strictEqual(clean[0]?.line, 1);
@@ -115,7 +178,7 @@ it.live(
         new URL("./readerLanguageServer.fixture.mjs", import.meta.url),
       );
       yield* Effect.gen(function* () {
-        const session = yield* makeReaderLanguageSession();
+        const session = yield* makeSession();
         const tsRequest = {
           cwd,
           path: "entry.ts",

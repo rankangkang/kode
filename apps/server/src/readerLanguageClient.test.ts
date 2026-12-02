@@ -120,3 +120,44 @@ it("retries navigation once when the server finishes its initial index", async (
     await NodeFSP.rm(root, { force: true, recursive: true });
   }
 });
+
+it("contains an external language server exiting during navigation", async () => {
+  const root = await NodeFSP.realpath(
+    await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "reader-exit-")),
+  );
+  const client = startReaderLanguageClient(
+    {
+      command: HostProcess.ExecutablePath.defaultValue(),
+      args: [NodeURL.fileURLToPath(new URL("./readerLanguageServer.fixture.mjs", import.meta.url))],
+      shell: false,
+    },
+    root,
+    {
+      platform: HostProcess.Platform.defaultValue(),
+      initializationOptions: { exitOnOpen: true },
+    },
+  );
+  try {
+    const path = NodePath.join(root, "entry.py");
+    await NodeFSP.writeFile(path, "first()");
+    await expect(
+      client.query(
+        {
+          cwd: root,
+          path: "entry.py",
+          kind: "definition",
+          line: 1,
+          column: 2,
+          contents: "first()",
+        },
+        path,
+        "python",
+        AbortSignal.timeout(15000),
+      ),
+    ).rejects.toThrow();
+    expect(client.isDisposed()).toBe(true);
+  } finally {
+    client.dispose();
+    await NodeFSP.rm(root, { force: true, recursive: true });
+  }
+});

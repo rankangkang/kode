@@ -1590,6 +1590,17 @@ export function createServerEnvironmentAtoms<R, E>(
     scheduler: configScheduler,
     concurrency: configConcurrency,
   });
+  const readerLanguageSettingsSignal = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      JSON.stringify(get(settingsValueAtom(environmentId))?.editorLanguageServers ?? {}),
+    ),
+  );
+  const readerLanguageServers = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:editor:language-servers",
+    tag: WS_METHODS.editorLanguageServers,
+    staleTimeMs: 30_000,
+    refreshTrigger: ({ environmentId }) => readerLanguageSettingsSignal(environmentId),
+  });
 
   return {
     configValueAtom,
@@ -1601,10 +1612,13 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:editor:blame",
       tag: WS_METHODS.editorBlame,
     }),
-    readerLanguageServers: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:editor:language-servers",
-      tag: WS_METHODS.editorLanguageServers,
-      staleTimeMs: 30_000,
+    readerLanguageServers,
+    manageReaderLanguageServerInstallation: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:editor:manage-language-server-installation",
+      tag: WS_METHODS.editorManageLanguageServerInstallation,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+      onSettled: ({ environmentId }, registry) =>
+        Effect.sync(() => registry.refresh(readerLanguageServers({ environmentId, input: {} }))),
     }),
     queryReaderLanguage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:editor:language-query",

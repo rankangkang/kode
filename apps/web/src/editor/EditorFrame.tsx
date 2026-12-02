@@ -985,7 +985,10 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       type: "languageNavigation",
       allowed: canNavigate,
       extended: extendedLanguageNavigation && canRunLanguageServers,
-      extensions: languageServers.data?.servers.flatMap((server) => server.extensions) ?? [],
+      extensions:
+        languageServers.data?.navigationExtensions ??
+        languageServers.data?.servers.flatMap((server) => server.extensions) ??
+        [],
     });
   });
   const sendPaths = useStableCallback(() => {

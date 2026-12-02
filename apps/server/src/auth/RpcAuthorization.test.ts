@@ -119,7 +119,12 @@ it("requires operate permission for tool updates even alongside a read-only chec
 
 it.effect("requires terminal permission for non-TypeScript language servers", () =>
   Effect.gen(function* () {
-    const tested = [WS_METHODS.editorQueryLanguage, WS_METHODS.editorLanguageServers] as const;
+    const tested = [
+      WS_METHODS.editorQueryLanguage,
+      WS_METHODS.editorLanguageServers,
+      WS_METHODS.editorManageLanguageServerInstallation,
+      WS_METHODS.serverUpdateSettings,
+    ] as const;
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
         (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
@@ -127,6 +132,8 @@ it.effect("requires terminal permission for non-TypeScript language servers", ()
       ),
     );
     const queried: string[] = [];
+    let installed = false;
+    let saved = false;
     const handlers = Layer.mergeAll(
       group.toLayerHandler(WS_METHODS.editorQueryLanguage, (input) =>
         Effect.sync(() => {
@@ -135,6 +142,17 @@ it.effect("requires terminal permission for non-TypeScript language servers", ()
         }),
       ),
       group.toLayerHandler(WS_METHODS.editorLanguageServers, () => Effect.succeed({ servers: [] })),
+      group.toLayerHandler(WS_METHODS.editorManageLanguageServerInstallation, () =>
+        Effect.sync(() => {
+          installed = true;
+        }),
+      ),
+      group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
+        Effect.sync(() => {
+          saved = true;
+          return DEFAULT_SERVER_SETTINGS;
+        }),
+      ),
     );
     const request = { cwd: "/project", line: 1, column: 1, kind: "definition" as const };
     const reader = yield* RpcTest.makeClient(group).pipe(
@@ -160,6 +178,44 @@ it.effect("requires terminal permission for non-TypeScript language servers", ()
     );
     yield* operator[WS_METHODS.editorQueryLanguage]({ ...request, path: "app.py" });
     expect(queried).toEqual(["app.tsx", "app.py"]);
+    const install = { presetId: "php", action: "install" } as const;
+    const patch = {
+      editorLanguageServers: { python: { kind: "preset", enabled: false } },
+    } as const;
+    expect(
+      yield* operator[WS_METHODS.editorManageLanguageServerInstallation](install).pipe(Effect.flip),
+    ).toMatchObject({
+      requiredPermission: AuthSettingsWriteScope,
+    });
+    const settingsOnly = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.mergeAll(handlers, RpcAuthorization.layer([AuthSettingsWriteScope]))),
+    );
+    expect(
+      yield* settingsOnly[WS_METHODS.editorManageLanguageServerInstallation](install).pipe(
+        Effect.flip,
+      ),
+    ).toMatchObject({
+      requiredPermission: AuthTerminalOperateScope,
+    });
+    expect(
+      yield* settingsOnly[WS_METHODS.serverUpdateSettings]({ patch }).pipe(Effect.flip),
+    ).toMatchObject({
+      requiredPermission: AuthTerminalOperateScope,
+    });
+    expect(installed).toBe(false);
+    expect(saved).toBe(false);
+    const manager = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          handlers,
+          RpcAuthorization.layer([AuthSettingsWriteScope, AuthTerminalOperateScope]),
+        ),
+      ),
+    );
+    yield* manager[WS_METHODS.editorManageLanguageServerInstallation](install);
+    yield* manager[WS_METHODS.serverUpdateSettings]({ patch });
+    expect(installed).toBe(true);
+    expect(saved).toBe(true);
   }),
 );
 

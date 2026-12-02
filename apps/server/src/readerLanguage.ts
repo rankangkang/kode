@@ -1,4 +1,9 @@
 import * as Hash from "effect/Hash";
+import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
+import { resolveSpawnCommand, type ResolvedSpawnCommand } from "@t3tools/shared/shell";
+import { ServerConfig } from "./config.ts";
 import { WorkspaceFileSystem } from "./workspace/WorkspaceFileSystem.ts";
 import { makeReaderSnapshots } from "./readerSnapshot.ts";
 import {
@@ -18,32 +23,36 @@ import * as Schema from "effect/Schema";
 import { makeIsServerInternalPath } from "./auth/serverInternalPaths.ts";
 import { KnownWorkspaces } from "./workspace/KnownWorkspaces.ts";
 import { startReaderLanguageClient, workspaceRelativePath } from "./readerLanguageClient.ts";
-import { makeReaderLanguageRegistry, type LanguageServer } from "./readerLanguageServers.ts";
+import { ReaderLanguageRegistry, type LanguageServer } from "./readerLanguageServers.ts";
 
 const isEditorRequestError = Schema.is(EditorRequestError);
 
-export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")(function* () {
+export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")(function* (
+  connectionScope?: Scope.Scope,
+) {
   const known = yield* KnownWorkspaces;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const internal = yield* makeIsServerInternalPath;
-  const languages = yield* makeReaderLanguageRegistry();
+  const languages = yield* ReaderLanguageRegistry;
+  const config = yield* ServerConfig;
   const lock = yield* Semaphore.make(1);
   let active:
     | {
         root: string;
         server: LanguageServer;
-        command: string;
+        launch: ResolvedSpawnCommand;
+        scope: Scope.Closeable;
         client: ReturnType<typeof startReaderLanguageClient>;
       }
     | undefined;
-  const scope = yield* Effect.scope;
+  const scope = connectionScope ?? (yield* Effect.scope);
   let idle: Fiber.Fiber<void> | undefined;
-  const close = () => {
-    active?.client.dispose();
+  const close = Effect.suspend(() => {
+    const current = active;
     active = undefined;
-  };
-  yield* Effect.addFinalizer(() => Effect.sync(close));
+    return current ? Scope.close(current.scope, Exit.void) : Effect.void;
+  });
   const workspace = yield* WorkspaceFileSystem;
   const snapshots = yield* makeReaderSnapshots();
   const query = Effect.fn("ReaderLanguage.query")(
@@ -60,11 +69,13 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
         });
       }
       // Select the same extension that the RPC permission check authorized, not a symlink's target.
-      const language = languages.find(input.path);
+      const language = yield* languages.find(input.path);
       if (!language) {
+        if (idle) yield* Fiber.interrupt(idle);
+        yield* close;
         return yield* new EditorRequestError({
           message:
-            "No language server handles this file. Configure KODE_LANGUAGE_SERVERS on this host.",
+            "No enabled language server handles this file. Open Settings → Editor to configure one.",
         });
       }
       if (input.revision && !isReaderTypeScriptPath(input.path)) {
@@ -75,30 +86,48 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
       }
       const { server, languageId } = language;
       const launch = yield* languages.resolve(server);
-      if (!launch)
+      if (!launch) {
+        if (idle) yield* Fiber.interrupt(idle);
+        yield* close;
         return yield* new EditorRequestError({
           message: `${server.name} was not found on this environment. ${server.setup}`,
         });
-      const openClient = (cwd: string) =>
-        Effect.try({
-          try: () =>
-            startReaderLanguageClient(launch, cwd, {
-              platform: languages.platform,
-              env: languages.hostEnv,
-              initializationOptions: server.initializationOptions,
-              waitForInitialIndex: server.waitForInitialIndex === true,
-            }),
-          catch: () => new EditorRequestError({ message: `Could not start ${server.name}.` }),
-        });
+      }
+      const openClient = Effect.fnUntraced(function* (cwd: string) {
+        // Java locks its data directory; PHP's index must not be shared by concurrent worktrees.
+        const data = server.workspaceData
+          ? yield* fs.makeTempDirectoryScoped({ directory: config.stateDir, prefix: "editor-lsp-" })
+          : undefined;
+        const command =
+          server.workspaceData === "java" && data
+            ? yield* resolveSpawnCommand(launch.executable, [...server.args, "-data", data], {
+                env: languages.hostEnv,
+              })
+            : launch;
+        return yield* Effect.acquireRelease(
+          Effect.try({
+            try: () =>
+              startReaderLanguageClient(command, cwd, {
+                platform: languages.platform,
+                env: languages.hostEnv,
+                initializationOptions:
+                  server.workspaceData === "php" && data
+                    ? { storagePath: data }
+                    : server.initializationOptions,
+                waitForInitialIndex: server.waitForInitialIndex === true,
+              }),
+            catch: () => new EditorRequestError({ message: `Could not start ${server.name}.` }),
+          }),
+          (client) => Effect.sync(() => client.dispose()),
+        );
+      });
       if (input.revision) {
         const revision = input.revision;
         return yield* Effect.scoped(
           Effect.gen(function* () {
             const snapshot = yield* snapshots.materialize(root, revision);
             const target = path.join(snapshot, relative);
-            const client = yield* Effect.acquireRelease(openClient(snapshot), (client) =>
-              Effect.sync(() => client.dispose()),
-            );
+            const client = yield* openClient(snapshot);
             const contents = yield* fs.readFileString(target);
             return yield* Effect.tryPromise({
               try: (signal) => client.query({ ...input, contents }, target, languageId, signal),
@@ -131,12 +160,19 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
       if (idle) yield* Fiber.interrupt(idle);
       if (
         active?.root !== root ||
-        active.server !== server ||
-        active.command !== launch.command ||
+        !Equal.equals(active.server, server) ||
+        !Equal.equals(active.launch, launch) ||
         active.client.isDisposed()
       ) {
-        close();
-        active = { root, server, command: launch.command, client: yield* openClient(root) };
+        yield* close;
+        const clientScope = yield* Scope.fork(scope);
+        const client = yield* openClient(root).pipe(
+          Scope.provide(clientScope),
+          Effect.onExit((exit) =>
+            Exit.isFailure(exit) ? Scope.close(clientScope, exit) : Effect.void,
+          ),
+        );
+        active = { root, server, launch, scope: clientScope, client };
       }
       const client = active.client;
       const results = yield* Effect.tryPromise({
@@ -151,10 +187,10 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
         Effect.timeout("30 seconds"),
         Effect.onExit((exit) =>
           Effect.gen(function* () {
-            if (exit._tag === "Failure") close();
+            if (exit._tag === "Failure") yield* close;
             else
               idle = yield* Effect.sleep("30 seconds").pipe(
-                Effect.andThen(Effect.sync(close)),
+                Effect.andThen(close),
                 Effect.forkIn(scope),
               );
           }),

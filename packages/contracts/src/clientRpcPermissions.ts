@@ -34,6 +34,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverInspectT3Settings]: AuthSettingsWriteScope,
   [WS_METHODS.serverImportT3Settings]: AuthSettingsWriteScope,
   [WS_METHODS.editorQueryLanguage]: AuthFilesystemReadScope,
+  [WS_METHODS.editorManageLanguageServerInstallation]: AuthSettingsWriteScope,
   [WS_METHODS.projectsMutateEntry]: AuthFilesystemWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
@@ -127,6 +128,9 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.editorManageLanguageServerInstallation) {
+    return [AuthSettingsWriteScope, AuthTerminalOperateScope];
+  }
   // Other language servers may build or load code from the repository.
   if (
     method === WS_METHODS.editorQueryLanguage &&

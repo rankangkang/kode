@@ -4,7 +4,7 @@ import {
   createMessageConnection,
   StreamMessageReader,
   StreamMessageWriter,
-} from "vscode-jsonrpc/node.js";
+} from "vscode-jsonrpc/node";
 
 const rpc = createMessageConnection(
   new StreamMessageReader(process.stdin),
@@ -12,13 +12,16 @@ const rpc = createMessageConnection(
 );
 let document;
 let pendingIndex = false;
+let exitOnOpen = false;
 rpc.onRequest("initialize", ({ capabilities, initializationOptions }) => {
   if (!capabilities.general.positionEncodings.includes("utf-16"))
     throw new Error("position encoding");
   pendingIndex = initializationOptions?.simulateIndex === true;
+  exitOnOpen = initializationOptions?.exitOnOpen === true;
   return { capabilities: { definitionProvider: true } };
 });
 rpc.onNotification("textDocument/didOpen", ({ textDocument }) => {
+  if (exitOnOpen) process.exit(1);
   if (document) throw new Error("document still open");
   document = textDocument;
 });

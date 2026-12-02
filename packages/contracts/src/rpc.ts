@@ -7,6 +7,7 @@ import {
   ReaderQuery,
   ReaderLocation,
   ReaderLanguageServers,
+  ReaderLanguageServerInstallInput,
 } from "./editorWorkspace.ts";
 import {
   OrchestrationV2SearchThreadError,
@@ -528,6 +529,7 @@ export const WS_METHODS = {
   editorBlame: "editorPlugins.blame",
   editorQueryLanguage: "editorPlugins.query",
   editorLanguageServers: "editor.languageServers",
+  editorManageLanguageServerInstallation: "editor.manageLanguageServerInstallation",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -1771,6 +1773,14 @@ const WsEditorLanguageServersRpc = Rpc.make(WS_METHODS.editorLanguageServers, {
   success: ReaderLanguageServers,
   error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
 });
+const WsEditorManageLanguageServerInstallationRpc = Rpc.make(
+  WS_METHODS.editorManageLanguageServerInstallation,
+  {
+    payload: ReaderLanguageServerInstallInput,
+    success: Schema.Void,
+    error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
+  },
+);
 
 const WsProjectsListEntriesRpc = Rpc.make(WS_METHODS.projectsListEntries, {
   payload: ProjectListEntriesInput,
@@ -2791,6 +2801,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsEditorBlameRpc,
   WsEditorQueryLanguageRpc,
   WsEditorLanguageServersRpc,
+  WsEditorManageLanguageServerInstallationRpc,
   WsProjectsListEntriesRpc,
   WsProjectsListIgnoredFilesRpc,
   WsProjectsReadFileRpc,

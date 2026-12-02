@@ -9,7 +9,7 @@ import {
   createMessageConnection,
   StreamMessageReader,
   StreamMessageWriter,
-} from "vscode-jsonrpc/node.js";
+} from "vscode-jsonrpc/node";
 import { EditorRequestError, type ReaderLocation, type ReaderQuery } from "@t3tools/contracts";
 import type { ResolvedSpawnCommand } from "@t3tools/shared/shell";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
@@ -112,7 +112,12 @@ export function startReaderLanguageClient(
   };
   child.once("error", dispose);
   child.once("close", dispose);
+  // Pipes can still emit errors after the JSON-RPC connection has been disposed.
+  child.stdin.on("error", dispose);
+  child.stdout.on("error", dispose);
+  child.stderr?.on("error", dispose);
   rpc.onClose(dispose);
+  rpc.onError(dispose);
   const rootUri = NodeURL.pathToFileURL(root).href;
   const workspaceFolders = [{ uri: rootUri, name: NodePath.basename(root) }];
   rpc.onRequest("workspace/configuration", (params: { items: unknown[] }) =>

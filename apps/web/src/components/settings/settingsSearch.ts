@@ -1579,6 +1579,7 @@ export const SETTINGS_SEARCH_ITEMS = [
       msg(
         "editor lsp language navigation definition references TypeScript JavaScript Python Go Rust C C++ Swift Pyright clangd gopls",
       ),
+      "PHP Intelephense Phpactor Java JDT LS Kotlin Ruby C# csharp Lua LuaLS",
     ],
   },
   {

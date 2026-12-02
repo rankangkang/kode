@@ -246,6 +246,7 @@ export const make = Effect.gen(function* () {
       databaseStorage: true,
       editorTools: true,
       editorLanguageServers: true,
+      editorLanguageServerManagement: true,
       guardedProjectWrites: true,
       workspaceFileChanges: true,
       workspaceEntryMutations: true,

@@ -22,38 +22,36 @@ Select **Editor** from the workspace panel or command palette. The connected env
 
 ## Language servers
 
-Open **Settings → Editor → Language servers**, or choose **Language servers…** from the editor menu. Select the environment that holds the project. Kode checks for executables on that host's PATH (including SSH or WSL hosts), not on the machine displaying the editor. It starts the required server only when you request navigation, and releases it when idle. A detected executable is not a guarantee that its toolchain or project is configured.
+Open **Settings → Editor → Language servers**, or choose **Language servers…** from the editor menu. Select the environment that holds the project. All language server configuration and installation is local to that host (including SSH, WSL and remote servers); it does not follow the browser or sync to other hosts. Kode checks executables without starting them, starts a server when you request navigation, and releases it when idle.
 
-| Language                | Language server | Setup on the host                                                                                                                                                     |
-| ----------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TypeScript / JavaScript | TypeScript-Go   | Bundled with desktop and standalone Kode runtimes. To override it, set `KODE_TYPESCRIPT_LSP` to an absolute path to a compatible compiler supporting `--lsp --stdio`. |
-| Python                  | Pyright         | `npm install -g pyright` ([instructions](https://github.com/microsoft/pyright/blob/main/docs/installation.md))                                                        |
-| Go                      | gopls           | `go install golang.org/x/tools/gopls@latest` ([instructions](https://go.dev/gopls/))                                                                                  |
-| Rust                    | rust-analyzer   | `rustup component add rust-analyzer rust-src` ([instructions](https://rust-analyzer.github.io/book/installation.html))                                                |
-| C / C++ / Objective-C   | clangd          | [Install clangd](https://clangd.llvm.org/installation.html) and supply your project's compilation database.                                                           |
-| Swift                   | SourceKit-LSP   | Install a [Swift toolchain with SourceKit-LSP](https://github.com/swiftlang/sourcekit-lsp) and build your project so the index is available.                          |
+| Language                | Language server        | Setup                                                                                                                                                                               |
+| ----------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript / JavaScript | TypeScript-Go          | Bundled. Host administrators can override it with an absolute `KODE_TYPESCRIPT_LSP` path supporting `--lsp --stdio`.                                                                |
+| Python                  | Pyright                | Install in Kode, or install [Pyright](https://github.com/microsoft/pyright/blob/main/docs/installation.md) on the host.                                                             |
+| PHP                     | Intelephense           | Install in Kode, or follow the [Intelephense guide](https://intelephense.com/docs). Definition and reference navigation are free; some other features require a commercial license. |
+| Go                      | gopls                  | [Install gopls](https://go.dev/gopls/).                                                                                                                                             |
+| Rust                    | rust-analyzer          | [Install rust-analyzer and rust-src](https://rust-analyzer.github.io/book/installation.html).                                                                                       |
+| C / C++ / Objective-C   | clangd                 | [Install clangd](https://clangd.llvm.org/installation.html) and supply your project's compilation database.                                                                         |
+| Swift                   | SourceKit-LSP          | Install a [Swift toolchain with SourceKit-LSP](https://github.com/swiftlang/sourcekit-lsp) and build your project.                                                                  |
+| Java                    | Eclipse JDT LS         | [Install a supported JDK and the JDT LS wrapper](https://github.com/eclipse-jdtls/eclipse.jdt.ls).                                                                                  |
+| Kotlin                  | Kotlin Language Server | [Install the Kotlin language server and its required JDK](https://github.com/fwcd/kotlin-language-server).                                                                          |
+| Ruby                    | Ruby LSP               | [Install Ruby LSP for the project's Ruby version](https://github.com/Shopify/ruby-lsp/blob/main/jekyll/editors.markdown).                                                           |
+| C#                      | csharp-ls              | [Install the required .NET SDK and csharp-ls](https://github.com/razzmatazz/csharp-language-server).                                                                                |
+| Lua                     | LuaLS                  | [Install LuaLS](https://github.com/LuaLS/lua-language-server).                                                                                                                      |
 
-Install the server on the host, ensure its executable is on the Kode server's PATH, then refresh the language server list. Restart the Kode server if its environment variables have changed. Definition, reference, type-definition, implementation and incoming-call navigation are available when the language server advertises the corresponding capabilities. If the first Swift or C/C++ query is missing results while the project index is building, retry after indexing completes. Results must point to files inside the current workspace. Navigation in historical Git revisions remains TypeScript/JavaScript-only.
+**Install** downloads Pyright or Intelephense into Kode's private language-server directory when Node.js and npm are available on the selected host. It does not change global packages or run npm lifecycle scripts. Other presets provide their installation guide and detect host executables on PATH. After installing one manually, refresh the list. If the host PATH changed, restart the Kode server.
 
-Swift projects outside SwiftPM may need a SourceKit-LSP-compatible build server. Kode does not generate project build configurations.
+Disable a server without removing its configuration, or uninstall only the copy Kode installed. An enabled custom mapping takes precedence over presets for overlapping extensions. Removing or disabling it restores any other enabled mapping.
+
+Go to definition, find references, type definition, implementation and incoming-call navigation depend on the server's advertised capabilities and the project setup. A detected executable does not guarantee its toolchain is configured. Retrying after indexing may help on large projects. Results must point inside the current workspace. Navigation in Git revisions remains TypeScript/JavaScript-only.
 
 ### Custom servers
 
-Set the environment variable `KODE_LANGUAGE_SERVERS` on the host to a JSON array and restart the Kode server:
+Choose **Add custom server** and enter a name, the language ID (for example `php`), file extensions (for example `.php, .phtml`), the absolute path to the executable on the selected host, and one argument per line. For [Phpactor](https://phpactor.readthedocs.io/en/master/lsp/running.html), use its installed executable and the argument `language-server`. Save, edit, enable, disable or remove the configuration without restarting Kode. Removing a custom configuration does not delete the executable. Do not enter credentials in arguments.
 
-```json
-[
-  {
-    "name": "Lua",
-    "languageId": "lua",
-    "extensions": [".lua"],
-    "command": "/absolute/path/to/lua-language-server",
-    "args": []
-  }
-]
-```
+Existing administrative `KODE_LANGUAGE_SERVERS` JSON configuration is still supported (including optional `initializationOptions`). Those entries are shown as host-managed and are changed on the host, followed by a server restart. Explicit app settings take priority over host-variable mappings. TypeScript/JavaScript retain their dedicated bundled server and override. Kode never discovers executable configuration from the project itself.
 
-The executable path must be absolute. Arguments and optional `initializationOptions` are passed to the configured stdio LSP server. Custom entries can replace the presets for their extensions; TypeScript and JavaScript retain the dedicated override above. Kode never loads an executable configuration from the project itself. Additional language servers require terminal access on the environment because some servers load or build project code.
+Additional language servers require terminal access on the environment because some servers load or build project code. Changing configuration or managing installations also requires permission to change environment settings.
 
 ## Editor bridge
 
