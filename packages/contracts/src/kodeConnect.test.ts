@@ -29,6 +29,39 @@ const discovery = {
 };
 
 describe("experimental Connect v1 contract", () => {
+  it("reads public service addresses and host references without accepting credentials or routes", () => {
+    const origin = "https://connect.example.test";
+    expect(Contract.parseKodeConnectReference(`  ${origin}/  `)).toEqual({
+      kind: "address",
+      origin,
+    });
+    expect(Contract.parseKodeConnectReference(`${origin}/#kode-connect-service`)).toEqual({
+      kind: "service",
+      origin,
+    });
+    const reference = Contract.kodeConnectHostReference(origin, "environment-1");
+    expect(Contract.parseKodeConnectReference(reference!)).toEqual({
+      kind: "host",
+      origin,
+      environmentId: "environment-1",
+    });
+    for (const invalid of [
+      "http://connect.example.test",
+      "https://user:password@connect.example.test",
+      `${origin}/oauth/authorize`,
+      `${origin}/hidden/..`,
+      `${origin}/?token=secret`,
+      `${origin}/#token=secret`,
+      `${origin}/#kode-connect-environment=environment-1&token=secret`,
+      `${origin}/#kode-connect-environment=`,
+      `${origin}/#kode-connect-environment=%2Ffoo`,
+      `${origin}\\foo`,
+    ]) {
+      expect(Contract.parseKodeConnectReference(invalid), invalid).toBeNull();
+    }
+    expect(Contract.kodeConnectHostReference(origin, "../host")).toBeNull();
+  });
+
   it("keeps the public JSON Schema in sync with the executable schemas", () => {
     const entries = Object.entries(Contract).flatMap(([name, schema]) => {
       if (!Schema.isSchema(schema)) return [];

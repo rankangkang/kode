@@ -8,8 +8,11 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { kodeConnectHostReference } from "@t3tools/contracts/kode-connect";
 import { useGT, T } from "gt-react";
 import { useState } from "react";
+import { CopyIcon, QrCodeIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { connectHost, connectManagement } from "../../connection/connect";
 import { useEnvironmentScope } from "../../state/session";
 import { runConnectCommand } from "../../cloud/kodeConnectAuth";
@@ -19,6 +22,59 @@ import { Switch } from "../ui/switch";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
+import { QRCodeSvg } from "../ui/qr-code";
+import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+
+function HostReferenceCard({ reference }: { readonly reference: string }) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-2">
+      <Button size="xs" variant="outline" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <QrCodeIcon aria-hidden />
+        {open ? <T>Hide host reference</T> : <T>Show host QR code</T>}
+      </Button>
+      {open ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border p-3">
+          <QRCodeSvg
+            value={reference}
+            size={132}
+            level="M"
+            marginSize={4}
+            title={gt("Host reference QR code")}
+          />
+          <div className="min-w-48 flex-1 space-y-2">
+            <p className="text-xs text-muted-foreground">
+              <T>
+                Open Connect services on your other device and scan this code or paste the
+                reference. It does not grant access or bypass device approval.
+              </T>
+            </p>
+            <Input
+              readOnly
+              value={reference}
+              aria-label={gt("Host reference")}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                void writeTextToClipboard(reference).then(
+                  () => toastManager.add({ type: "success", title: gt("Link copied") }),
+                  () => toastManager.add({ type: "error", title: gt("Could not copy link") }),
+                )
+              }
+            >
+              <CopyIcon aria-hidden />
+              <T>Copy link</T>
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function ConnectHostSettings({
   environmentId,
@@ -56,6 +112,10 @@ export function ConnectHostSettings({
   } | null>(null);
   const selected = instances.find((instance) => instance.id === instanceId);
   const link = state?.link;
+  const reference =
+    link?.state === "active" && state?.connectAllowed !== false && canWriteAccess
+      ? kodeConnectHostReference(link.binding.serviceId, link.binding.environmentId)
+      : null;
   const confirmation = JSON.stringify([
     selected?.id,
     selected?.generation,
@@ -79,11 +139,10 @@ export function ConnectHostSettings({
             ? error.detail
             : gt("Refresh the binding status and try again."),
       });
-    } finally {
-      setBusy(false);
-      setReviewed(null);
-      refresh();
     }
+    setBusy(false);
+    setReviewed(null);
+    refresh();
   };
   return (
     <>
@@ -127,6 +186,7 @@ export function ConnectHostSettings({
                 </p>
                 <p className="break-all">{link.binding.endpoint.httpBaseUrl}</p>
                 <p className="break-all">{link.binding.bindingId}</p>
+                {reference ? <HostReferenceCard reference={reference} /> : null}
                 {canWrite ? (
                   <Button
                     size="xs"
@@ -170,9 +230,14 @@ export function ConnectHostSettings({
             (!link || link.state === "revoked") ? (
               <>
                 {instances.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    <T>Sign in to a Connect service in Environments first.</T>
-                  </p>
+                  <div className="space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      <T>Sign in to a Connect service first.</T>
+                    </p>
+                    <Button render={<Link to="/settings/connect" />} size="xs" variant="outline">
+                      <T>Open Connect settings</T>
+                    </Button>
+                  </div>
                 ) : (
                   <>
                     <div className="flex flex-wrap gap-1">

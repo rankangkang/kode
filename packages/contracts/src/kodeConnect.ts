@@ -103,6 +103,46 @@ export const KodeConnectOrigin = Schema.String.check(
     expected: "a canonical HTTPS origin",
   }),
 );
+
+export type KodeConnectReference =
+  | { readonly kind: "address" | "service"; readonly origin: string }
+  | { readonly kind: "host"; readonly origin: string; readonly environmentId: string };
+
+const isConnectOrigin = Schema.is(KodeConnectOrigin);
+
+/** A reference is public discovery metadata, never a pairing credential or a host route. */
+export function parseKodeConnectReference(input: string): KodeConnectReference | null {
+  const value = input.trim();
+  if (
+    value.length > 2048 ||
+    !/^https:\/\/[^/?#@\\\s]+\/?(?:#(?:kode-connect-service|kode-connect-environment=[A-Za-z0-9_-]{1,128}))?$/u.test(
+      value,
+    )
+  ) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || !isConnectOrigin(url.origin)) return null;
+    if (url.hash.startsWith("#kode-connect-environment=")) {
+      return {
+        kind: "host",
+        origin: url.origin,
+        environmentId: url.hash.slice("#kode-connect-environment=".length),
+      };
+    }
+    return { kind: url.hash ? "service" : "address", origin: url.origin };
+  } catch {
+    return null;
+  }
+}
+
+export function kodeConnectHostReference(origin: string, environmentId: string): string | null {
+  const value = `${origin}/#kode-connect-environment=${environmentId}`;
+  return isConnectOrigin(origin) && parseKodeConnectReference(value)?.kind === "host"
+    ? value
+    : null;
+}
 const HttpsUrl = Schema.String.check(
   Schema.isPattern(/^https:\/\/[^\s]+$/u),
   Schema.makeFilter((value) => isCanonicalUrl(value, "https:", false), {

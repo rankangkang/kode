@@ -14,6 +14,14 @@ are also required; JSON Schema alone cannot validate them.
 
 ## Transport and discovery
 
+For onboarding, a service can publish its HTTPS origin or a public QR/copy
+reference such as `https://connect.example.com/#kode-connect-service`.
+A host reference adds only its environment identifier, for example
+`https://connect.example.com/#kode-connect-environment=example-host`. Clients
+use a host reference solely to filter the signed-in service directory. Neither
+form is an authorization credential, a host endpoint, or a substitute for
+service identity verification and device approval.
+
 All service and environment endpoints use TLS with normal certificate/hostname
 validation. The single exception is a registered native-loopback OAuth callback
 on the client. Never follow redirects for API, token or host requests; browser

@@ -1,8 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ConnectInstanceView, ConnectDirectoryView } from "@t3tools/client-runtime/connect";
 import type { KodeConnectService } from "@t3tools/client-runtime/connect/v1";
+import {
+  parseKodeConnectReference,
+  type KodeConnectReference,
+} from "@t3tools/contracts/kode-connect";
 import { useGT, T } from "gt-react";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { ClipboardPasteIcon } from "lucide-react";
 import { connectManagement } from "../../connection/connect";
 import {
   cancelConnectSignIn,
@@ -19,6 +24,9 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { useSearchableSetting } from "./settingsSearch";
+import { readTextFromClipboard } from "../../hooks/useCopyToClipboard";
+
+type HostReference = Extract<KodeConnectReference, { kind: "host" }>;
 
 function OfficialAccountButton() {
   const account = useT3ConnectAccountPage();
@@ -51,12 +59,31 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
   const available = useAtomValue(connectManagement.managementAvailable);
   const gt = useGT();
   const searchable = useSearchableSetting();
+  const addressId = useId();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [origin, setOrigin] = useState("");
   const [review, setReview] = useState<KodeConnectService | null>(null);
+  const [hostReference, setHostReference] = useState<HostReference | null>(null);
   const [busy, setBusy] = useState(false);
   const platform = window.desktopBridge ? "desktop" : "web";
+  const reference = parseKodeConnectReference(origin);
+  const visibleInstances = hostReference
+    ? instances.filter(
+        (instance) =>
+          instance.providerId === "kode-connect" && instance.serviceId === hostReference.origin,
+      )
+    : instances;
+  const updateAddress = (value: string) => {
+    setOrigin(value);
+    setReview(null);
+  };
+  const closeForm = () => {
+    setAdding(false);
+    setReview(null);
+    setOrigin("");
+    setName("");
+  };
   const perform = async (action: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -70,9 +97,8 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
           gt("Check the service address, network and registered OAuth client."),
         ),
       });
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
   return (
     <SettingsSection
@@ -80,14 +106,59 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
       title={standalone ? gt("Services") : gt("Connect services")}
       headerAction={
         available ? (
-          <Button size="sm" variant="outline" onClick={() => setAdding(!adding)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              if (adding) closeForm();
+              else {
+                setHostReference(null);
+                setAdding(true);
+              }
+            }}
+          >
             {adding ? <T>Cancel</T> : <T>Add Connect service</T>}
           </Button>
         ) : null
       }
     >
-      {instances.map((instance) => (
-        <ConnectInstanceRow key={instance.id} instance={instance} />
+      {hostReference ? (
+        <SettingsRow
+          title={gt("Host reference")}
+          description={gt(
+            "Sign in to this service to find the host. Scanning a reference does not grant access.",
+          )}
+          control={
+            <Button size="xs" variant="outline" onClick={() => setHostReference(null)}>
+              <T>Show all services</T>
+            </Button>
+          }
+        >
+          {visibleInstances.length === 0 ? (
+            <div className="space-y-2 px-4 pb-3">
+              <p className="break-all text-xs text-muted-foreground">{hostReference.origin}</p>
+              <Button
+                size="xs"
+                disabled={!available || busy}
+                onClick={() => {
+                  updateAddress(hostReference.origin);
+                  setHostReference(null);
+                  setAdding(true);
+                }}
+              >
+                <T>Add this service first</T>
+              </Button>
+            </div>
+          ) : null}
+        </SettingsRow>
+      ) : null}
+      {visibleInstances.map((instance) => (
+        <ConnectInstanceRow
+          key={instance.id}
+          instance={instance}
+          environmentId={hostReference?.environmentId}
+        />
       ))}
       {!available ? (
         <SettingsRow
@@ -99,39 +170,54 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
       ) : null}
       {available && adding ? (
         <div className="space-y-3 px-4 py-3">
-          <label className="block space-y-1 text-sm">
-            <span>
-              <T>Name</T>
-            </span>
-            <Input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder={gt("Company Connect")}
-              disabled={busy}
-            />
-          </label>
-          <label className="block space-y-1 text-sm">
-            <span>
-              <T>Service address</T>
-            </span>
-            <Input
-              value={origin}
-              onChange={(event) => {
-                setOrigin(event.target.value);
-                setReview(null);
-              }}
-              placeholder="https://connect.example.com"
-              disabled={busy}
-            />
-          </label>
+          <div className="space-y-1 text-sm">
+            <label htmlFor={addressId}>
+              <T>Service address or host reference</T>
+            </label>
+            <div className="flex gap-2">
+              <Input
+                id={addressId}
+                value={origin}
+                onChange={(event) => updateAddress(event.target.value)}
+                placeholder="https://connect.example.com"
+                disabled={busy}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void perform(async () => updateAddress(await readTextFromClipboard()))
+                }
+              >
+                <ClipboardPasteIcon aria-hidden />
+                <T>Paste</T>
+              </Button>
+            </div>
+          </div>
+          {reference?.kind !== "host" ? (
+            <label className="block space-y-1 text-sm">
+              <span>
+                <T>Name (optional)</T>
+              </span>
+              <Input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder={reference ? new URL(reference.origin).hostname : gt("Company Connect")}
+                disabled={busy}
+              />
+            </label>
+          ) : null}
           <p className="text-xs text-muted-foreground">
             <T>
-              Use a trusted HTTPS service that you can reach from this device. The administrator
-              must register this client's OAuth callback.
+              Paste the address or reference from a trusted Connect service. Verify its identity
+              before signing in. A host reference only finds environments you can already access.
             </T>
           </p>
-          {platform === "web" ? (
-            <p className="break-all text-xs text-muted-foreground">{connectRedirectUri()}</p>
+          {origin.trim() && !reference ? (
+            <p role="alert" className="text-xs text-destructive">
+              <T>Enter a valid HTTPS service address or Connect reference.</T>
+            </p>
           ) : null}
           {review ? (
             <div className="space-y-1 rounded-md border p-3 text-xs">
@@ -145,43 +231,53 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
               <p className="break-all">
                 <T>Signing key:</T> {review.discovery.signingIdentity.keyId}
               </p>
+              {platform === "web" ? (
+                <p className="break-all text-muted-foreground">{connectRedirectUri()}</p>
+              ) : null}
               <p className="text-muted-foreground">
                 <T>Only continue if these details match the service you intend to trust.</T>
               </p>
             </div>
           ) : null}
           <Button
-            disabled={busy || !name.trim() || !origin.trim()}
+            disabled={busy || !reference}
             size="sm"
             onClick={() =>
               void perform(async () => {
-                if (!review) {
+                if (!reference) return;
+                if (reference.kind === "host") {
+                  setHostReference(reference);
+                  closeForm();
+                } else if (!review) {
                   setReview(
                     await runConnectCommand(connectManagement.discover, {
-                      origin: new URL(origin.trim()).origin,
+                      origin: reference.origin,
                       platform,
                     }),
                   );
                 } else {
                   await runConnectCommand(connectManagement.add, {
-                    name: name.trim(),
+                    name: name.trim() || new URL(reference.origin).hostname,
                     service: review,
                     platform,
                   });
-                  setAdding(false);
-                  setReview(null);
-                  setOrigin("");
-                  setName("");
+                  closeForm();
                 }
               })
             }
           >
             {busy ? <Spinner /> : null}
-            {review ? <T>Confirm and add</T> : <T>Review service</T>}
+            {reference?.kind === "host" ? (
+              <T>Find host</T>
+            ) : review ? (
+              <T>Confirm and add</T>
+            ) : (
+              <T>Review service</T>
+            )}
           </Button>
         </div>
       ) : null}
-      {instances.length === 0 && available && !adding ? (
+      {instances.length === 0 && available && !adding && !hostReference ? (
         <SettingsRow
           title={gt("No Connect services")}
           description={gt(
@@ -193,7 +289,13 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
   );
 }
 
-function ConnectInstanceRow({ instance }: { readonly instance: ConnectInstanceView }) {
+function ConnectInstanceRow({
+  instance,
+  environmentId,
+}: {
+  readonly instance: ConnectInstanceView;
+  readonly environmentId: string | undefined;
+}) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState(instance.name);
@@ -209,11 +311,13 @@ function ConnectInstanceRow({ instance }: { readonly instance: ConnectInstanceVi
         title: gt("Connect service request failed"),
         description: instanceError(error, gt("Check the service and sign in again.")),
       });
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
   const official = instance.providerId === "t3";
+  const environments = environmentId
+    ? instance.environments.filter((record) => record.environmentId === environmentId)
+    : instance.environments;
   const status = !instance.enabled
     ? gt("Disabled")
     : instance.loginPending
@@ -380,9 +484,14 @@ function ConnectInstanceRow({ instance }: { readonly instance: ConnectInstanceVi
           </Button>
         </div>
       ) : null}
+      {environmentId && instance.account && instance.listed && environments.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          <T>This host is not available to the signed-in account.</T>
+        </p>
+      ) : null}
       {official
         ? null
-        : instance.environments.map((record) => (
+        : environments.map((record) => (
             <div
               key={record.environmentId}
               className="flex items-center justify-between gap-2 border-t pt-2"

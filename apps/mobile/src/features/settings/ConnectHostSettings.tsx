@@ -66,11 +66,10 @@ export function ConnectHostSettings({
         gt("Connect host operation failed"),
         gt("Refresh the binding status and try again."),
       );
-    } finally {
-      setBusy(false);
-      setReviewed(null);
-      refresh();
     }
+    setBusy(false);
+    setReviewed(null);
+    refresh();
   };
   return (
     <SettingsSection title={gt("Kode Connect V1 host binding")}>

@@ -5,7 +5,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAuth } from "@clerk/expo";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import {
   StackActions,
@@ -14,20 +14,18 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { parseKodeConnectReference } from "@t3tools/contracts/kode-connect";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
-import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { Linking, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
-import { FrostedCutout } from "../../components/ui/FrostedCutout";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
+import { ConnectionQrScanCard } from "./ConnectionQrScanCard";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { CloudEnvironmentRows } from "./CloudEnvironmentRows";
 import {
@@ -37,7 +35,7 @@ import {
 } from "./devAutoConnect";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
-import { leaveSettingsPage } from "../settings/settings-navigation";
+import { leaveSettingsPage, openSettings } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { m } from "../../i18n/messages";
 
@@ -106,6 +104,20 @@ function PairingForm({
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
   const connectDisabled = connecting || hostInput.trim().length === 0;
+  const openConnectServices = () => openSettings(navigation, "SettingsEnvironments");
+  const showConnectReferenceNotice = (value: string) => {
+    const reference = parseKodeConnectReference(value);
+    if (!reference || reference.kind === "address") return false;
+    Dialog.alert(
+      gt("Connect reference"),
+      gt("Open Connect services to scan or paste this reference. It is not a pairing code."),
+      [
+        { text: gt("Cancel"), style: "cancel" },
+        { text: gt("Open Connect settings"), onPress: openConnectServices },
+      ],
+    );
+    return true;
+  };
 
   const clearError = () => {
     setSubmitError(null);
@@ -154,6 +166,11 @@ function PairingForm({
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
+      if (showConnectReferenceNotice(pairingUrl)) {
+        setScanComplete(true);
+        setScannerLocked(false);
+        return;
+      }
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
@@ -175,6 +192,7 @@ function PairingForm({
   };
 
   const handleSubmit = async () => {
+    if (showConnectReferenceNotice(hostInput)) return;
     const pairingUrl = buildPairingUrl(hostInput, codeInput);
     setOwnAttempt(true);
     setSubmitError(null);
@@ -235,7 +253,10 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
-          <PairingScanCard
+          <ConnectionQrScanCard
+            description={gt("Scan the code from {command} or desktop Connections settings", {
+              command: "kode pair",
+            })}
             cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
             onScan={handleQrScan}
             onScanPress={() => {
@@ -292,105 +313,15 @@ function PairingForm({
             </Text>
           </View>
 
+          <ListRow
+            label={gt("Connect services")}
+            description={gt("Scan or paste a private Connect service address or host reference.")}
+            onPress={openConnectServices}
+          />
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>
       </ScrollView>
     </SettingsScreen>
-  );
-}
-
-const SCAN_CARD_HEIGHT = 250;
-const SCAN_RETICLE_SIZE = 150;
-const SCAN_RETICLE_TOP = 36;
-const SCAN_RETICLE_RADIUS = 28;
-
-function PairingScanCard(props: {
-  readonly cameraActive: boolean;
-  readonly onScan: (result: { readonly data: string }) => void;
-  readonly onScanPress: () => void;
-}) {
-  const gt = useGT();
-  const light = useAppearancePreferences().themeAppearance === "light";
-  return (
-    <Pressable
-      accessibilityRole={props.cameraActive ? undefined : "button"}
-      accessibilityLabel={props.cameraActive ? undefined : gt("Scan QR code")}
-      disabled={props.cameraActive}
-      onPress={props.onScanPress}
-      className={cn(
-        "overflow-hidden rounded-[26px] border-continuous",
-        light ? "bg-white" : "bg-black",
-      )}
-      style={{ height: SCAN_CARD_HEIGHT }}
-    >
-      <Svg accessibilityElementsHidden height="100%" style={StyleSheet.absoluteFill} width="100%">
-        <Defs>
-          <RadialGradient id="pairing-scan-backdrop" cx="50%" cy="50%" r="50%">
-            <Stop offset="0%" stopColor={light ? "#f4f4f5" : "#2e2e2e"} />
-            <Stop offset="100%" stopColor={light ? "#d9d9dc" : "#0e0e0e"} />
-          </RadialGradient>
-        </Defs>
-        <Rect fill="url(#pairing-scan-backdrop)" height="100%" width="100%" />
-      </Svg>
-
-      {props.cameraActive ? (
-        <>
-          <CameraView
-            active
-            barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-            onBarcodeScanned={props.onScan}
-            style={StyleSheet.absoluteFill}
-          />
-          <FrostedCutout
-            cutoutTop={SCAN_RETICLE_TOP}
-            cutoutWidth={SCAN_RETICLE_SIZE}
-            cutoutHeight={SCAN_RETICLE_SIZE}
-            cutoutRadius={SCAN_RETICLE_RADIUS}
-            appearance={light ? "light" : "dark"}
-          />
-        </>
-      ) : null}
-
-      <View
-        pointerEvents="none"
-        className="absolute inset-x-0 items-center gap-3.5"
-        style={{ top: SCAN_RETICLE_TOP }}
-      >
-        <View
-          className={cn(
-            "items-center justify-center gap-2 border-continuous border-[3px]",
-            light ? "border-black/70" : "border-white/80",
-          )}
-          style={{
-            borderRadius: SCAN_RETICLE_RADIUS,
-            height: SCAN_RETICLE_SIZE,
-            width: SCAN_RETICLE_SIZE,
-          }}
-        >
-          {props.cameraActive ? null : (
-            <>
-              <SymbolView
-                name="qrcode.viewfinder"
-                size={44}
-                tintColorClassName={light ? "accent-black/60" : "accent-white/70"}
-                type="monochrome"
-                weight="light"
-              />
-              <Text
-                className={cn("font-t3-medium text-sm", light ? "text-black/70" : "text-white/80")}
-              >
-                <T>Tap to scan</T>
-              </Text>
-            </>
-          )}
-        </View>
-        <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {gt("Scan the code from {command} or desktop Connections settings", {
-            command: "kode pair",
-          })}
-        </Text>
-      </View>
-    </Pressable>
   );
 }
 

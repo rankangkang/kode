@@ -2,7 +2,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
-import { useSearch } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ReactNode, useState } from "react";
@@ -46,7 +46,6 @@ import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { ConnectHostSettings } from "./ConnectHostSettings";
-import { ConnectManagement } from "./ConnectManagement";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
@@ -1867,7 +1866,17 @@ function ConnectionsSettingsContent({
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}
-      <ConnectManagement />
+      <SettingsSection title={gt("Connect services")}>
+        <SettingsRow
+          title={gt("Manage Connect services")}
+          description={gt("Add private Connect services and manage their accounts on this device.")}
+          control={
+            <Button render={<Link to="/settings/connect" />} variant="outline" size="sm">
+              <T>Open Connect settings</T>
+            </Button>
+          }
+        />
+      </SettingsSection>
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt("Environments")}
