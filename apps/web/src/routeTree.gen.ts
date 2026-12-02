@@ -42,6 +42,7 @@ import { Route as ChatSettingsKeybindingsRouteImport } from './routes/_chat.sett
 import { Route as ChatSettingsIntegrationsRouteImport } from './routes/_chat.settings.integrations'
 import { Route as ChatSettingsImportT3CodeRouteImport } from './routes/_chat.settings.import-t3-code'
 import { Route as ChatSettingsGeneralRouteImport } from './routes/_chat.settings.general'
+import { Route as ChatSettingsEditorRouteImport } from './routes/_chat.settings.editor'
 import { Route as ChatSettingsDiffsRouteImport } from './routes/_chat.settings.diffs'
 import { Route as ChatSettingsDiagnosticsRouteImport } from './routes/_chat.settings.diagnostics'
 import { Route as ChatSettingsDevicesRouteImport } from './routes/_chat.settings.devices'
@@ -227,6 +228,11 @@ const ChatSettingsGeneralRoute = ChatSettingsGeneralRouteImport.update({
   path: '/general',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatSettingsEditorRoute = ChatSettingsEditorRouteImport.update({
+  id: '/editor',
+  path: '/editor',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
 const ChatSettingsDiffsRoute = ChatSettingsDiffsRouteImport.update({
   id: '/diffs',
   path: '/diffs',
@@ -330,6 +336,7 @@ export interface FileRoutesByFullPath {
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
+  '/settings/editor': typeof ChatSettingsEditorRoute
   '/settings/general': typeof ChatSettingsGeneralRoute
   '/settings/import-t3-code': typeof ChatSettingsImportT3CodeRoute
   '/settings/integrations': typeof ChatSettingsIntegrationsRoute
@@ -378,6 +385,7 @@ export interface FileRoutesByTo {
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
+  '/settings/editor': typeof ChatSettingsEditorRoute
   '/settings/general': typeof ChatSettingsGeneralRoute
   '/settings/import-t3-code': typeof ChatSettingsImportT3CodeRoute
   '/settings/integrations': typeof ChatSettingsIntegrationsRoute
@@ -428,6 +436,7 @@ export interface FileRoutesById {
   '/_chat/settings/devices': typeof ChatSettingsDevicesRoute
   '/_chat/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/_chat/settings/diffs': typeof ChatSettingsDiffsRoute
+  '/_chat/settings/editor': typeof ChatSettingsEditorRoute
   '/_chat/settings/general': typeof ChatSettingsGeneralRoute
   '/_chat/settings/import-t3-code': typeof ChatSettingsImportT3CodeRoute
   '/_chat/settings/integrations': typeof ChatSettingsIntegrationsRoute
@@ -478,6 +487,7 @@ export interface FileRouteTypes {
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
+    | '/settings/editor'
     | '/settings/general'
     | '/settings/import-t3-code'
     | '/settings/integrations'
@@ -526,6 +536,7 @@ export interface FileRouteTypes {
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
+    | '/settings/editor'
     | '/settings/general'
     | '/settings/import-t3-code'
     | '/settings/integrations'
@@ -575,6 +586,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/devices'
     | '/_chat/settings/diagnostics'
     | '/_chat/settings/diffs'
+    | '/_chat/settings/editor'
     | '/_chat/settings/general'
     | '/_chat/settings/import-t3-code'
     | '/_chat/settings/integrations'
@@ -841,6 +853,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsGeneralRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/settings/editor': {
+      id: '/_chat/settings/editor'
+      path: '/editor'
+      fullPath: '/settings/editor'
+      preLoaderRoute: typeof ChatSettingsEditorRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
     '/_chat/settings/diffs': {
       id: '/_chat/settings/diffs'
       path: '/diffs'
@@ -954,6 +973,7 @@ interface ChatSettingsRouteChildren {
   ChatSettingsDevicesRoute: typeof ChatSettingsDevicesRoute
   ChatSettingsDiagnosticsRoute: typeof ChatSettingsDiagnosticsRoute
   ChatSettingsDiffsRoute: typeof ChatSettingsDiffsRoute
+  ChatSettingsEditorRoute: typeof ChatSettingsEditorRoute
   ChatSettingsGeneralRoute: typeof ChatSettingsGeneralRoute
   ChatSettingsImportT3CodeRoute: typeof ChatSettingsImportT3CodeRoute
   ChatSettingsIntegrationsRoute: typeof ChatSettingsIntegrationsRoute
@@ -985,6 +1005,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsDevicesRoute: ChatSettingsDevicesRoute,
   ChatSettingsDiagnosticsRoute: ChatSettingsDiagnosticsRoute,
   ChatSettingsDiffsRoute: ChatSettingsDiffsRoute,
+  ChatSettingsEditorRoute: ChatSettingsEditorRoute,
   ChatSettingsGeneralRoute: ChatSettingsGeneralRoute,
   ChatSettingsImportT3CodeRoute: ChatSettingsImportT3CodeRoute,
   ChatSettingsIntegrationsRoute: ChatSettingsIntegrationsRoute,

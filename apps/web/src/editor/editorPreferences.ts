@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 
-export const EditorPreferences = Schema.Struct({
+const EditorPreferences = Schema.Struct({
   lineNumbers: Schema.Boolean,
   wordWrap: Schema.Boolean,
   languageTools: Schema.Boolean,
@@ -12,7 +13,7 @@ export const EditorPreferences = Schema.Struct({
 
 export type EditorPreferences = typeof EditorPreferences.Type;
 
-export const defaultEditorPreferences: EditorPreferences = {
+const defaultEditorPreferences: EditorPreferences = {
   lineNumbers: true,
   wordWrap: false,
   languageTools: true,
@@ -21,3 +22,11 @@ export const defaultEditorPreferences: EditorPreferences = {
   formatOnSave: false,
   tabCompletion: true,
 };
+
+export function useEditorPreferences() {
+  return useLocalStorage(
+    "kode:code-editor:preferences:v1",
+    defaultEditorPreferences,
+    EditorPreferences,
+  );
+}

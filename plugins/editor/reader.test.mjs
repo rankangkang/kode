@@ -24,6 +24,8 @@ NodeTest.test(
         const files = {
           "entry.ts": "\n".repeat(35) + "export function run() { return 3; }",
           "caller.ts": 'import { run } from "./entry";\nexport const output = run();',
+          "entry.py": "from helper import run\nresult = run()",
+          "helper.py": "def run():\n    return 3",
         };
         let requestId = 0;
         let path = "entry.ts";
@@ -62,6 +64,13 @@ NodeTest.test(
                 languageTools: true,
                 tabCompletion: true,
                 formatOnSave: false,
+              });
+            window.setLanguageNavigation = (extended, allowed = true) =>
+              port.postMessage({
+                type: "languageNavigation",
+                allowed,
+                extended,
+                extensions: [".py"],
               });
             window.setPalette = (appearance, codeSize = 13) =>
               port.postMessage({
@@ -111,7 +120,7 @@ NodeTest.test(
                 path: "entry.ts",
                 contents: "export const value={answer:42}",
               });
-            window.switchTab = (name) => {
+            window.switchTab = (name, viewport) => {
               path = name;
               const activeRequest = name === "entry.ts" ? requestId : 100;
               port.postMessage({
@@ -122,7 +131,7 @@ NodeTest.test(
                 editable: true,
                 contents: files[name],
                 openPaths: Object.keys(files),
-                line: 1,
+                ...(viewport ? { viewport } : { line: 1 }),
               });
             };
             window.openPlain = () =>
@@ -199,6 +208,7 @@ NodeTest.test(
               if (data.type === "formatForSaveResult") window.lastFormat = data;
               if (data.type === "save") window.lastSave = data;
               if (data.type === "query") {
+                window.lastQuery = { ...data, path };
                 if (data.kind === "references") {
                   window.referenceRequests.push(data);
                   if (window.referenceFailure || window.emptyReferences) {
@@ -215,8 +225,9 @@ NodeTest.test(
                 port.postMessage({
                   type: "results",
                   queryId: data.queryId,
-                  locations:
-                    data.kind === "definition"
+                  locations: path.endsWith(".py")
+                    ? [{ path: "helper.py", line: 1, column: 5, label: "helper.py" }]
+                    : data.kind === "definition"
                       ? [{ path: "caller.ts", line: 2, column: 23, label: "caller.ts" }]
                       : [
                           { path: "entry.ts", line: 36, column: 17, label: "run" },
@@ -237,8 +248,9 @@ NodeTest.test(
               }
               if (data.type === "open") {
                 origin = data.viewport;
-                path = "caller.ts";
-                send({ line: 2, column: 23 });
+                const python = path.endsWith(".py");
+                path = python ? "helper.py" : "caller.ts";
+                send(python ? { line: 1, column: 5 } : { line: 2, column: 23 });
               }
               if (data.type === "back") {
                 path = "entry.ts";
@@ -494,7 +506,33 @@ NodeTest.test(
       );
       await page.keyboard.press("Escape");
       await page.evaluate(() => {
-        window.switchTab("entry.ts");
+        window.switchTab("entry.py", { line: 2, column: 11 });
+        window.setLanguageNavigation(true);
+      });
+      await frame.locator('[data-uri="kode-workspace:/entry.py"] .view-lines').waitFor();
+      await page.keyboard.press("Shift+F10");
+      await findReferences.waitFor();
+      NodeAssert.equal(
+        await menu.getByRole("menuitem", { name: /Rename Symbol|Refactor|Source Action/ }).count(),
+        0,
+      );
+      await findReferences.click();
+      await page.waitForFunction(
+        () =>
+          window.lastQuery?.path === "entry.py" &&
+          window.lastQuery.kind === "references" &&
+          window.lastQuery.presentation === "results",
+      );
+      await page.keyboard.press("F12");
+      await frame.locator('[data-uri="kode-workspace:/helper.py"] .view-lines').waitFor();
+      await page.evaluate(() => window.setLanguageNavigation(true, false));
+      await page.keyboard.press("Shift+F10");
+      await menu.getByRole("menuitem", { name: "Copy", exact: true }).waitFor();
+      NodeAssert.equal(await findReferences.count(), 0);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => {
+        window.setLanguageNavigation(false);
+        window.switchTab("entry.ts", { line: 36, column: 19 });
         window.referenceFailure = "TypeScript service unavailable";
       });
       await runSymbol.click();

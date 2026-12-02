@@ -3290,6 +3290,7 @@ export const layerWsRpc = (
         [WS_METHODS.editorReadRevision]: readerQuery.read,
         [WS_METHODS.editorBlame]: readerQuery.blame,
         [WS_METHODS.editorQueryLanguage]: readerQuery.query,
+        [WS_METHODS.editorLanguageServers]: readerQuery.listServers,
         [WS_METHODS.projectsListEntries]: (input) =>
           workspaceEntries.list(input).pipe(
             Effect.mapError(

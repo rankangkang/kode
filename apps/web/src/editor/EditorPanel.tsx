@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -42,7 +43,7 @@ import {
   symbolLocation,
   type EditorLocation,
 } from "./editorLocation";
-import { EditorPreferences, defaultEditorPreferences } from "./editorPreferences";
+import { type EditorPreferences, useEditorPreferences } from "./editorPreferences";
 import {
   editorTabKey,
   editorWorkspaceKey,
@@ -93,17 +94,14 @@ function EditorWorkspacePanel(
 ) {
   const gt = useGT();
   const appearance = useRenderedAppearance();
+  const navigate = useNavigate();
   const openNewThread = useNewThreadHandler();
   const [workspace, storeWorkspace] = useLocalStorage(
     `code-editor:${props.workspaceKey}`,
     emptyEditorWorkspace,
     EditorWorkspace,
   );
-  const [preferences, storePreferences] = useLocalStorage(
-    "kode:code-editor:preferences:v1",
-    defaultEditorPreferences,
-    EditorPreferences,
-  );
+  const [preferences, storePreferences] = useEditorPreferences();
   const [symbolResults, setSymbolResults] = useState<EditorSymbolResults | null>(null);
   const [referencesVisible, setReferencesVisible] = useState(false);
   const [comparison, setComparison] = useState({ active: false, available: false });
@@ -143,6 +141,19 @@ function EditorWorkspacePanel(
     };
   });
   const environmentId = props.threadRef.environmentId;
+  const appliedAutoSave = useRef(preferences.autoSave);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update pending editor saves when preferences change from any mounted editor or Settings; never flush restored drafts on mount
+  useEffect(() => {
+    if (appliedAutoSave.current === preferences.autoSave) return;
+    appliedAutoSave.current = preferences.autoSave;
+    for (const tab of workspace.tabs) {
+      if (!tab.revision)
+        workspaceFileSaves.setAutoSave(
+          { environmentId, cwd: props.cwd, relativePath: tab.path },
+          preferences.autoSave,
+        );
+    }
+  }, [preferences.autoSave, workspace.tabs, environmentId, props.cwd]);
   const canWrite = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const hostFileMenu = useFileContextMenu(environmentId);
   const pendingPaths = useStore(
@@ -421,15 +432,6 @@ function EditorWorkspacePanel(
     return true;
   };
   const changePreference = (key: keyof EditorPreferences, checked: boolean) => {
-    if (key === "autoSave") {
-      for (const tab of workspace.tabs) {
-        if (!tab.revision)
-          workspaceFileSaves.setAutoSave(
-            { environmentId, cwd: props.cwd, relativePath: tab.path },
-            checked,
-          );
-      }
-    }
     storePreferences((current) => ({ ...current, [key]: checked }));
   };
   const editable = canWrite;
@@ -526,6 +528,14 @@ function EditorWorkspacePanel(
           if (fileTarget) void hostFileMenu.activate("reveal-in-folder", fileTarget);
         }}
         onCopyPath={() => void copyPath()}
+        onLanguageServers={() =>
+          void navigate({
+            to: "/settings/editor",
+            hash: "language-servers",
+            search: { machine: environmentId },
+            hashScrollIntoView: false,
+          })
+        }
         onCompare={() =>
           frame.current?.action(comparison.active ? "source" : "diff", { focus: false })
         }

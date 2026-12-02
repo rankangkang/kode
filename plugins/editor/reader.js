@@ -65,6 +65,10 @@ let enabledLanguageTools = true;
 const readerContextMenu = new MenuId("KodeReaderEditorContext");
 let languageToolsKey;
 let createRuleKey;
+let navigationAllowed = true;
+let extendedNavigation = false;
+let navigationExtensions = [];
+const navigationContexts = [];
 
 function applyPalette(data) {
   const next = applyEditorPalette(data);
@@ -97,9 +101,37 @@ function languageForPath(path) {
     return "javascript";
   if (lower.endsWith(".json") || lower.endsWith(".jsonc") || lower.endsWith(".code-workspace"))
     return "json";
-  if (lower.endsWith(".css") || lower.endsWith(".scss") || lower.endsWith(".less")) return "css";
+  if (lower.endsWith(".css")) return "css";
+  if (lower.endsWith(".scss")) return "scss";
+  if (lower.endsWith(".less")) return "less";
   if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
   return undefined;
+}
+
+function isTypeScriptModel(model) {
+  return /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(model.uri.path);
+}
+
+function isHistoricalModel(model) {
+  return model.uri.scheme === "kode-base" || model.uri.query.startsWith("revision=");
+}
+
+function supportsNavigation(model) {
+  return (
+    navigationAllowed &&
+    model &&
+    (isTypeScriptModel(model) ||
+      (extendedNavigation &&
+        !isHistoricalModel(model) &&
+        navigationExtensions.some((extension) => model.uri.path.toLowerCase().endsWith(extension))))
+  );
+}
+
+function applyLanguageNavigation(data) {
+  navigationAllowed = data.allowed === true;
+  extendedNavigation = data.extended === true;
+  navigationExtensions = data.extensions;
+  for (const update of navigationContexts) update();
 }
 
 function configureLanguageDefaults() {
@@ -471,6 +503,26 @@ async function locations(
   includeDeclaration = true,
 ) {
   if (!preferences.languageTools) return [];
+  const model = editor?.getModel();
+  if (!model || !position) return [];
+  if (
+    !navigationAllowed ||
+    (!isTypeScriptModel(model) && (!extendedNavigation || isHistoricalModel(model)))
+  ) {
+    if (kind === "references" && cancel) failedReferenceQueries.add(cancel);
+    showNotice(
+      !isTypeScriptModel(model) && isHistoricalModel(model)
+        ? text(
+            "Language navigation in Git revisions is only available for TypeScript and JavaScript.",
+            "Git 历史版本的语言导航目前仅支持 TypeScript 和 JavaScript。",
+          )
+        : text(
+            "Language navigation is unavailable for this file in the current environment.",
+            "当前环境不支持此文件的语言导航。",
+          ),
+    );
+    return [];
+  }
   const epoch = documentEpoch;
   const source = viewport(editor);
   const symbol = symbolAt(editor, position);
@@ -725,6 +777,7 @@ function registerCallers(editor) {
   editor.addAction({
     id: "kode.incomingCalls",
     label: text("Show Incoming Calls", "查看调用方"),
+    precondition: "kodeLanguageTools && kodeNavigationSupported",
     run: () => showCallers(editor),
   });
 }
@@ -821,11 +874,19 @@ function registerReaderMenu() {
   languageToolsKey = contextKeys.createKey("kodeLanguageTools", preferences.languageTools);
   createRuleKey = contextKeys.createKey("kodeSupportsCreateRule", false);
   const language = ContextKeyExpr.regex("editorLangId", /^(typescript|javascript)$/);
-  const semantic = ContextKeyExpr.and(ContextKeyExpr.has("kodeLanguageTools"), language);
-  const atSymbol = ContextKeyExpr.and(language, ContextKeyExpr.has("kodeSymbolAtCursor"));
+  const navigation = ContextKeyExpr.has("kodeNavigationSupported");
+  const semantic = ContextKeyExpr.and(ContextKeyExpr.has("kodeLanguageTools"), navigation);
+  const atSymbol = ContextKeyExpr.and(
+    ContextKeyExpr.or(language, navigation),
+    ContextKeyExpr.has("kodeSymbolAtCursor"),
+  );
   const symbol = ContextKeyExpr.and(semantic, atSymbol);
   const hasSelection = ContextKeyExpr.has("editorHasSelection");
-  const writable = ContextKeyExpr.and(semantic, ContextKeyExpr.not("editorReadonly"));
+  const writable = ContextKeyExpr.and(
+    ContextKeyExpr.has("kodeLanguageTools"),
+    language,
+    ContextKeyExpr.not("editorReadonly"),
+  );
   monaco.editor.addKeybindingRules([
     {
       keybinding: monaco.KeyCode.F12,
@@ -1016,6 +1077,11 @@ function useReaderContextMenu(editor) {
   // Monaco's native controller reads this ID, including for keyboard-opened menus.
   Object.defineProperty(editor, "contextMenuId", { value: readerContextMenu });
   const atSymbol = editor.createContextKey("kodeSymbolAtCursor", false);
+  const navigation = editor.createContextKey("kodeNavigationSupported", false);
+  const updateNavigation = () => navigation.set(Boolean(supportsNavigation(editor.getModel())));
+  navigationContexts.push(updateNavigation);
+  editor.onDidChangeModel(updateNavigation);
+  updateNavigation();
   const updateSymbol = () => atSymbol.set(Boolean(symbolAt(editor)));
   editor.onDidChangeCursorPosition(updateSymbol);
   editor.onDidChangeModel(updateSymbol);
@@ -1161,15 +1227,10 @@ function initialize() {
   monaco.languages.registerDefinitionProvider(primary, {
     provideDefinition: (model, pos, token) => locations("definition", pos, token, forModel(model)),
   });
-  monaco.languages.registerReferenceProvider(
-    primary.flatMap(({ scheme }) =>
-      ["typescript", "javascript"].map((language) => ({ scheme, language })),
-    ),
-    {
-      provideReferences: (model, pos, context, token) =>
-        locations("references", pos, token, forModel(model), "peek", context.includeDeclaration),
-    },
-  );
+  monaco.languages.registerReferenceProvider(primary, {
+    provideReferences: (model, pos, context, token) =>
+      locations("references", pos, token, forModel(model), "peek", context.includeDeclaration),
+  });
   monaco.languages.registerTypeDefinitionProvider(primary, {
     provideTypeDefinition: (model, pos, token) =>
       locations("typeDefinition", pos, token, forModel(model)),
@@ -1458,7 +1519,8 @@ port.onmessage = ({ data }) => {
     if (data.diffLayout === "stacked" || data.diffLayout === "split") {
       applyComparisonLayout(data.diffLayout);
     }
-  } else if (data.type === "palette") applyPalette(data);
+  } else if (data.type === "languageNavigation") applyLanguageNavigation(data);
+  else if (data.type === "palette") applyPalette(data);
   else if (data.type === "document") showDocument(data);
   else if (data.type === "editorAction") editorAction(data.action, data.focus !== false);
   else if (data.type === "openPaths") {

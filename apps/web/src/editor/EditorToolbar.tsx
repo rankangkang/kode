@@ -63,6 +63,7 @@ interface EditorToolbarProps {
   readonly onDiscard: () => void;
   readonly onRevealInFileManager: () => void;
   readonly onCopyPath: () => void;
+  readonly onLanguageServers: () => void;
   readonly onCompare: () => void;
   readonly onPreferences: (key: keyof EditorPreferences, checked: boolean) => void;
 }
@@ -250,6 +251,9 @@ export function EditorToolbar(props: EditorToolbarProps) {
             >
               <T>Language tools</T>
             </MenuCheckboxItem>
+            <MenuItem onClick={props.onLanguageServers}>
+              <T>Language servers…</T>
+            </MenuItem>
             {props.hasResults && (
               <MenuItem onClick={props.onReferences}>
                 <T>Symbol results</T>

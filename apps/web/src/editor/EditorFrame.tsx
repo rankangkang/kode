@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useStore } from "zustand";
 import {
   AuthFilesystemWriteScope,
+  AuthTerminalOperateScope,
   ReaderQueryKind,
   type EnvironmentId,
   type ProjectEntry,
@@ -204,6 +205,18 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const server = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const guardedWrites = server?.environment.capabilities.guardedProjectWrites === true;
   const access = useFilesystemReadAccess(props.environmentId, messages);
+  const canNavigate = useAtomValue(
+    serverEnvironment.queryReaderLanguage.permissionAtom(props.environmentId),
+  );
+  const extendedLanguageNavigation =
+    server?.environment.capabilities.editorLanguageServers === true;
+  const canRunLanguageServers = useEnvironmentScope(props.environmentId, AuthTerminalOperateScope);
+  const languageServers = useEnvironmentQuery(
+    props.active && extendedLanguageNavigation && canNavigate && canRunLanguageServers
+      ? serverEnvironment.readerLanguageServers({ environmentId: props.environmentId, input: {} })
+      : null,
+    messages,
+  );
   const file = useEnvironmentQuery(
     validPath && !revision && access.canReadFiles
       ? workspaceFileDiskQuery(target, guardedWrites)
@@ -967,6 +980,14 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const sendPreferences = useStableCallback(() => {
     channel.current?.postMessage({ type: "preferences", ...props.preferences, diffLayout });
   });
+  const sendLanguageNavigation = useStableCallback(() => {
+    channel.current?.postMessage({
+      type: "languageNavigation",
+      allowed: canNavigate,
+      extended: extendedLanguageNavigation && canRunLanguageServers,
+      extensions: languageServers.data?.servers.flatMap((server) => server.extensions) ?? [],
+    });
+  });
   const sendPaths = useStableCallback(() => {
     const port = channel.current;
     port?.postMessage({ type: "openPaths", openPaths: props.activePaths });
@@ -1006,6 +1027,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
                 }
               };
               stopAppearanceSync = syncEditorAppearance(port);
+              sendLanguageNavigation();
               sendDocument();
               sendPatch();
               sendPreferences();
@@ -1039,7 +1061,16 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       stopAppearanceSync?.();
       dispose?.();
     };
-  }, [onEngineReady, read, receive, sendDocument, sendPatch, sendPreferences, formatForSave]);
+  }, [
+    onEngineReady,
+    read,
+    receive,
+    sendDocument,
+    sendPatch,
+    sendPreferences,
+    sendLanguageNavigation,
+    formatForSave,
+  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update the retained sandbox without reloading its models
   useEffect(sendDocument, [
     sendDocument,
@@ -1056,6 +1087,14 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   useEffect(sendPatch, [sendPatch, patch, basePath]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- apply editor settings in the sandbox without reloading it
   useEffect(sendPreferences, [sendPreferences, props.preferences, diffLayout]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update navigation availability in the retained editor and diff models
+  useEffect(sendLanguageNavigation, [
+    sendLanguageNavigation,
+    canNavigate,
+    extendedLanguageNavigation,
+    canRunLanguageServers,
+    languageServers.data,
+  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release models whose tabs were closed
   useEffect(sendPaths, [sendPaths, props.activePaths]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- return keyboard focus to the retained editor when its surface is selected

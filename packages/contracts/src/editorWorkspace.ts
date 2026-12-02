@@ -10,6 +10,24 @@ export const ReaderQueryKind = Schema.Literals([
 ]);
 export type ReaderQueryKind = typeof ReaderQueryKind.Type;
 
+export function isReaderTypeScriptPath(path: string): boolean {
+  return /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
+}
+
+export const ReaderLanguageServerStatus = Schema.Struct({
+  name: Schema.String,
+  extensions: Schema.Array(Schema.String),
+  source: Schema.Literals(["bundled", "path", "configured"]),
+  available: Schema.Boolean,
+  setup: Schema.optionalKey(Schema.String),
+});
+export type ReaderLanguageServerStatus = typeof ReaderLanguageServerStatus.Type;
+export const ReaderLanguageServers = Schema.Struct({
+  servers: Schema.Array(ReaderLanguageServerStatus),
+  configurationError: Schema.optionalKey(Schema.String),
+});
+export type ReaderLanguageServers = typeof ReaderLanguageServers.Type;
+
 // The existing error tag is kept for previously paired Kode servers.
 export class EditorRequestError extends Schema.TaggedError<EditorRequestError>()(
   "EditorPluginError",
@@ -65,6 +83,7 @@ export const ReaderQuery = Schema.Struct({
   cwd: Schema.NonEmptyString,
   path: Schema.NonEmptyString,
   contents: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024 * 1024))),
+  /** Omitted when refreshing results against the current saved file. */
   contentHash: Schema.optionalKey(Schema.Int),
   includeDeclaration: Schema.optionalKey(Schema.Boolean),
   line: position,

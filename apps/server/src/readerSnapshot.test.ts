@@ -9,6 +9,8 @@ import * as ServerConfig from "./config.ts";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import { KnownWorkspaces } from "./workspace/KnownWorkspaces.ts";
 import { makeReaderLanguageSession } from "./readerLanguage.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Path from "effect/Path";
 
 const testLayer = Layer.mergeAll(
   VcsProcess.layer,
@@ -85,9 +87,84 @@ it.live("queries clean documents by version and uses the requesting client's uns
     assert.strictEqual(dirty[0]?.line, 2);
     const restored = yield* session.query({ ...request, contentHash: Hash.string(contents) });
     assert.strictEqual(restored[0]?.line, 1);
+    const refreshed = yield* session.query(request);
+    assert.strictEqual(refreshed[0]?.line, 1);
     const stale = yield* Effect.flip(
       session.query({ ...request, contentHash: Hash.string("old") }),
     );
     assert.include(stale.message, "changed");
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.live(
+  "switches language servers in the same worktree and queries the caller's current text",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const env = yield* HostProcess.Environment;
+      const executable = yield* HostProcess.ExecutablePath;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(path.join(cwd, "first.py"), "def first(): pass");
+      yield* fs.writeFileString(path.join(cwd, "second.py"), "def second(): pass");
+      yield* fs.writeFileString(path.join(cwd, "entry.py"), "first()");
+      yield* fs.writeFileString(path.join(cwd, "tsconfig.json"), "{}");
+      const tsContents = "function run(){}\nrun();";
+      yield* fs.writeFileString(path.join(cwd, "entry.ts"), tsContents);
+      const fixture = yield* path.fromFileUrl(
+        new URL("./readerLanguageServer.fixture.mjs", import.meta.url),
+      );
+      yield* Effect.gen(function* () {
+        const session = yield* makeReaderLanguageSession();
+        const tsRequest = {
+          cwd,
+          path: "entry.ts",
+          kind: "definition" as const,
+          line: 2,
+          column: 2,
+          contents: tsContents,
+        };
+        const request = {
+          cwd,
+          path: "entry.py",
+          kind: "definition" as const,
+          line: 1,
+          column: 2,
+          contentHash: Hash.string("first()"),
+        };
+        assert.strictEqual((yield* session.query(tsRequest))[0]?.line, 1);
+        const first = yield* session.query(request);
+        assert.deepEqual(
+          first.map((location) => location.path),
+          ["first.py"],
+        );
+        const second = yield* session.query({ ...request, contents: "second()" });
+        assert.deepEqual(
+          second.map((location) => location.path),
+          ["second.py"],
+        );
+        const unsupported = yield* Effect.flip(
+          session.query({ ...request, kind: "implementation" }),
+        );
+        assert.include(unsupported.message, "does not support");
+        const snapshot = yield* Effect.flip(
+          session.query({ ...request, revision: "a".repeat(40) }),
+        );
+        assert.include(snapshot.message, "Git revisions");
+        assert.strictEqual((yield* session.query(tsRequest))[0]?.line, 1);
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          ...env,
+          KODE_LANGUAGE_SERVERS: JSON.stringify([
+            {
+              name: "Test Python server",
+              languageId: "python",
+              extensions: [".py"],
+              command: executable,
+              args: [fixture],
+            },
+          ]),
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

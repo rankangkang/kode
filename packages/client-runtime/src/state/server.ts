@@ -1601,6 +1601,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:editor:blame",
       tag: WS_METHODS.editorBlame,
     }),
+    readerLanguageServers: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:editor:language-servers",
+      tag: WS_METHODS.editorLanguageServers,
+      staleTimeMs: 30_000,
+    }),
     queryReaderLanguage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:editor:language-query",
       tag: WS_METHODS.editorQueryLanguage,

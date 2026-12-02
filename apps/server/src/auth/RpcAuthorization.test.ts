@@ -117,6 +117,52 @@ it("requires operate permission for tool updates even alongside a read-only chec
   expect(requiredScopeForDeviceList({ updateTool: "hub" })).toBe(AuthOrchestrationOperateScope);
 });
 
+it.effect("requires terminal permission for non-TypeScript language servers", () =>
+  Effect.gen(function* () {
+    const tested = [WS_METHODS.editorQueryLanguage, WS_METHODS.editorLanguageServers] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const queried: string[] = [];
+    const handlers = Layer.mergeAll(
+      group.toLayerHandler(WS_METHODS.editorQueryLanguage, (input) =>
+        Effect.sync(() => {
+          queried.push(input.path);
+          return [];
+        }),
+      ),
+      group.toLayerHandler(WS_METHODS.editorLanguageServers, () => Effect.succeed({ servers: [] })),
+    );
+    const request = { cwd: "/project", line: 1, column: 1, kind: "definition" as const };
+    const reader = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.mergeAll(handlers, RpcAuthorization.layer([AuthFilesystemReadScope]))),
+    );
+    expect(yield* reader[WS_METHODS.editorLanguageServers]({})).toEqual({ servers: [] });
+    yield* reader[WS_METHODS.editorQueryLanguage]({ ...request, path: "app.tsx" });
+    expect(
+      yield* reader[WS_METHODS.editorQueryLanguage]({ ...request, path: "app.py" }).pipe(
+        Effect.flip,
+      ),
+    ).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthTerminalOperateScope,
+    });
+    const operator = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          handlers,
+          RpcAuthorization.layer([AuthFilesystemReadScope, AuthTerminalOperateScope]),
+        ),
+      ),
+    );
+    yield* operator[WS_METHODS.editorQueryLanguage]({ ...request, path: "app.py" });
+    expect(queried).toEqual(["app.tsx", "app.py"]);
+  }),
+);
+
 describe("RPC scope middleware", () => {
   const tested = [WS_METHODS.serverProbe, WS_METHODS.serverRetryResourceTelemetry] as const;
   const group = WsRpcGroup.omit(
