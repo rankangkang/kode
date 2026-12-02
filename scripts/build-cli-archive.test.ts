@@ -9,7 +9,12 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { awaitCliNotarization, signMacArchiveContents } from "./build-cli-archive.ts";
+import rootPackageJson from "../package.json" with { type: "json" };
+import {
+  awaitCliNotarization,
+  signMacArchiveContents,
+  stageRuntimeExternals,
+} from "./build-cli-archive.ts";
 
 const signedEnv = {
   T3CODE_CLI_MAC_SIGN_IDENTITY: "Developer ID Application: Test (TEAM)",
@@ -72,16 +77,79 @@ const makeContent = Effect.fn("test.makeContent")(function* () {
 const notarySubcommands = (calls: ReadonlyArray<ReadonlyArray<string>>) =>
   calls.filter((argv) => argv[1] === "notarytool").map((argv) => argv.slice(2));
 
+it.layer(NodeServices.layer)("CLI archive language tools", (it) => {
+  it.effect.each([
+    { platform: "mac", arch: "arm64", nativePackage: "@effect/tsgo-darwin-arm64", binary: "tsc" },
+    { platform: "linux", arch: "x64", nativePackage: "@effect/tsgo-linux-x64", binary: "tsc" },
+    {
+      platform: "win",
+      arch: "arm64",
+      nativePackage: "@effect/tsgo-win32-arm64",
+      binary: "tsc.exe",
+    },
+  ] as const)("includes only the runtime compiler for $platform $arch", (fixture) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stageDir = yield* fs.makeTempDirectoryScoped({ prefix: "kode-cli-compiler-" });
+      const compiler = path.join(stageDir, "node_modules", fixture.nativePackage);
+      const files = [
+        ["package.json", "{}"],
+        ["LICENSE", "license"],
+        [`lib/${fixture.binary}`, "compiler"],
+        ["lib/lib.d.ts", "standard library"],
+        ["artifacts/tsrs", "build tool"],
+      ] as const;
+      const install = stubSpawner(() => ({ exitCode: 0 }));
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          const manifest = JSON.parse(
+            yield* fs.readFileString(path.join(stageDir, "package.json")),
+          );
+          assert.equal(
+            manifest.dependencies[fixture.nativePackage],
+            rootPackageJson.devDependencies["@effect/tsgo"],
+          );
+          for (const [file, contents] of files) {
+            const destination = path.join(compiler, file);
+            yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
+            yield* fs.writeFileString(destination, contents, { mode: 0o755 });
+          }
+          return yield* install.spawner.spawn(command);
+        }),
+      );
+      yield* stageRuntimeExternals({
+        repoRoot: path.resolve(import.meta.dirname, ".."),
+        stageDir,
+        platform: fixture.platform,
+        arch: fixture.arch,
+        version: "0.0.0",
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      for (const [file, contents] of files.slice(0, -1)) {
+        assert.equal(yield* fs.readFileString(path.join(compiler, file)), contents);
+      }
+      assert.isFalse(yield* fs.exists(path.join(compiler, "artifacts")));
+    }).pipe(Effect.scoped),
+  );
+});
+
 it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
   it.effect("records a deferred submission without waiting, then gates on Accepted", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       // Apple documents id and path for an unwaited submit; a pending status must not fail it.
       for (const submitted of [
         '{"id":"new-id","message":"Successfully uploaded file","path":"t3.zip"}',
         '{"id":"new-id","status":"In Progress"}',
       ]) {
         const content = yield* makeContent();
+        const compiler = path.join(
+          content.contentDir,
+          "node_modules/@effect/tsgo-darwin-arm64/lib/tsc",
+        );
+        yield* fs.makeDirectory(path.dirname(compiler), { recursive: true });
+        yield* fs.writeFileString(compiler, "test compiler");
         yield* fs.writeFileString(content.submissionFile, "stale-id");
         const stub = stubSpawner((subcommand) =>
           subcommand === "submit"
@@ -97,6 +165,9 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
             notarySubmissionFile: Option.some(content.submissionFile),
           }),
           stub,
+        );
+        assert.isTrue(
+          stub.calls.some((argv) => argv[0] === "codesign" && argv.at(-1) === compiler),
         );
         assert.equal(yield* fs.readFileString(content.submissionFile), "new-id");
         const [submit] = notarySubcommands(stub.calls);

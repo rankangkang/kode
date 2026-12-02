@@ -12,11 +12,8 @@ import { useGT } from "gt-react";
 import { FolderTreeIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon";
 import FileBrowserPanel, { type FileBrowserEntryChange } from "~/components/files/FileBrowserPanel";
 import { Button } from "~/components/ui/button";
-import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { useFileContextMenu } from "~/fileContextMenu";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -37,7 +34,7 @@ import { EditorFrame, type EditorFrameHandle } from "./EditorFrame";
 import { EditorBlame } from "./EditorBlame";
 import { EditorReferences, type EditorSymbolResults } from "./EditorReferences";
 import { EditorSearch } from "./EditorSearch";
-import { EditorToolbar } from "./EditorToolbar";
+import { EditorBreadcrumbBar, EditorToolbar } from "./EditorToolbar";
 import { RightPanelResizeHandle } from "~/components/preview/RightPanelResizeHandle";
 import {
   isEditorPath,
@@ -494,9 +491,12 @@ function EditorWorkspacePanel(
       <EditorToolbar
         location={location}
         projectName={props.projectName ?? props.cwd}
+        tabs={workspace.tabs}
+        selectedKey={selectedKey}
+        pendingPaths={pendingPaths}
+        appearance={appearance}
         canGoBack={trail.back.length > 0}
         canGoForward={trail.forward.length > 0}
-        dirty={dirty}
         canSave={canSave}
         canDiscard={canSave}
         canCompare={comparison.available && engineReady}
@@ -509,8 +509,9 @@ function EditorWorkspacePanel(
         searchVisible={navigatorMode === "search"}
         hasResults={symbolResults !== null}
         referencesVisible={navigatorMode === "references"}
-        singleFile={workspace.tabs.length === 1}
         preferences={preferences}
+        onSelectTab={(tab) => open(tab, false)}
+        onCloseTab={(tab) => void close(tab)}
         onReferences={() => {
           if (referencesVisible) dismissNavigator();
           else setReferencesVisible(true);
@@ -518,7 +519,6 @@ function EditorWorkspacePanel(
         onHistory={move}
         onToggleSidebar={toggleNavigator}
         onSearch={() => showNavigator("search")}
-        onRevealPath={revealPath}
         onSave={() => frame.current?.save()}
         onQuote={() => frame.current?.quote()}
         onDiscard={() => frame.current?.discard()}
@@ -526,63 +526,23 @@ function EditorWorkspacePanel(
           if (fileTarget) void hostFileMenu.activate("reveal-in-folder", fileTarget);
         }}
         onCopyPath={() => void copyPath()}
-        onCloseFile={() => {
-          if (selected) close(selected);
-        }}
         onCompare={() =>
           frame.current?.action(comparison.active ? "source" : "diff", { focus: false })
         }
         onPreferences={changePreference}
       />
-      {workspace.tabs.length > 1 && (
-        <div
-          className="flex min-h-8 min-w-0 shrink-0 items-stretch overflow-x-auto border-b bg-muted/16"
-          aria-label={gt("Open files")}
-        >
-          {workspace.tabs.map((tab) => {
-            const key = editorTabKey(tab);
-            const name = tab.path.split("/").at(-1) ?? tab.path;
-            const pending = pendingPaths.includes(tab.path) && !tab.revision;
-            return (
-              <div
-                key={key}
-                className="group/tab flex max-w-56 shrink-0 items-center gap-0.5 border-b-2 border-e border-b-transparent border-e-border/65 px-1.5 text-muted-foreground data-[active=true]:border-b-primary data-[active=true]:bg-background data-[active=true]:text-foreground"
-                data-active={key === selectedKey}
-              >
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  aria-pressed={key === selectedKey}
-                  title={tab.path}
-                  onClick={() => open(tab, false)}
-                >
-                  <PierreEntryIcon pathValue={tab.path} theme={appearance} kind="file" />
-                  <span className="min-w-0 max-w-40 truncate">
-                    {name}
-                    {tab.revision ? " @ " + tab.revision.slice(0, 7) : null}
-                  </span>
-                </Button>
-                <PanelTabCloseButton
-                  label={gt("Close {file}", { file: name })}
-                  onClick={() => close(tab)}
-                >
-                  {pending ? (
-                    <span
-                      aria-label={gt("Unsaved changes")}
-                      className="size-1.5 rounded-full bg-primary"
-                    />
-                  ) : (
-                    <XIcon aria-hidden="true" className="size-3 text-muted-foreground/70" />
-                  )}
-                </PanelTabCloseButton>
-              </div>
-            );
-          })}
-        </div>
-      )}
       <div className="relative flex min-h-0 min-w-0 flex-1">
         {(location || navigatorMode === "none") && (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {location && (
+              <EditorBreadcrumbBar
+                location={location}
+                dirty={dirty}
+                canSave={canSave}
+                onRevealPath={revealPath}
+                onSave={() => frame.current?.save()}
+              />
+            )}
             <EditorFrame
               ref={frame}
               environmentId={environmentId}
@@ -608,16 +568,41 @@ function EditorWorkspacePanel(
               onComparison={updateComparison}
               onReady={() => setEngineReady(true)}
             />
+            {location && (
+              <div className="flex h-6 min-w-0 shrink-0 items-center gap-3 border-t border-border/40 bg-background px-3 text-2xs text-muted-foreground/80">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  {props.active && preferences.gitBlame && currentCursor && (
+                    <EditorBlame
+                      key={editorTabKey(location)}
+                      environmentId={environmentId}
+                      cwd={props.cwd}
+                      location={location}
+                      line={currentCursor.line}
+                      dirty={dirty}
+                      workspaceMutationId={props.workspaceMutationId ?? null}
+                    />
+                  )}
+                </div>
+                {currentCursor && (
+                  <span className="shrink-0 tabular-nums">
+                    {gt("Ln {line}, Col {column}", {
+                      line: currentCursor.line,
+                      column: currentCursor.column,
+                    })}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
         {navigatorMode !== "none" && (
           <aside
             ref={setNavigatorRef}
             className={cn(
-              "relative flex min-h-0 min-w-0 shrink-0 flex-col border-s bg-background",
+              "relative flex min-h-0 min-w-0 shrink-0 flex-col",
               location
-                ? "w-[var(--resizable-width)] basis-[var(--resizable-width)]"
-                : "w-full flex-1 border-s-0",
+                ? "w-[var(--resizable-width)] basis-[var(--resizable-width)] border-s border-border/50 bg-sidebar/40"
+                : "w-full flex-1 border-s-0 bg-background",
             )}
             style={
               location
@@ -654,23 +639,41 @@ function EditorWorkspacePanel(
               />
             )}
             {navigatorMode !== "references" && (
-              <div className="flex h-8 shrink-0 items-center gap-2 border-b bg-muted/20 ps-2.5 pe-1">
-                {navigatorMode === "files" ? (
-                  <FolderTreeIcon
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                  />
-                ) : (
-                  <SearchIcon
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                  />
-                )}
-                <span className="min-w-0 flex-1 truncate text-xs font-medium">
-                  {navigatorMode === "files"
-                    ? (props.projectName ?? props.cwd)
-                    : gt("Project search")}
-                </span>
+              <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border/40 px-2">
+                <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                  <button
+                    type="button"
+                    aria-pressed={navigatorMode === "files"}
+                    className={cn(
+                      "flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                      navigatorMode === "files"
+                        ? "bg-accent font-medium text-foreground"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                    )}
+                    onClick={() => {
+                      if (navigatorMode !== "files") showNavigator("files", "");
+                    }}
+                  >
+                    <FolderTreeIcon aria-hidden="true" className="size-3 shrink-0" />
+                    <span className="truncate">{gt("Files")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={navigatorMode === "search"}
+                    className={cn(
+                      "flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                      navigatorMode === "search"
+                        ? "bg-accent font-medium text-foreground"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                    )}
+                    onClick={() => {
+                      if (navigatorMode !== "search") showNavigator("search", "");
+                    }}
+                  >
+                    <SearchIcon aria-hidden="true" className="size-3 shrink-0" />
+                    <span className="truncate">{gt("Search")}</span>
+                  </button>
+                </div>
                 <Button
                   size="icon-xs"
                   variant="ghost"
@@ -721,43 +724,6 @@ function EditorWorkspacePanel(
           </aside>
         )}
       </div>
-      {location && (
-        <div className="flex h-7 min-w-0 shrink-0 items-center gap-2 border-t bg-muted/24 px-2.5 text-xs text-muted-foreground">
-          {location.revision && (
-            <SharedTooltipTrigger
-              render={<span className="shrink-0 rounded-sm bg-muted px-1.5 font-mono" />}
-              label={location.revision}
-            >
-              {location.revision.slice(0, 7)}
-            </SharedTooltipTrigger>
-          )}
-          <SharedTooltipTrigger
-            render={<span className="min-w-0 flex-1 truncate font-mono" />}
-            label={location.path}
-          >
-            {location.path}
-          </SharedTooltipTrigger>
-          {props.active && preferences.gitBlame && currentCursor && (
-            <EditorBlame
-              key={editorTabKey(location)}
-              environmentId={environmentId}
-              cwd={props.cwd}
-              location={location}
-              line={currentCursor.line}
-              dirty={dirty}
-              workspaceMutationId={props.workspaceMutationId ?? null}
-            />
-          )}
-          {currentCursor && (
-            <span className="shrink-0 tabular-nums">
-              {gt("Ln {line}, Col {column}", {
-                line: currentCursor.line,
-                column: currentCursor.column,
-              })}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

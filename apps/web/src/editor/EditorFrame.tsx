@@ -11,6 +11,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Hash from "effect/Hash";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages } from "gt-react";
+import { FileCode2Icon } from "lucide-react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
@@ -31,7 +32,6 @@ import { useComposerHandleContext } from "~/composerHandleContext";
 import { resolveDiffPathForWorkspace } from "~/diffFileActions";
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useRenderedAppearance, useTheme } from "~/hooks/useTheme";
 import { useWorkspaceMutationRefresh } from "~/hooks/useWorkspaceMutationRefresh";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useEnvironmentQuery } from "~/state/query";
@@ -69,34 +69,13 @@ import {
   type EditorLocation,
 } from "./editorLocation";
 import { formatEditorSelection } from "./editorSelection";
+import { syncEditorAppearance } from "./editorTheme";
 import { loadEditorHtml, mountEditor } from "./runtime";
 import { useReaderChanges } from "./workspaceChanges";
 import { useReaderWorkspace } from "./useReaderWorkspace";
 
 const isViewport = Schema.is(EditorViewport);
 const isQueryKind = Schema.is(ReaderQueryKind);
-
-function readEditorPalette() {
-  const styles = getComputedStyle(document.documentElement);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) return null;
-  const background = styles.getPropertyValue("--background").trim();
-  return Object.fromEntries(
-    ["background", "foreground", "popover", "accent", "border", "muted-foreground", "primary"].map(
-      (token) => {
-        context.clearRect(0, 0, 1, 1);
-        context.fillStyle = background;
-        context.fillRect(0, 0, 1, 1);
-        context.fillStyle = styles.getPropertyValue("--" + token).trim();
-        context.fillRect(0, 0, 1, 1);
-        const rgb = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
-        return [token, "#" + rgb.map((value) => value.toString(16).padStart(2, "0")).join("")];
-      },
-    ),
-  );
-}
 
 type QuoteDestination = "current" | "new" | "rule";
 
@@ -116,7 +95,6 @@ interface SentEditorDocument {
   readonly location: EditorLocation;
   readonly requestId: number;
   readonly generation: number;
-  readonly appearance: string;
   readonly editable: boolean;
   readonly supportsCreateRule: boolean;
   contents: string;
@@ -193,8 +171,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const gt = useGT();
   const messages = useMessages();
   const diffLayout = useClientSettings((settings) => settings.diffLayout);
-  const appearance = useRenderedAppearance();
-  const { theme, themeHalves } = useTheme();
   const composer = useComposerHandleContext();
   const frame = useRef<HTMLIFrameElement>(null);
   const channel = useRef<MessagePort | null>(null);
@@ -924,7 +900,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       previous.generation !== replacedGeneration.current &&
       previous.requestId === props.requestId &&
       previous.contents === contents &&
-      previous.appearance === appearance &&
       previous.editable === editable &&
       previous.supportsCreateRule === canCreateRule
     ) {
@@ -941,7 +916,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       requestId: props.requestId,
       generation: ++generation.current,
       contents,
-      appearance,
       editable,
       supportsCreateRule: canCreateRule,
       base: baseline,
@@ -963,7 +937,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     lastDocument.current = next;
     port.postMessage({
       type: "document",
-      appearance,
       editable,
       historical: Boolean(revision),
       revision: revisionHash,
@@ -994,12 +967,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   const sendPreferences = useStableCallback(() => {
     channel.current?.postMessage({ type: "preferences", ...props.preferences, diffLayout });
   });
-  const sendPalette = useStableCallback(() => {
-    const port = channel.current;
-    if (!port) return;
-    const colors = readEditorPalette();
-    if (colors) port.postMessage({ type: "palette", appearance, colors });
-  });
   const sendPaths = useStableCallback(() => {
     const port = channel.current;
     port?.postMessage({ type: "openPaths", openPaths: props.activePaths });
@@ -1015,6 +982,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     if (!element) return;
     const resources = new AbortController();
     let dispose: (() => void) | undefined;
+    let stopAppearanceSync: (() => void) | undefined;
     const visible = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting || resources.signal.aborted) return;
       visible.disconnect();
@@ -1037,10 +1005,10 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
                   void receive(payload, port);
                 }
               };
+              stopAppearanceSync = syncEditorAppearance(port);
               sendDocument();
               sendPatch();
               sendPreferences();
-              sendPalette();
               onEngineReady();
             },
             () => setFailed(true),
@@ -1068,25 +1036,16 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       ruleConfirmation.current?.resolve(false);
       ruleConfirmation.current = null;
       setRulePreview(null);
+      stopAppearanceSync?.();
       dispose?.();
     };
-  }, [
-    onEngineReady,
-    read,
-    receive,
-    sendDocument,
-    sendPatch,
-    sendPreferences,
-    sendPalette,
-    formatForSave,
-  ]);
+  }, [onEngineReady, read, receive, sendDocument, sendPatch, sendPreferences, formatForSave]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- update the retained sandbox without reloading its models
   useEffect(sendDocument, [
     sendDocument,
     location,
     contents,
     editable,
-    appearance,
     canCreateRule,
     props.requestId,
     revisionHash,
@@ -1097,8 +1056,6 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   useEffect(sendPatch, [sendPatch, patch, basePath]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- apply editor settings in the sandbox without reloading it
   useEffect(sendPreferences, [sendPreferences, props.preferences, diffLayout]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the sandbox palette in sync with the active Kode theme
-  useEffect(sendPalette, [sendPalette, appearance, theme, themeHalves]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release models whose tabs were closed
   useEffect(sendPaths, [sendPaths, props.activePaths]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- return keyboard focus to the retained editor when its surface is selected
@@ -1180,11 +1137,30 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         />
         {!ready && (
           <div
-            className="absolute inset-0 flex items-center justify-center bg-background p-4 text-center text-sm text-muted-foreground"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center text-sm text-muted-foreground"
             role={error ? "alert" : "status"}
           >
-            {error ??
-              (location === null ? gt("Open a file to start editing.") : gt("Loading file…"))}
+            {error ? (
+              <span>{error}</span>
+            ) : location === null ? (
+              <>
+                <div className="flex size-10 items-center justify-center rounded-xl border border-border/60 bg-muted/40 text-muted-foreground/80">
+                  <FileCode2Icon aria-hidden="true" className="size-5" />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {gt("Open a file to start editing.")}
+                </p>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => props.onShowNavigator("files", "")}
+                >
+                  <T>Files</T>
+                </Button>
+              </>
+            ) : (
+              <span className="text-xs">{gt("Loading file…")}</span>
+            )}
           </div>
         )}
       </div>

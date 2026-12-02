@@ -107,9 +107,18 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   const executable = path.join(contentDir, platform === "win32" ? "t3.exe" : "t3");
+  const compilerDirectory = path.join(
+    contentDir,
+    "node_modules/@effect",
+    `tsgo-${platform}-${root.endsWith("-arm64") ? "arm64" : "x64"}`,
+    "lib",
+  );
+  const compiler = path.join(compilerDirectory, platform === "win32" ? "tsc.exe" : "tsc");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   for (const required of [
     executable,
+    compiler,
+    path.join(compilerDirectory, "lib.d.ts"),
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
     ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`] : []),
@@ -143,6 +152,13 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     return yield* new CliArchiveSmokeError({
       step: "running --version",
       detail: `exit ${String(version.exitCode)}\n${version.stdout}${version.stderr}`,
+    });
+  }
+  const compilerVersion = yield* runExecutable(compiler, ["--version"], contentDir);
+  if (compilerVersion.exitCode !== 0 || !compilerVersion.stdout.includes("Version")) {
+    return yield* new CliArchiveSmokeError({
+      step: "starting the bundled TypeScript compiler",
+      detail: `exit ${String(compilerVersion.exitCode)}\n${compilerVersion.stdout}${compilerVersion.stderr}`,
     });
   }
 

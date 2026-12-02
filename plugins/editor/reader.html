@@ -18,10 +18,16 @@
     overflow: hidden;
   }
   body {
-    color-scheme: light dark;
+    color-scheme: inherit;
     background: var(--kode-background, Canvas);
     color: var(--kode-foreground, CanvasText);
-    font: 13px system-ui;
+    font: var(--kode-ui-size, 13px) / 1.4 var(--kode-font-sans, system-ui, sans-serif);
+  }
+  :root {
+    --kode-popup-border: color-mix(in srgb, var(--kode-foreground, CanvasText) 10%, transparent);
+    --kode-popup-shadow: 0 16px 40px -18px light-dark(rgb(0 0 0 / 55%), rgb(0 0 0 / 80%));
+    --kode-control-radius: max(0px, calc(var(--kode-radius, 8px) - 2px));
+    --kode-popup-row-radius: max(0px, calc(var(--kode-radius, 8px) - 4px));
   }
   [hidden] {
     display: none !important;
@@ -34,29 +40,27 @@
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     min-height: 32px;
     padding: 0 10px;
-    background: var(--kode-popover, Canvas);
-    border-bottom: 1px solid var(--kode-border, GrayText);
+    background: var(--kode-background, Canvas);
+    border-bottom: 1px solid color-mix(in srgb, var(--kode-border, GrayText) 55%, transparent);
   }
   #comparison header #baseline {
     overflow: hidden;
     color: var(--kode-muted-foreground, GrayText);
-    font-size: 12px;
+    font-size: 0.857em;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  #comparison header #baseline {
     margin-inline-end: auto;
   }
   #comparison header button {
     padding: 3px 7px;
-    border: 1px solid transparent;
-    border-radius: 4px;
+    border: 0;
+    border-radius: var(--kode-control-radius);
     color: var(--kode-foreground, CanvasText);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.857em;
     line-height: 18px;
     white-space: nowrap;
     background: transparent;
@@ -64,10 +68,10 @@
   }
   #comparison header button:hover {
     background: var(--kode-accent, ButtonFace);
-    border-color: var(--kode-border, GrayText);
+    color: var(--kode-accent-foreground, CanvasText);
   }
   #comparison header button:focus-visible {
-    outline: 2px solid Highlight;
+    outline: 2px solid var(--kode-ring, Highlight);
     outline-offset: 1px;
   }
   #diff {
@@ -81,39 +85,161 @@
     bottom: 8px;
     right: 8px;
     width: fit-content;
-    padding: 6px 10px;
+    padding: 8px 12px;
     background: var(--kode-popover, Canvas);
-    color: var(--kode-foreground, CanvasText);
+    color: var(--kode-popover-foreground, CanvasText);
     border: 1px solid var(--kode-border, GrayText);
-    border-radius: 6px;
+    border-radius: var(--kode-radius, 8px);
+    box-shadow: var(--kode-popup-shadow);
   }
-  body .monaco-menu-container {
-    --vscode-cornerRadius-large: 9px;
-    --vscode-cornerRadius-medium: 4px;
-    font-family: system-ui, sans-serif;
+  body :is(.monaco-editor, .monaco-component, .monaco-menu-container) {
+    --vscode-cornerRadius-small: var(--kode-popup-row-radius);
+    --vscode-cornerRadius-medium: var(--kode-control-radius);
+    --vscode-cornerRadius-large: var(--kode-radius, 8px);
+    --vscode-cornerRadius-xLarge: calc(var(--kode-radius, 8px) + 4px);
+    --vscode-shadow-lg: var(--kode-popup-shadow);
+    --vscode-shadow-xl: var(--kode-popup-shadow);
+    --monaco-monospace-font: var(--kode-font-mono, monospace);
+    font-family: var(--kode-font-sans, system-ui, sans-serif);
+  }
+  body .monaco-scrollable-element > .scrollbar > .slider {
+    border-radius: 999px;
+  }
+  body .monaco-editor .line-numbers {
+    font-variant-numeric: tabular-nums;
+  }
+  body .monaco-editor .line-numbers.active-line-number {
+    font-weight: 500;
+  }
+  body .monaco-diff-editor.has-diff-overview .diffOverview {
+    background: transparent;
+  }
+  body .monaco-diff-editor .diffOverview .diffViewport {
+    background: transparent;
+  }
+  body .monaco-diff-editor .diffOverview .diffViewport::after {
+    content: "";
+    position: absolute;
+    inset: 2px 2px 2px auto;
+    width: 5px;
+    border-radius: 999px;
+    background: var(--kode-scrollbar, GrayText);
+    pointer-events: none;
+  }
+  body .monaco-diff-editor .diffOverview:hover .diffViewport::after {
+    background: var(--kode-scrollbar-hover, GrayText);
+  }
+  body .monaco-editor .monaco-inputbox,
+  body .monaco-editor .monaco-inputbox > .ibwrapper > .input {
+    border-radius: var(--vscode-cornerRadius-medium);
+  }
+  body .monaco-editor .find-widget {
+    margin-top: 10px;
+    border-radius: var(--kode-radius, 8px);
+  }
+  body .monaco-editor .find-widget .matchesCount {
+    color: var(--kode-muted-foreground, GrayText);
+    font-variant-numeric: tabular-nums;
+  }
+  body .monaco-editor .find-widget .button,
+  body .monaco-editor .monaco-custom-toggle {
+    border-radius: var(--kode-control-radius);
+  }
+  body .monaco-editor :is(.suggest-widget, .suggest-details, .monaco-resizable-hover) {
+    border-radius: var(--kode-radius, 8px);
+    box-shadow: var(--kode-popup-shadow);
+  }
+  body .monaco-editor .monaco-hover .hover-contents:not(.html-hover-contents) {
+    padding: 8px 12px;
+  }
+  body .monaco-hover.workbench-hover {
+    border-radius: var(--kode-control-radius);
+    box-shadow: var(--kode-popup-shadow);
+  }
+  body .monaco-editor :is(.suggest-widget, .peekview-widget) .monaco-list-row {
+    box-sizing: border-box;
+    border-inline: 4px solid transparent;
+    background-clip: padding-box;
+    border-radius: calc(var(--kode-popup-row-radius) + 4px);
+    padding-inline: 4px;
+  }
+  body .monaco-editor .suggest-widget .monaco-list-row.focused {
+    outline-offset: -3px;
+  }
+  body .quick-input-widget {
+    box-sizing: border-box;
+    margin-top: 12px;
+    border: 1px solid var(--kode-popup-border);
+    border-radius: calc(var(--kode-radius, 8px) + 4px);
+    box-shadow: var(--kode-popup-shadow);
+  }
+  body .quick-input-widget .quick-input-header {
+    padding: 8px;
+  }
+  body .quick-input-widget .quick-input-filter .monaco-inputbox.synthetic-focus {
+    outline-color: color-mix(in srgb, var(--kode-ring) 45%, transparent);
+  }
+  body .monaco-editor .peekview-widget {
+    border-radius: var(--vscode-cornerRadius-large);
+    box-shadow: none;
+  }
+  body .monaco-editor .peekview-widget .head {
+    border-radius: var(--vscode-cornerRadius-medium) var(--vscode-cornerRadius-medium) 0 0;
+  }
+  body .monaco-editor .peekview-widget .monaco-list:focus {
+    outline-color: color-mix(in srgb, var(--kode-ring) 45%, var(--kode-border));
+  }
+  body .monaco-menu {
+    border: 1px solid var(--kode-popup-border);
+    border-radius: var(--kode-radius, 8px);
   }
   body .monaco-menu .monaco-action-bar.vertical .action-menu-item {
-    height: 24px;
+    height: 1.75rem;
+    border-radius: var(--kode-popup-row-radius);
   }
   body .monaco-menu .monaco-action-bar.vertical .action-label:not(.separator) {
-    padding-inline: 9px;
-    font-size: 13px;
+    padding-inline: 10px;
+    font-size: var(--kode-ui-size, 13px);
   }
   body .monaco-menu .monaco-action-bar.vertical .keybinding {
     color: var(--kode-muted-foreground, GrayText);
     font-size: 11px;
   }
+  body .monaco-menu .monaco-action-bar.vertical .action-label.separator {
+    width: calc(100% - 16px);
+    margin-inline: 8px !important;
+  }
+  body .context-view.monaco-menu-container {
+    box-shadow: var(--kode-popup-shadow);
+  }
+  @supports (backdrop-filter: blur(1px)) {
+    @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+      body .context-view.monaco-menu-container {
+        background: color-mix(
+          in srgb,
+          var(--kode-popover) 18%,
+          color-mix(in srgb, var(--kode-popover) var(--kode-glass-opacity, 80%), transparent)
+        );
+        backdrop-filter: blur(var(--kode-glass-blur, 12px))
+          saturate(var(--kode-glass-saturation, 1.14));
+      }
+      body .context-view.monaco-menu-container > .monaco-scrollable-element {
+        background-color: transparent !important;
+      }
+    }
+  }
   .kode-added {
-    border-left: 3px solid #29964a;
-    margin-left: 4px;
+    border-left: 3px solid var(--kode-diff-addition, #29964a);
+    margin-left: 5px;
   }
   .kode-modified {
-    border-left: 3px solid #3984bc;
-    margin-left: 4px;
+    border-left: 3px solid var(--kode-diff-modified, #3984bc);
+    margin-left: 5px;
   }
   .kode-deleted {
-    border-bottom: 3px solid #d55755;
-    width: 9px !important;
+    border-bottom: 3px solid var(--kode-diff-deletion, #d55755);
+    margin-left: 5px;
+    width: 6px !important;
   }
 </style>
 <div id="editor"></div>

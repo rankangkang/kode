@@ -1,4 +1,5 @@
 import * as monaco from "./editor.js";
+import { applyEditorPalette, editorPresentation } from "./theme.js";
 import { PasteAction } from "monaco-editor/editor/contrib/clipboard/browser/clipboard.js";
 import { workspaceModels } from "./previewModels.js";
 import { SymbolNavigationAction } from "monaco-editor/editor/contrib/gotoSymbol/browser/goToCommands.js";
@@ -59,65 +60,28 @@ const defaultPreferences = {
 };
 let preferences = { ...defaultPreferences };
 let saveInProgress = false;
-let palette;
+let presentationOptions = editorPresentation;
 let enabledLanguageTools = true;
 const readerContextMenu = new MenuId("KodeReaderEditorContext");
 let languageToolsKey;
 let createRuleKey;
 
-function applyPalette(appearance, colors) {
-  palette = { appearance, colors };
-  const mode = appearance === "dark" ? "dark" : "light";
-  document.documentElement.style.colorScheme = mode;
-  for (const [token, color] of Object.entries(colors)) {
-    document.documentElement.style.setProperty("--kode-" + token, color);
-  }
-  monaco.editor.defineTheme("kode-" + mode, {
-    base: mode === "dark" ? "vs-dark" : "vs",
-    inherit: true,
-    rules: [
-      { token: "comment", foreground: mode === "dark" ? "989898" : "686B70", fontStyle: "italic" },
-      { token: "keyword", foreground: mode === "dark" ? "F29B91" : "A63D50" },
-      { token: "string", foreground: mode === "dark" ? "B39DF3" : "6B48A1" },
-      { token: "number", foreground: mode === "dark" ? "DFB384" : "89521E" },
-      { token: "type.identifier", foreground: mode === "dark" ? "B6CDF4" : "325C85" },
-      ...["class", "enum", "interface", "typeParameter", "type", "property", "enumMember"].map(
-        (token) => ({
-          token,
-          foreground: mode === "dark" ? "B6CDF4" : "325C85",
-        }),
-      ),
-      ...["function", "method"].map((token) => ({
-        token,
-        foreground: mode === "dark" ? "F3A261" : "965018",
-      })),
-      { token: "namespace", foreground: mode === "dark" ? "78C7BD" : "226F6A" },
-      { token: "variable", foreground: colors.foreground.slice(1) },
-      { token: "parameter", foreground: colors.foreground.slice(1), fontStyle: "italic" },
-    ],
-    colors: {
-      "editor.background": colors.background,
-      "editor.foreground": colors.foreground,
-      "editorGutter.background": colors.background,
-      "editorLineNumber.foreground": colors["muted-foreground"],
-      "editorLineNumber.activeForeground": colors.foreground,
-      "editor.lineHighlightBackground": colors.accent,
-      "editor.lineHighlightBorder": "#00000000",
-      "editor.selectionBackground": colors.primary + "50",
-      "editorBracketHighlight.foreground1": mode === "dark" ? "#BACDE4" : "#3A5673",
-      "editorBracketHighlight.foreground2": mode === "dark" ? "#A2B6D2" : "#5B6384",
-      "editorBracketHighlight.foreground3": mode === "dark" ? "#DEA5BD" : "#925773",
-      "editorWidget.background": colors.popover,
-      "editorWidget.border": colors.border,
-      "menu.background": colors.popover,
-      "menu.foreground": colors.foreground,
-      "menu.selectionForeground": colors.foreground,
-      "menu.selectionBackground": colors.accent,
-      "menu.separatorBackground": colors.border,
-      "menu.border": colors.border,
-    },
-  });
-  monaco.editor.setTheme("kode-" + mode);
+function applyPalette(data) {
+  const next = applyEditorPalette(data);
+  const fontChanged =
+    presentationOptions.fontFamily !== next.fontFamily ||
+    presentationOptions.fontSize !== next.fontSize;
+  const editor = activeEditor();
+  const view = fontChanged ? editor?.saveViewState() : null;
+  const position = editor?.getPosition();
+  const cursorVisible =
+    view && position && editor.getVisibleRanges().some((range) => range.containsPosition(position));
+  presentationOptions = next;
+  code?.updateOptions(presentationOptions);
+  comparisonEditor?.updateOptions(presentationOptions);
+  if (view) editor.restoreViewState(view);
+  if (cursorVisible)
+    editor.revealPositionInCenterIfOutsideViewport(position, monaco.editor.ScrollType.Immediate);
 }
 let formatSequence = 0;
 
@@ -585,6 +549,7 @@ function showCallers(editor = activeEditor()) {
 
 function createComparisonEditor() {
   const instance = monaco.editor.createDiffEditor(document.querySelector("#diff"), {
+    ...presentationOptions,
     automaticLayout: true,
     readOnly: true,
     originalEditable: false,
@@ -691,6 +656,11 @@ async function openChanges(
     current.getLanguageId(),
     monaco.Uri.from({ scheme: "kode-base", path: "/" + doc.path }),
   );
+  const cursorVisible =
+    !view.diffSide &&
+    code
+      .getVisibleRanges()
+      .some((range) => range.containsPosition({ lineNumber: view.line, column: view.column ?? 1 }));
   // Blur before hiding so Monaco dispatches shortcuts to the focused comparison pane.
   if (surface.contains(document.activeElement)) document.activeElement.blur();
   comparison.hidden = false;
@@ -704,6 +674,11 @@ async function openChanges(
   if (focus) target.focus();
   restore(view, target);
   if (line !== undefined && !view.diffSide) target.revealLineInCenter(line);
+  else if (cursorVisible)
+    target.revealPositionInCenterIfOutsideViewport(
+      target.getPosition(),
+      monaco.editor.ScrollType.Immediate,
+    );
   port.postMessage({ type: "comparison", comparing: true, path: doc.path, diffSide: lastDiffSide });
   postView("view");
 }
@@ -1128,6 +1103,7 @@ function initialize() {
   code = monaco.editor.create(
     surface,
     {
+      ...presentationOptions,
       model: null,
       automaticLayout: false,
       readOnly: true,
@@ -1141,16 +1117,11 @@ function initialize() {
       editContext: false,
       glyphMargin: false,
       folding: true,
-      lineNumbersMinChars: 3,
       lineNumbers: "on",
       stickyScroll: { enabled: true },
       quickSuggestions: true,
       suggestOnTriggerCharacters: true,
       tabCompletion: "on",
-      fontSize: 13,
-      lineHeight: 20,
-      padding: { top: 8, bottom: 8 },
-      renderLineHighlight: "line",
       gotoLocation: { multipleDefinitions: "peek" },
     },
     { textModelService: workspaceModels(read) },
@@ -1297,13 +1268,6 @@ function showDocument(data) {
   documentEpoch++;
   searches.clear();
   for (const finish of callbacks.values()) finish(null);
-  monaco.editor.setTheme(
-    palette?.appearance === data.appearance
-      ? "kode-" + data.appearance
-      : data.appearance === "dark"
-        ? "vs-dark"
-        : "vs",
-  );
   let model = documentModels.get(key);
   if (!model) {
     model = monaco.editor.createModel(data.contents, languageForPath(data.path), documentUri(data));
@@ -1494,7 +1458,7 @@ port.onmessage = ({ data }) => {
     if (data.diffLayout === "stacked" || data.diffLayout === "split") {
       applyComparisonLayout(data.diffLayout);
     }
-  } else if (data.type === "palette") applyPalette(data.appearance, data.colors);
+  } else if (data.type === "palette") applyPalette(data);
   else if (data.type === "document") showDocument(data);
   else if (data.type === "editorAction") editorAction(data.action, data.focus !== false);
   else if (data.type === "openPaths") {

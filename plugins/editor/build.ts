@@ -10,6 +10,7 @@ const monaco = NodePath.join(root, "node_modules/monaco-editor");
 export const editorSourceFiles = [
   "editor.js",
   "reader.js",
+  "theme.js",
   "reader.html",
   "previewModels.js",
   "typescriptWorker.js",
