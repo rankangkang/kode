@@ -88,6 +88,16 @@ export function contextChipAccent(
   return readable;
 }
 
+export function messageContextChipVariables(theme: MobileThemeVariables) {
+  const textColor = theme["--color-user-bubble-foreground"];
+  return {
+    "--color-message-chip-mention":
+      contextChipAccent(CONTEXT_CHIP_PRESENTATIONS.mention.accent, theme, textColor) ?? textColor,
+    "--color-message-chip-citation":
+      contextChipAccent(CONTEXT_CHIP_PRESENTATIONS.citation.accent, theme, textColor) ?? textColor,
+  };
+}
+
 export const UNAVAILABLE_CONTEXT_CHIP_PRESENTATION: ContextChipPresentation = {
   icon: "circle-dashed",
 };
@@ -114,6 +124,7 @@ export function contextChipPresentation(
   record?: {
     readonly kind?: string;
     readonly name?: string;
+    readonly path?: string;
     readonly mimeType?: string;
     readonly sectionId?: string;
     readonly pullRequest?: {
@@ -122,6 +133,9 @@ export function contextChipPresentation(
     };
   },
 ): ContextChipPresentation {
+  if (kind === "excerpt") {
+    return CONTEXT_CHIP_PRESENTATIONS[record?.path ? "mention" : "citation"];
+  }
   const presentationKind =
     kind === "file" &&
     videoMimeType({

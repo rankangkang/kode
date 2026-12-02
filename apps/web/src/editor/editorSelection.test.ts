@@ -1,12 +1,14 @@
 import { expect, it } from "vite-plus/test";
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
 import {
-  collectEditorSelections,
+  collectSelectionExcerpts,
   editorSelectionLabel,
   editorSelectionsToPlainText,
   formatEditorSelection,
+  formatSelectionExcerpt,
+  selectionExcerptText,
   type EditorSelection,
-} from "./editorSelection";
+} from "@t3tools/shared/selectionExcerpts";
 
 it("keeps a historical editor selection and its verbatim source in a single chat reference", () => {
   const selection: EditorSelection = {
@@ -21,7 +23,7 @@ it("keeps a historical editor selection and its verbatim source in a single chat
   const start = "Review this.\n".length;
 
   expect(source).toContain(code);
-  expect(collectEditorSelections(prompt)).toEqual([
+  expect(collectSelectionExcerpts(prompt)).toEqual([
     { selection, source, start, end: start + source.length },
   ]);
   expect(splitPromptIntoComposerSegments(prompt)).toContainEqual({
@@ -40,8 +42,19 @@ it("leaves an invalid or incomplete reference as ordinary text", () => {
   const prompt = '~~~text kode-selection {"path":"../outside","start":[1,1],"end":[1,2]}\na\n~~~';
   expect(editorSelectionsToPlainText(prompt)).toBe(prompt);
   expect(
-    collectEditorSelections(
+    collectSelectionExcerpts(
       '~~~text kode-selection {"path":"README.md","start":[1,1],"end":[1,2]}\na',
     ),
   ).toEqual([]);
+});
+
+it("keeps a non-file excerpt as one reference without treating the label as a file path", () => {
+  const selection = { kind: "excerpt" as const, label: "Build output", source: "tool:fixture" };
+  const text = "error\n~~~\n@src/file.ts 🤖";
+  const source = formatSelectionExcerpt(selection, text);
+  expect(selectionExcerptText(source)).toBe(text);
+  expect(splitPromptIntoComposerSegments(source)).toEqual([
+    { type: "mention", path: "", selection, source },
+  ]);
+  expect(editorSelectionsToPlainText(source)).toBe("Build output");
 });

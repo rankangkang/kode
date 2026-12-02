@@ -48,6 +48,8 @@ export function observeSelectionActions({
   getActionElement,
   restoreAfterScroll = false,
   immediateMultiClick = false,
+  acceptPreventedPointerDown = false,
+  shouldStart,
   onSelection,
   onDismiss,
 }: {
@@ -60,6 +62,8 @@ export function observeSelectionActions({
    * the spot where a following click lands.
    */
   immediateMultiClick?: boolean;
+  acceptPreventedPointerDown?: boolean;
+  shouldStart?: (event: PointerEvent) => boolean;
   onSelection: (pointer: SelectionActionPoint | null) => void;
   onDismiss: (reason: "interaction" | "cancel") => void;
 }) {
@@ -67,6 +71,7 @@ export function observeSelectionActions({
   const view = document.defaultView!;
   let pointerDown = false;
   let gestureActive = false;
+  let pointerUpFallback = false;
   let dismissed = false;
   let restorable = false;
   let pointer: SelectionActionPoint | null = null;
@@ -127,12 +132,22 @@ export function observeSelectionActions({
     if (!event.isPrimary) return;
     const target = event.target as Element | null;
     if (target?.closest("button, [role=button]")) return;
-    gestureActive = event.button === 0 && !event.defaultPrevented;
+    gestureActive =
+      event.button === 0 &&
+      (!event.defaultPrevented || acceptPreventedPointerDown) &&
+      (shouldStart?.(event) ?? true);
+    pointerUpFallback = gestureActive && event.defaultPrevented;
     dismissed = !gestureActive;
   };
   const onPointerUp = (event: PointerEvent) => {
     // Preventing pointerdown (for example on a toolbar) can suppress mouseup.
-    if (event.isPrimary && event.button === 0) pointerDown = false;
+    if (!event.isPrimary || event.button !== 0) return;
+    pointerDown = false;
+    if (gestureActive && pointerUpFallback) {
+      gestureActive = false;
+      pointer = { x: event.clientX, y: event.clientY };
+      schedule(0);
+    }
   };
   const onMouseUp = (event: MouseEvent) => {
     if (event.button !== 0) return;

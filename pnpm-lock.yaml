@@ -2696,6 +2696,9 @@ importers:
 
   plugins/editor:
     dependencies:
+      '@t3tools/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       monaco-editor:
         specifier: 0.58.0
         version: 0.58.0

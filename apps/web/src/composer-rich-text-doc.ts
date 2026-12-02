@@ -48,7 +48,7 @@ import {
 import { ReplaceStep } from "@tiptap/pm/transform";
 
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
-import { collectEditorSelections } from "~/editor/editorSelection";
+import { collectSelectionExcerpts } from "@t3tools/shared/selectionExcerpts";
 import { nextOrderedMarkerText } from "~/composer-list-continuation";
 import {
   MARKDOWN_SOURCE_MARK,
@@ -956,7 +956,7 @@ export function buildTiptapContent(
   const atomSources: string[] = [];
   const literal = value.slice(0, options?.literalLength ?? 0);
   const remainder = value.slice(literal.length);
-  const selections = collectEditorSelections(remainder);
+  const selections = collectSelectionExcerpts(remainder);
   const formulas = composerMathRanges(remainder, markdownMathRanges).filter(
     (formula) =>
       !selections.some(

@@ -7,11 +7,14 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import JSZip from "jszip";
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import appCss from "~/index.css?inline";
+import { SelectionQuoteContext } from "~/lib/selectionQuote";
+import { SelectionQuoteOverlay } from "../chat/SelectionQuoteActions";
+import type { ChatComposerHandle } from "../chat/ChatComposer";
 import { isMacPlatform } from "~/lib/utils";
 import {
   createWorkspaceFocusController,
@@ -299,6 +302,53 @@ function deepActiveElement() {
 }
 
 describe("source file focus", () => {
+  it("adds a selected editable file word through the floating action without losing its range", async () => {
+    using _settings = setup();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = { [Symbol.dispose]: () => style.remove() };
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    state.file = {
+      relativePath: "server.ts",
+      contents: "const server = 1;\n",
+      byteLength: 18,
+      truncated: false,
+    };
+    const addSelectionQuote = vi.fn(() => true);
+    const composer = { current: { addSelectionQuote } as unknown as ChatComposerHandle };
+    function Panel() {
+      const [root, setRoot] = useState<HTMLElement | null>(null);
+      return (
+        <SelectionQuoteContext value={{ owner: "file-quote", composer }}>
+          <div ref={setRoot} className="flex h-100 w-150 flex-col">
+            {filePreview("server.ts")}
+          </div>
+          <SelectionQuoteOverlay root={root} />
+        </SelectionQuoteContext>
+      );
+    }
+
+    await using screen = await render(<Panel />);
+    const word = () =>
+      [
+        ...(screen.container
+          .querySelector("diffs-container")
+          ?.shadowRoot?.querySelectorAll("span") ?? []),
+      ].find((span) => span.textContent === "server");
+    await vi.waitFor(() => expect(word()).toBeDefined());
+    await userEvent.dblClick(word()!);
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-selection-quote-action]")).not.toBeNull(),
+    );
+    await userEvent.click(document.querySelector("[data-selection-quote-action]")!);
+    expect(addSelectionQuote).toHaveBeenCalledWith("file-quote", {
+      kind: "excerpt",
+      selection: { path: "server.ts", start: [1, 7], end: [1, 13] },
+      text: "server",
+    });
+  });
+
   it("hands panel focus to the file's editor, which owns mod+f", async () => {
     using _settings = setup();
     const style = document.createElement("style");

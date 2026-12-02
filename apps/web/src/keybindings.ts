@@ -44,11 +44,31 @@ export interface ShortcutMatchContext {
   terminalFocus: boolean;
   terminalOpen: boolean;
   previewFocus: boolean;
+  browserFocus?: boolean;
   previewOpen: boolean;
   isWeb: boolean;
   isDesktop: boolean;
   editableFocus?: boolean;
   [key: string]: boolean;
+}
+
+/** Local input adapters match keys as though their own surface had focus. */
+export function selectionSurfaceShortcutContext(
+  state: Partial<ShortcutMatchContext> | undefined,
+  surface: "editor" | "terminal",
+  inRightPanel: boolean,
+) {
+  return {
+    terminalOpen: surface === "terminal",
+    rightPanelOpen: inRightPanel,
+    ...state,
+    terminalFocus: surface === "terminal",
+    previewFocus: inRightPanel,
+    browserFocus: false,
+    editableFocus: true,
+    composerFocus: false,
+    selectionSourceFocus: surface === "editor",
+  };
 }
 
 interface ShortcutMatchOptions {
@@ -75,6 +95,7 @@ function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatc
     terminalFocus: false,
     terminalOpen: false,
     previewFocus: false,
+    browserFocus: options?.context?.previewFocus ?? false,
     previewOpen: false,
     isWeb: !isElectron,
     isDesktop: isElectron,
@@ -105,6 +126,18 @@ function matchesWhenClause(
 ): boolean {
   if (!whenAst) return true;
   return evaluateWhenNode(whenAst, context);
+}
+
+function matchesBindingContext(binding: ResolvedKeybindingRule, context: ShortcutMatchContext) {
+  // The persisted default URL shortcut used previewFocus before the panel hosted other surfaces.
+  if (
+    binding.command === "preview.focusUrl" &&
+    binding.whenAst?.type === "identifier" &&
+    binding.whenAst.name === "previewFocus"
+  ) {
+    return context.browserFocus === true;
+  }
+  return matchesWhenClause(binding.whenAst, context);
 }
 
 export function shortcutConflictKey(
@@ -158,7 +191,7 @@ export function effectiveShortcutsForCommand(
   for (let index = keybindings.length - 1; index >= 0; index -= 1) {
     const binding = keybindings[index];
     if (!binding) continue;
-    if (!matchesWhenClause(binding.whenAst, context)) continue;
+    if (!matchesBindingContext(binding, context)) continue;
 
     const shortcut = shortcutForContext(binding, context);
     const conflictKey = shortcutConflictKey(shortcut, platform);
@@ -206,7 +239,7 @@ export function resolveShortcutCommand(
   for (let index = keybindings.length - 1; index >= 0; index -= 1) {
     const binding = keybindings[index];
     if (!binding) continue;
-    if (!matchesWhenClause(binding.whenAst, context)) continue;
+    if (!matchesBindingContext(binding, context)) continue;
     if (
       !matchesKeybindingShortcut(
         event,
@@ -404,6 +437,14 @@ export function isTerminalCloseShortcut(
   options?: ShortcutMatchOptions,
 ): boolean {
   return matchesCommandShortcut(event, keybindings, "terminal.close", options);
+}
+
+export function isComposerAddSelectionShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutMatchOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "composer.addSelection", options);
 }
 
 export function isDiffToggleShortcut(

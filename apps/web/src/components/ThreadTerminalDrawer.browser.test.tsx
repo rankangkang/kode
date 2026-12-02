@@ -22,6 +22,7 @@ import { extractTerminalLinks } from "../terminal-links";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../test/render";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
+import { SelectionQuoteContext } from "~/lib/selectionQuote";
 
 const fixture = vi.hoisted(() => ({
   statusByThreadId: new Map<string, "starting" | "running" | "exited">(),
@@ -31,6 +32,8 @@ const fixture = vi.hoisted(() => ({
   pressKey: null as ((event: KeyboardEvent) => boolean) | null,
   writes: [] as Array<{ threadId: string; data: string; expectedPid?: number }>,
   messages: [] as string[],
+  selection: "",
+  clearCount: 0,
   resetSessions: () => {},
   terminalMetadata: (
     _environmentId: EnvironmentId,
@@ -66,6 +69,13 @@ const fakeSurface: object = new Proxy(
   {
     input: document.createElement("textarea"),
     write: (data: string) => fixture.messages.push(data),
+    hasSelection: () => fixture.selection.length > 0,
+    getSelection: () => fixture.selection,
+    getSelectionPosition: () => ({ start: { x: 0, y: 4 }, end: { x: 4, y: 5 } }),
+    clearSelection: () => {
+      fixture.selection = "";
+      fixture.clearCount++;
+    },
     // The real surface re-reports its measured grid.
     resendSize: () => {
       const size = fixture.reportedSize;
@@ -259,6 +269,7 @@ function Drawer(props: {
   cwd?: string;
   onCloseTerminal: (terminalId: string, threadRef?: ScopedThreadRef) => void;
   keybindings?: ResolvedKeybindingsConfig;
+  onAddTerminalContext?: React.ComponentProps<typeof ThreadTerminalDrawer>["onAddTerminalContext"];
 }) {
   return (
     <ThreadTerminalDrawer
@@ -276,7 +287,7 @@ function Drawer(props: {
       onActiveTerminalChange={() => {}}
       onCloseTerminal={props.onCloseTerminal}
       onHeightChange={() => {}}
-      onAddTerminalContext={() => {}}
+      onAddTerminalContext={props.onAddTerminalContext ?? (() => true)}
       keybindings={props.keybindings ?? []}
     />
   );
@@ -301,6 +312,8 @@ function setup(originalStatus: "starting" | "exited" = "exited") {
   fixture.pressKey = null;
   fixture.writes = [];
   fixture.messages = [];
+  fixture.selection = "";
+  fixture.clearCount = 0;
   fixture.surfaceOptions = [];
   fixture.reportedSize = null;
   fixture.runResize = () => Promise.resolve(AsyncResult.success(undefined));
@@ -336,6 +349,102 @@ it("drops input until the shell runs instead of failing a write for every key", 
     { threadId: original.threadId, data: "ready" },
     { threadId: original.threadId, data: "\u000c" },
   ]);
+});
+
+it("quotes the selected terminal text, keeps it if insertion fails, and preserves Ctrl+L clearing", async () => {
+  const { other: threadRef } = setup();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  fixture.setSession(threadRef, "running", 1);
+  const add = vi.fn(() => false);
+  await using _screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      onAddTerminalContext={add}
+      keybindings={compileResolvedKeybindingsConfig(DEFAULT_KEYBINDINGS)}
+    />,
+  );
+  await act(async () => fixture.pendingSurfaces.shift()?.());
+  fixture.selection = "first\r\nsecond";
+  const chord = (repeat = false) =>
+    new KeyboardEvent("keydown", {
+      key: "l",
+      code: "KeyL",
+      ctrlKey: true,
+      cancelable: true,
+      repeat,
+    });
+  expect(fixture.pressKey?.(chord())).toBe(false);
+  expect(add).toHaveBeenCalledWith(
+    expect.objectContaining({
+      terminalId: "term-1",
+      text: "first\nsecond",
+      lineStart: 5,
+      lineEnd: 6,
+    }),
+  );
+  expect(fixture.selection).toBe("first\r\nsecond");
+  expect(fixture.writes).toEqual([]);
+  add.mockReturnValue(true);
+  expect(fixture.pressKey?.(chord())).toBe(false);
+  expect(fixture.selection).toBe("");
+  expect(fixture.clearCount).toBe(1);
+  expect(fixture.pressKey?.(chord(true))).toBe(false);
+  expect(add).toHaveBeenCalledTimes(2);
+  expect(fixture.writes).toEqual([]);
+  expect(fixture.pressKey?.(chord())).toBe(false);
+  expect(fixture.writes).toEqual([{ threadId: threadRef.threadId, data: "\u000c" }]);
+});
+
+it("honors the owning chat's when clause before terminal-native editing shortcuts", async () => {
+  const { other: threadRef } = setup();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  fixture.setSession(threadRef, "running", 1);
+  const add = vi.fn(() => true);
+  const keybindings = compileResolvedKeybindingsConfig([
+    ...DEFAULT_KEYBINDINGS,
+    {
+      key: "mod+backspace",
+      command: "composer.addSelection",
+      when: "terminalFocus && rightPanelOpen && turnRunning",
+    },
+  ]);
+  function Workspace({ running }: { running: boolean }) {
+    return (
+      <SelectionQuoteContext
+        value={{
+          owner: "chat",
+          composer: { current: null },
+          shortcutState: { rightPanelOpen: true, turnRunning: running },
+        }}
+      >
+        <Drawer
+          threadRef={threadRef}
+          onCloseTerminal={() => {}}
+          onAddTerminalContext={add}
+          keybindings={keybindings}
+        />
+      </SelectionQuoteContext>
+    );
+  }
+  await using screen = await render(<Workspace running />);
+  await act(async () => fixture.pendingSurfaces.shift()?.());
+  const chord = () =>
+    new KeyboardEvent("keydown", {
+      key: "Backspace",
+      code: "Backspace",
+      metaKey: true,
+      cancelable: true,
+    });
+  fixture.selection = "first";
+  expect(fixture.pressKey?.(chord())).toBe(false);
+  expect(add).toHaveBeenCalledWith(expect.objectContaining({ text: "first" }));
+  expect(fixture.writes).toEqual([]);
+  await screen.rerender(<Workspace running={false} />);
+  fixture.selection = "second";
+  expect(fixture.pressKey?.(chord())).toBe(false);
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(fixture.writes).toEqual([{ threadId: threadRef.threadId, data: "\u0015" }]);
 });
 
 it("closes an exited terminal on its own thread after navigating to one reusing its ID", async () => {

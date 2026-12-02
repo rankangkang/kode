@@ -1,4 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { SelectionQuoteButton } from "./chat/SelectionQuoteActions";
+import { SelectionQuoteContext } from "~/lib/selectionQuote";
+import { resolveSelectionActionPosition, type SelectionActionPoint } from "~/lib/selectionActions";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -65,7 +68,10 @@ import { type GhosttyColor, type GhosttyTheme } from "~/terminal/ghostty/core";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "../terminal-links";
 import {
+  isComposerAddSelectionShortcut,
   isDiffToggleShortcut,
+  shortcutLabelForCommand,
+  selectionSurfaceShortcutContext,
   isTerminalClearShortcut,
   isTerminalNewShortcut,
   isTerminalCycleShortcut,
@@ -426,12 +432,13 @@ export type TerminalContextMenuAction =
 
 function terminalSelectionMenuItems(options?: {
   canAddToChat?: boolean;
+  addToChatLabel?: string | undefined;
 }): ContextMenuItem<"add-to-chat" | "copy">[] {
   return [
     ...(options?.canAddToChat === false
       ? []
       : ([
-          { id: "add-to-chat", label: m(msg("Add to chat")) },
+          { id: "add-to-chat", label: options?.addToChatLabel ?? m(msg("Add to chat")) },
         ] satisfies ContextMenuItem<"add-to-chat">[])),
     { id: "copy", label: m(msg("Copy")) },
   ];
@@ -440,11 +447,12 @@ function terminalSelectionMenuItems(options?: {
 function terminalContextMenuItems(options: {
   hasSelection: boolean;
   canAddToChat?: boolean;
+  addToChatLabel?: string | undefined;
   readOnly?: boolean;
 }): ContextMenuItem<TerminalContextMenuAction>[] {
-  const { hasSelection, canAddToChat = true } = options;
+  const { hasSelection, canAddToChat = true, addToChatLabel } = options;
   return [
-    ...terminalSelectionMenuItems({ canAddToChat }).map((item) => ({
+    ...terminalSelectionMenuItems({ canAddToChat, addToChatLabel }).map((item) => ({
       ...item,
       disabled: !hasSelection,
     })),
@@ -494,10 +502,11 @@ interface TerminalViewportProps {
   runtimeEnv?: Record<string, string>;
   providerInstanceId?: ProviderInstanceId;
   onSessionExited: () => void;
-  onAddTerminalContext?: (selection: TerminalContextSelection) => void;
+  onAddTerminalContext?: (selection: TerminalContextSelection | null) => boolean;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
   autoFocus?: boolean;
   visible: boolean;
+  inRightPanel?: boolean;
   keybindings: ResolvedKeybindingsConfig;
 }
 
@@ -533,8 +542,22 @@ function TerminalSessionViewport({
   onAddTerminalContext,
   autoFocus = false,
   visible,
+  inRightPanel = false,
   keybindings,
 }: TerminalViewportProps) {
+  const selectionContext = useContext(SelectionQuoteContext);
+  const quoteShortcutContext = selectionSurfaceShortcutContext(
+    selectionContext?.shortcutState,
+    "terminal",
+    inRightPanel,
+  );
+  const readQuoteShortcutContext = useEffectEvent((target: EventTarget | null) =>
+    selectionSurfaceShortcutContext(
+      selectionContext?.getShortcutContext?.(target) ?? selectionContext?.shortcutState,
+      "terminal",
+      inRightPanel,
+    ),
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   const autoFocusedRef = useRef(false);
   const terminalRef = useRef<GhosttyTerminalSurface | null>(null);
@@ -546,6 +569,10 @@ function TerminalSessionViewport({
   );
   const canOpenHostEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canReadFilesystem = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const [quotePosition, setQuotePosition] = useState<SelectionActionPoint | null>(null);
+  if (!visible && quotePosition !== null) setQuotePosition(null);
+  const quoteButtonRef = useRef<HTMLButtonElement>(null);
+  const quoteActionRef = useRef<(() => void) | null>(null);
   const [hoveredLink, setHoveredLink] = useState<{ text: string; fallback?: string } | null>(null);
   const metadataThreadRef = useContext(FileMetadataThreadContext);
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -622,9 +649,10 @@ function TerminalSessionViewport({
   const handleSessionExited = useEffectEvent(() => {
     if (hasTerminalWriteAccess()) onSessionExited();
   });
-  const handleAddTerminalContext = useEffectEvent((selection: TerminalContextSelection) => {
-    onAddTerminalContext?.(selection);
-  });
+  const handleAddTerminalContext = useEffectEvent(
+    (selection: TerminalContextSelection | null) =>
+      visibleRef.current && (onAddTerminalContext?.(selection) ?? false),
+  );
   const canAddSelectionToChat = useEffectEvent(() => onAddTerminalContext !== undefined);
   const readTerminalLabel = useEffectEvent(() => terminalLabel);
   const terminalFontFamily = useClientSettings((settings) =>
@@ -762,7 +790,7 @@ function TerminalSessionViewport({
         onBinary: (data) => void sendTerminalInput(data, m(msg("Terminal write failed")), "binary"),
         onReply: (data) => void sendTerminalInput(data, m(msg("Terminal write failed")), "reply"),
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
-        onSelectionChange: () => {},
+        onSelectionChange: () => setQuotePosition(null),
         beforeKey: (event) => handleBeforeKey(event),
         onLinkActivate: (text, event) => handleLinkActivate(text, event),
         canActivateLink: (text) => canActivateTerminalLink(text),
@@ -876,11 +904,44 @@ function TerminalSessionViewport({
         // Output keeps moving the selected rows while a menu is open, so take
         // the line numbers now, and only if the same text is still selected.
         const current = readSelectionAction();
-        if (current?.clipboardText !== clipboardText) return;
-        handleAddTerminalContext(current.selection);
+        if (current?.clipboardText !== clipboardText) return false;
+        if (!handleAddTerminalContext(current.selection)) return false;
         terminalRef.current?.clearSelection();
-        terminalRef.current?.focus();
+        setQuotePosition(null);
+        return true;
       };
+
+      const dismissQuote = () => setQuotePosition(null);
+      const dismissQuoteOnPointer = (event: PointerEvent) => {
+        if (!quoteButtonRef.current?.contains(event.target as Node)) dismissQuote();
+      };
+      const showSelectionQuote = (event: PointerEvent) => {
+        if (event.button !== 0 || event.pointerType === "touch" || !canAddSelectionToChat()) return;
+        const selectionAction = readSelectionAction();
+        if (!selectionAction) return;
+        quoteActionRef.current = () => addSelectionToChat(selectionAction.clipboardText);
+        setQuotePosition(
+          resolveSelectionActionPosition({
+            bounds: mount.getBoundingClientRect(),
+            pointer: { x: event.clientX, y: event.clientY + 4 },
+            selectionRect: null,
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+          }),
+        );
+      };
+      mount.addEventListener("pointerup", showSelectionQuote);
+      mount.addEventListener("wheel", dismissQuote, { passive: true });
+      mount.addEventListener("contextmenu", dismissQuote);
+      document.addEventListener("pointerdown", dismissQuoteOnPointer, true);
+      window.addEventListener("blur", dismissQuote);
+      setupCleanups.push(() => {
+        quoteActionRef.current = null;
+        mount.removeEventListener("pointerup", showSelectionQuote);
+        mount.removeEventListener("wheel", dismissQuote);
+        mount.removeEventListener("contextmenu", dismissQuote);
+        document.removeEventListener("pointerdown", dismissQuoteOnPointer, true);
+        window.removeEventListener("blur", dismissQuote);
+      });
 
       const reportIfCurrent = (requestId: number, error: unknown, fallback: string) => {
         if (requestId !== selectionActionRequestIdRef.current) return;
@@ -944,10 +1005,16 @@ function TerminalSessionViewport({
         const requestId = selectionActionRequestIdRef.current;
         let clicked: TerminalContextMenuAction | null;
         try {
+          const addShortcut = shortcutLabelForCommand(readKeybindings(), "composer.addSelection", {
+            context: readQuoteShortcutContext(event.target),
+          });
           clicked = await localApi.contextMenu.show(
             terminalContextMenuItems({
               hasSelection: selectionAction !== null,
               canAddToChat: canAddSelectionToChat(),
+              addToChatLabel: addShortcut
+                ? m(msg("Add to chat ({shortcut})", { shortcut: addShortcut }))
+                : undefined,
               readOnly: !hasTerminalWriteAccess(),
             }),
             { x: event.clientX, y: event.clientY },
@@ -1101,7 +1168,24 @@ function TerminalSessionViewport({
 
       function handleBeforeKey(event: KeyboardEvent): boolean {
         const currentKeybindings = readKeybindings();
-        const options = { context: { terminalFocus: true, terminalOpen: true } };
+        const options = { context: readQuoteShortcutContext(event.target) };
+        if (event.isComposing || event.keyCode === 229) return true;
+        if (
+          isComposerAddSelectionShortcut(event, currentKeybindings, options) &&
+          canAddSelectionToChat()
+        ) {
+          const selectionAction = readSelectionAction();
+          if (event.repeat || selectionAction || !isTerminalClearShortcut(event)) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) {
+              if (selectionAction) addSelectionToChat(selectionAction.clipboardText);
+              else handleAddTerminalContext(null);
+            }
+            return false;
+          }
+        }
+
         if (preventTerminalCloseShortcut(event, currentKeybindings)) {
           return false;
         }
@@ -1297,11 +1381,23 @@ function TerminalSessionViewport({
     };
   };
   return (
-    <div
-      ref={attachContainer}
-      tabIndex={-1}
-      className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
-    />
+    <>
+      <div
+        ref={attachContainer}
+        tabIndex={-1}
+        className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
+      />
+      {visible && quotePosition && onAddTerminalContext ? (
+        <SelectionQuoteButton
+          position={quotePosition}
+          buttonRef={quoteButtonRef}
+          shortcut={shortcutLabelForCommand(keybindings, "composer.addSelection", {
+            context: quoteShortcutContext,
+          })}
+          onAdd={() => quoteActionRef.current?.()}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -1330,7 +1426,7 @@ interface ThreadTerminalDrawerProps {
   onActiveTerminalChange: (terminalId: string) => void;
   onCloseTerminal: (terminalId: string, threadRef?: ScopedThreadRef) => void;
   onHeightChange: (height: number) => void;
-  onAddTerminalContext: (selection: TerminalContextSelection) => void;
+  onAddTerminalContext: (selection: TerminalContextSelection | null) => boolean;
   keybindings: ResolvedKeybindingsConfig;
   terminalLabelsById?: ReadonlyMap<string, string>;
   terminalLaunchLocationsById?: ReadonlyMap<string, TerminalLaunchLocation>;
@@ -1393,6 +1489,7 @@ function TerminalSplitPanes({
   threadId,
   onAddTerminalContext,
   visible,
+  inRightPanel,
   keybindings,
 }: {
   terminalIds: readonly string[];
@@ -1405,8 +1502,9 @@ function TerminalSplitPanes({
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
   threadId: ThreadId;
-  onAddTerminalContext: (selection: TerminalContextSelection) => void;
+  onAddTerminalContext: (selection: TerminalContextSelection | null) => boolean;
   visible: boolean;
+  inRightPanel: boolean;
   keybindings: ResolvedKeybindingsConfig;
 }) {
   const gt = useGT();
@@ -1456,6 +1554,7 @@ function TerminalSplitPanes({
                 onSessionExited={() => onCloseTerminal(terminalId, threadRef)}
                 onAddTerminalContext={onAddTerminalContext}
                 visible={visible}
+                inRightPanel={inRightPanel}
                 keybindings={keybindings}
               />
             </div>
@@ -2011,6 +2110,7 @@ export default function ThreadTerminalDrawer({
               threadId={threadId}
               onAddTerminalContext={onAddTerminalContext}
               visible={visible}
+              inRightPanel={isPanel}
               keybindings={keybindings}
             />
           </div>

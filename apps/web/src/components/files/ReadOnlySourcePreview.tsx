@@ -6,10 +6,12 @@ import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
+import { SelectionQuoteActions } from "../chat/SelectionQuoteActions";
+import { type CapturedSelectionQuote } from "~/lib/selectionQuote";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
 import { FILE_LINK_REVEAL_UNSAFE_CSS, isScopedSelectAllEvent } from "./fileSurfaceChrome";
-import { SourceSelection } from "./sourceSelection";
+import { fileSelectionExcerpt, SourceSelection } from "./sourceSelection";
 
 function isEditableElement(node: EventTarget) {
   return (
@@ -40,6 +42,8 @@ const READ_ONLY_SOURCE_UNSAFE_CSS = `${FILE_LINK_REVEAL_UNSAFE_CSS}
 
 export default function ReadOnlySourcePreview(props: {
   readonly name: string;
+  /** Workspace-relative path. When set, ⌘/Ctrl+L adds the selection to the chat. */
+  readonly quotePath?: string;
   readonly text: string;
   readonly cacheKey?: string;
   readonly onPostRender?: FileOptions<unknown, undefined>["onPostRender"];
@@ -54,6 +58,19 @@ export default function ReadOnlySourcePreview(props: {
   const { text, onPostRender } = props;
   const wrapper = useRef<HTMLDivElement>(null);
   const [selection] = useState(() => new SourceSelection());
+  const readQuote = (): CapturedSelectionQuote | null => {
+    const root = wrapper.current?.querySelector("diffs-container")?.shadowRoot;
+    const excerpt = root ? selection.excerpt(root, text) : null;
+    if (!excerpt || !props.quotePath) return null;
+    return {
+      quote: {
+        kind: "excerpt",
+        selection: fileSelectionExcerpt(props.quotePath, excerpt),
+        text: excerpt.text,
+      },
+      clear: () => window.getSelection()?.removeAllRanges(),
+    };
+  };
   // CodeView only re-renders a reused item when its version changes; bump it as streaming or
   // refreshed files update text without remounting and losing scroll position.
   const [sourceRevision, setSourceRevision] = useState({
@@ -145,6 +162,7 @@ export default function ReadOnlySourcePreview(props: {
         if (root) selection.sync(root, text);
       }}
     >
+      {props.quotePath ? <SelectionQuoteActions root={wrapper} read={readQuote} /> : null}
       <StyledDiffCodeView<unknown>
         // Not keyed on the text: a file that grows or finishes downloading keeps its scroll position.
         key={`${props.name}:${resolvedTheme}`}

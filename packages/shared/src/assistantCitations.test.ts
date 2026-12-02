@@ -221,6 +221,22 @@ describe("assistant citation references", () => {
     expect(expanded).not.toContain("t3-citation://");
   });
 
+  it("does not interpret citation syntax inside closed literal blocks", () => {
+    const marker = serializeAssistantCitation(citation);
+    for (const block of [
+      `~~~text\n${marker}\n~~~`,
+      `~~~~text kode-selection {"kind":"excerpt","label":"Example","source":"message:example"}\n${marker}\n~~~\n~~~~`,
+    ]) {
+      const prompt = `${block}\n${marker}`;
+      expect(collectAssistantCitations(prompt).map((match) => match.start)).toEqual([
+        block.length + 1,
+      ]);
+      expect(assistantCitationsToPlainText(prompt)).toBe(`${block}\n${citation.text}`);
+      expect(renderAssistantCitationsAsText(prompt).startsWith(block + "\n")).toBe(true);
+      expect(expandAssistantCitationsForProvider(block)).toBe(block);
+    }
+  });
+
   it("includes bound comments in plain-text titles and stash previews without escaping", () => {
     const commented = { ...citation, comment: 'Why "this"?\nKeep <tags> & `code` $& $1 $$.' };
     const marker = serializeAssistantCitation(commented);

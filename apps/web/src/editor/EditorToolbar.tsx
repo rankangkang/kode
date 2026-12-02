@@ -50,6 +50,7 @@ interface EditorToolbarProps {
   readonly onReferences: () => void;
   readonly onRevealPath: (path: string) => void;
   readonly onSave: () => void;
+  readonly quoteShortcut: string | null;
   readonly onQuote: () => void;
   readonly onDiscard: () => void;
   readonly onRevealInFileManager: () => void;
@@ -181,7 +182,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             </MenuItem>
             <MenuItem disabled={!props.location} onClick={props.onQuote}>
               <T>Add selection to chat</T>
-              <MenuShortcut>{modifier}L</MenuShortcut>
+              {props.quoteShortcut ? <MenuShortcut>{props.quoteShortcut}</MenuShortcut> : null}
             </MenuItem>
             <MenuSeparator />
             {props.revealLabel && (
