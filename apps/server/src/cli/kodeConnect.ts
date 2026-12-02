@@ -262,7 +262,7 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
   input: LoginOptions & {
     service: string;
     serviceKey: string;
-    endpoint: string;
+    endpoint: Option.Option<string>;
     label: string;
   },
 ) {
@@ -280,10 +280,17 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
   const service = yield* discover(input.service);
   if (service.discovery.signingIdentity.keyId !== input.serviceKey)
     return yield* failure("The service signing key does not match --service-key.");
-  const endpoint = yield* decodeEndpoint({
-    httpBaseUrl: input.endpoint,
-    wsBaseUrl: input.endpoint.replace(/^https:/, "wss:"),
-  });
+  const endpoint = Option.isSome(input.endpoint)
+    ? yield* decodeEndpoint({
+        httpBaseUrl: input.endpoint.value,
+        wsBaseUrl: input.endpoint.value.replace(/^https:/, "wss:"),
+      })
+    : undefined;
+  if (endpoint === undefined && service.version.hostTunnelUrl === undefined) {
+    return yield* failure(
+      "This Connect service does not advertise host-tunnel-v1; pass --endpoint explicitly.",
+    );
+  }
   yield* Console.log(
     "Binding host " +
       host.environmentId +
@@ -291,8 +298,7 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
       host.hostIdentity.keyId +
       ") to " +
       input.service +
-      " at " +
-      input.endpoint,
+      (endpoint ? " at " + endpoint.httpBaseUrl : " via host-tunnel-v1"),
   );
   const client = yield* login(service, input);
   const admin = yield* hostAdmin([
@@ -309,7 +315,7 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
   const challenge = yield* client.challengeLink({
     environmentId: current.environmentId,
     hostIdentity: current.hostIdentity,
-    endpoint,
+    ...(endpoint ? { endpoint } : {}),
     label: input.label,
   });
   const proof = yield* admin
@@ -323,7 +329,8 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
       linked.binding.serviceId +
       " (" +
       linked.binding.bindingId +
-      ")",
+      ") at " +
+      linked.binding.endpoint.httpBaseUrl,
   );
 }, Effect.scoped);
 

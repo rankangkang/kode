@@ -877,7 +877,7 @@ const v1Link = Command.make("link-v1", {
   ...v1LoginFlags,
   service: Flag.String("service"),
   serviceKey: Flag.String("service-key"),
-  endpoint: Flag.String("endpoint"),
+  endpoint: Flag.optional(Flag.String("endpoint")),
   label: Flag.String("label"),
 }).pipe(
   Command.withDescription("Link this running host to a confirmed Kode Connect V1 service."),

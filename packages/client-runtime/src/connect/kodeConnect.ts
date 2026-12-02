@@ -386,11 +386,16 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
     same(binding.serviceIdentity, discovery.signingIdentity);
 
   const challengeLink = Effect.fn("kodeConnectClient.challengeLink")(function* (
-    registration: KodeConnectHostRegistration,
+    registration: Omit<KodeConnectHostRegistration, "endpoint"> & {
+      readonly endpoint?: KodeConnectHostRegistration["endpoint"];
+    },
   ) {
     const transactionId = yield* (yield* SecureRandom.SecureRandom).uuidV4();
     const challenge = yield* request("POST", "/host-link-challenges", KodeConnectLinkChallenge, {
-      ...registration,
+      environmentId: registration.environmentId,
+      label: registration.label,
+      hostIdentity: registration.hostIdentity,
+      ...(registration.endpoint ? { endpoint: registration.endpoint } : {}),
       transactionId,
     });
     const claims = yield* verifyKodeConnectProof(KodeConnectLinkChallengeClaims, {
@@ -401,14 +406,22 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
       audience: kodeConnectHostAudience(registration.environmentId),
       ttlSeconds: KODE_CONNECT_LINK_TTL_SECONDS,
     });
+    const tunnelValid =
+      challenge.binding.hostTunnelUrl === undefined
+        ? registration.endpoint !== undefined
+        : version.hostTunnelUrl !== undefined &&
+          challenge.binding.hostTunnelUrl === version.hostTunnelUrl;
     if (
       !ownsBinding(challenge.binding) ||
       !same(challenge.binding, claims.binding) ||
       challenge.transactionId !== transactionId ||
       claims.transactionId !== transactionId ||
-      !Object.entries(registration).every(([field, value]) =>
-        same(value, challenge.binding[field as keyof KodeConnectHostRegistration]),
-      )
+      !tunnelValid ||
+      challenge.binding.environmentId !== registration.environmentId ||
+      challenge.binding.label !== registration.label ||
+      !same(challenge.binding.hostIdentity, registration.hostIdentity) ||
+      (registration.endpoint !== undefined &&
+        !same(challenge.binding.endpoint, registration.endpoint))
     )
       return yield* fail("service", "identity_conflict");
     return challenge;

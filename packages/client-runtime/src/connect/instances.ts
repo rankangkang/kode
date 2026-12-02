@@ -1,11 +1,12 @@
 import { connectDeviceVerificationCode, EnvironmentId } from "@t3tools/contracts";
-import type {
-  KodeConnectBinding,
-  KodeConnectHostRegistration,
-  KodeConnectLinkChallenge,
-  KodeConnectProofEnvelope,
-  KodeConnectSession,
-  KodeConnectStatus,
+import {
+  matchesKodeConnectBaseUrl,
+  type KodeConnectBinding,
+  type KodeConnectHostRegistration,
+  type KodeConnectLinkChallenge,
+  type KodeConnectProofEnvelope,
+  type KodeConnectSession,
+  type KodeConnectStatus,
 } from "@t3tools/contracts/kode-connect";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
@@ -908,8 +909,7 @@ export const make = Effect.gen(function* () {
       issued.expiresAtEpochMs <= (yield* Clock.currentTimeMillis)
     )
       return yield* notCurrent();
-    const url = new URL(input.url);
-    if (url.origin !== target.endpoint.httpBaseUrl || url.username || url.password)
+    if (!matchesKodeConnectBaseUrl(input.url, target.endpoint.httpBaseUrl))
       return yield* identityConflict();
     const proof = yield* withCrypto(createProof({ ...input, key: instance.login.key }));
     yield* requireTarget(target);

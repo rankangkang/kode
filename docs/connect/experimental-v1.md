@@ -40,16 +40,21 @@ the same origin's `/.well-known/oauth-protected-resource`. Origin, issuer or
 signing key change requires explicit renewed trust, never automatic forwarding
 of an old credential.
 
-A host endpoint is an exact canonical HTTPS origin and its WSS counterpart
-(same authority, no paths, userinfo, query, fragment, or explicit default port).
-The operator confirms the service origin/issuer/key and the advertised host
-endpoint. The service must additionally have a deployment allowlist of exact
-host origins with controlled DNS/address resolution; it contacts only an
-approved origin, never a caller-selected callback or a redirected URL.
-A different endpoint requires a new confirmed binding in this experiment.
-The host verifies its registered public key and stable environment ID; the client
-must verify proof of possession at the actual destination, not merely the ID
-reported by the environment descriptor.
+A host endpoint is a canonical HTTPS origin or path-scoped base URL and its WSS
+counterpart (same authority and path prefix, no trailing slash, `..` segments,
+userinfo, query, fragment, or explicit default port). Path-scoped endpoints such
+as `https://<service>/e/<bindingId>` allow a single-hostname relay deployment
+without wildcard certificates; clients and DPoP proofs preserve the base path
+prefix on all host requests. The operator confirms the service
+origin/issuer/key and, in direct mode, the advertised host endpoint. The service
+must additionally have a deployment allowlist of exact host origins with
+controlled DNS/address resolution (or allocate a relay-scoped endpoint under its
+own origin when advertising `host-tunnel-v1`); it contacts only an approved
+origin or its authenticated outbound host tunnel, never a caller-selected
+callback or a redirected URL. A different endpoint requires a new confirmed
+binding in this experiment. The host verifies its registered public key and
+stable environment ID; the client must verify proof of possession at the actual
+destination, not merely the ID reported by the environment descriptor.
 
 ## OAuth profile
 
@@ -185,6 +190,30 @@ issuer/audience is the exact serviceId. Never trust unsigned decoded claims.
 | kode-connect-host-command+jwt   | KodeConnectHostCommand         | service → host | 30 s         |
 | kode-connect-host-receipt+jwt   | KodeConnectHostReceipt         | host → service | 30 s         |
 | kode-connect-host-identity+jwt  | KodeConnectHostIdentityClaims  | host → service | 30 s         |
+| kode-connect-host-tunnel+jwt    | KodeConnectHostTunnelClaims    | host → service | 30 s         |
+
+### Optional outbound host tunnel (`host-tunnel-v1`)
+
+Services operating behind NAT or enterprise firewalls without inbound host
+reachability may advertise `capabilities: ["host-tunnel-v1"]` and a same-origin
+`hostTunnelUrl` (`wss://...`) in `/.well-known/kode-connect`. In this mode:
+
+- `POST /host-link-challenges` may omit `endpoint`; the service allocates a
+  path-scoped endpoint on its own origin and embeds `hostTunnelUrl` in the
+  signed `KodeConnectBinding`.
+- Once a binding with `hostTunnelUrl` is persisted (pending or active), the host
+  opens an outbound WSS connection with subprotocol `kode-connect-tunnel-v1` and
+  `Authorization: Bearer <kode-connect-host-tunnel+jwt>`.
+- The tunnel multiplexes HTTP and WebSocket streams over one WSS connection
+  (JSON text control frames: `ping`, `pong`, `http_req`, `http_res`, `ws_open`,
+  `ws_opened`, `stream_end`, `stream_reset`; binary data frames with a 5-byte
+  `[streamId: uint32 BE][flags: uint8]` header where flags are `0x01` HTTP data,
+  `0x02` HTTP final chunk, `0x11` WS text, `0x12` WS binary).
+- The host forwards tunneled streams strictly to its own loopback listener and
+  reconstructs the signed external `endpoint` for identity and DPoP `htu`
+  verification. End-to-end host Ed25519 proofs, client DPoP key binding, and
+  host device approval remain unchanged. Close codes `4401`/`4403` stop
+  automatic reconnect; transient disconnects use jittered exponential backoff.
 
 Check iat ≤ verifier's current seconds + 5, exp > current seconds,
 0 < exp−iat ≤ type lifetime. Do not extend expiration for tolerance. Reject

@@ -7,6 +7,10 @@ export const KODE_CONNECT_DISCOVERY_PATH = "/.well-known/kode-connect";
 export const KODE_CONNECT_HOST_PATH = "/api/kode-connect/v1";
 export const KODE_CONNECT_AUTH_PROFILE = "oauth2-pkce-dpop-v1";
 export const KODE_CONNECT_ENVIRONMENT_PROFILE = "kode-environment-dpop-v1";
+export const KODE_CONNECT_CAPABILITIES = {
+  hostTunnel: "host-tunnel-v1",
+} as const;
+export const KODE_CONNECT_TUNNEL_SUBPROTOCOL = "kode-connect-tunnel-v1";
 export const KODE_CONNECT_SCOPES = [
   "environments:read",
   "environments:connect",
@@ -23,6 +27,7 @@ export const KODE_CONNECT_PROOF_TYPES = {
   command: "kode-connect-host-command+jwt",
   receipt: "kode-connect-host-receipt+jwt",
   identity: "kode-connect-host-identity+jwt",
+  tunnel: "kode-connect-host-tunnel+jwt",
 } as const;
 
 const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024));
@@ -48,11 +53,11 @@ const Timestamp = Schema.String.check(
 );
 const NumericDate = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
-function isHttpsUrl(value: string, originOnly: boolean): boolean {
+function isCanonicalUrl(value: string, protocol: "https:" | "wss:", originOnly: boolean): boolean {
   try {
     const url = new URL(value);
     return (
-      url.protocol === "https:" &&
+      url.protocol === protocol &&
       url.username === "" &&
       url.password === "" &&
       url.search === "" &&
@@ -64,21 +69,69 @@ function isHttpsUrl(value: string, originOnly: boolean): boolean {
   }
 }
 
+function isCanonicalPathScopedUrl(value: string, protocol: "https:" | "wss:"): boolean {
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== protocol ||
+      url.username !== "" ||
+      url.password !== "" ||
+      url.search !== "" ||
+      url.hash !== ""
+    ) {
+      return false;
+    }
+    if (url.pathname === "/") {
+      return value === url.origin;
+    }
+    if (url.pathname.endsWith("/") || url.pathname.includes("//")) {
+      return false;
+    }
+    const segments = url.pathname.slice(1).split("/");
+    if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+      return false;
+    }
+    return value === `${url.origin}${url.pathname}`;
+  } catch {
+    return false;
+  }
+}
+
 export const KodeConnectOrigin = Schema.String.check(
   Schema.isPattern(/^https:\/\/[^/?#\s]+$/u),
-  Schema.makeFilter((value) => isHttpsUrl(value, true), { expected: "a canonical HTTPS origin" }),
+  Schema.makeFilter((value) => isCanonicalUrl(value, "https:", true), {
+    expected: "a canonical HTTPS origin",
+  }),
 );
 const HttpsUrl = Schema.String.check(
   Schema.isPattern(/^https:\/\/[^\s]+$/u),
-  Schema.makeFilter((value) => isHttpsUrl(value, false), { expected: "a canonical HTTPS URL" }),
+  Schema.makeFilter((value) => isCanonicalUrl(value, "https:", false), {
+    expected: "a canonical HTTPS URL",
+  }),
+);
+const WssUrl = Schema.String.check(
+  Schema.isPattern(/^wss:\/\/[^\s]+$/u),
+  Schema.makeFilter((value) => isCanonicalUrl(value, "wss:", false), {
+    expected: "a canonical WSS URL",
+  }),
 );
 export const KodeConnectEndpoint = Schema.Struct({
-  httpBaseUrl: KodeConnectOrigin,
-  wsBaseUrl: Schema.String.check(Schema.isPattern(/^wss:\/\/[^/?#\s]+$/u)),
+  httpBaseUrl: Schema.String.check(
+    Schema.isPattern(/^https:\/\/[^?#\s]+$/u),
+    Schema.makeFilter((value) => isCanonicalPathScopedUrl(value, "https:"), {
+      expected: "a canonical HTTPS origin or path-scoped base URL",
+    }),
+  ),
+  wsBaseUrl: Schema.String.check(
+    Schema.isPattern(/^wss:\/\/[^?#\s]+$/u),
+    Schema.makeFilter((value) => isCanonicalPathScopedUrl(value, "wss:"), {
+      expected: "a canonical WSS origin or path-scoped base URL",
+    }),
+  ),
 }).check(
   Schema.makeFilter(
     ({ httpBaseUrl, wsBaseUrl }) => wsBaseUrl === httpBaseUrl.replace(/^https:/, "wss:"),
-    { expected: "HTTPS and WSS origins with identical authority" },
+    { expected: "HTTPS and WSS base URLs with identical authority and path" },
   ),
 );
 export type KodeConnectEndpoint = typeof KodeConnectEndpoint.Type;
@@ -116,6 +169,7 @@ export const KodeConnectDiscovery = Schema.Struct({
       }),
       environmentAccessProfile: Text,
       capabilities: Schema.Array(Text),
+      hostTunnelUrl: Schema.optionalKey(WssUrl),
     }),
   ),
 });
@@ -133,6 +187,15 @@ export function selectKodeConnectVersion(
   const version = versions[0]!;
   const api = new URL(version.apiBaseUrl);
   const resource = new URL(version.authentication.resourceMetadataUrl);
+  if (version.hostTunnelUrl !== undefined) {
+    const tunnel = new URL(version.hostTunnelUrl);
+    if (
+      !version.capabilities.includes(KODE_CONNECT_CAPABILITIES.hostTunnel) ||
+      tunnel.origin.replace(/^wss:/, "https:") !== confirmedOrigin
+    ) {
+      return undefined;
+    }
+  }
   return api.origin === confirmedOrigin &&
     api.pathname.endsWith("/v1") &&
     resource.origin === confirmedOrigin &&
@@ -166,6 +229,7 @@ export const KodeConnectBinding = Schema.Struct({
   serviceId: KodeConnectOrigin,
   owner: KodeConnectOwner,
   serviceIdentity: KodeConnectSigningIdentity,
+  hostTunnelUrl: Schema.optionalKey(WssUrl),
 });
 export type KodeConnectBinding = typeof KodeConnectBinding.Type;
 
@@ -202,7 +266,10 @@ export const KodeConnectGrant = Schema.Struct({
 });
 
 export const KodeConnectLinkChallengeRequest = Schema.Struct({
-  ...KodeConnectHostRegistration.fields,
+  environmentId: Text,
+  label: Text,
+  hostIdentity: KodeConnectSigningIdentity,
+  endpoint: Schema.optionalKey(KodeConnectEndpoint),
   transactionId: Id,
 });
 export const KodeConnectLinkChallenge = Schema.Struct({
@@ -310,6 +377,14 @@ export const KodeConnectHostIdentityClaims = Schema.Struct({
   nonce: Id,
 });
 
+export const KodeConnectHostTunnelClaims = Schema.Struct({
+  ...JoseClaims,
+  environmentId: Text,
+  bindingId: Id,
+  hostKeyId: Thumbprint,
+  endpoint: KodeConnectEndpoint,
+});
+
 export const KodeConnectProblemCode = Schema.Literals([
   "invalid_request",
   "invalid_token",
@@ -357,3 +432,18 @@ export function kodeConnectProofLifetimeIsValid(
 
 export const kodeConnectHostAudience = (environmentId: string) =>
   `urn:kode-connect:environment:${encodeURIComponent(environmentId)}`;
+
+export function matchesKodeConnectBaseUrl(rawUrl: string, baseUrl: string): boolean {
+  try {
+    const target = new URL(rawUrl);
+    const base = new URL(baseUrl);
+    if (target.origin !== base.origin || target.username !== "" || target.password !== "") {
+      return false;
+    }
+    const prefix = base.pathname === "/" ? "" : base.pathname.replace(/\/+$/u, "");
+    if (prefix === "") return true;
+    return target.pathname === prefix || target.pathname.startsWith(`${prefix}/`);
+  } catch {
+    return false;
+  }
+}

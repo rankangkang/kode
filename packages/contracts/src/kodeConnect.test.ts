@@ -85,11 +85,17 @@ describe("experimental Connect v1 contract", () => {
     }
   });
 
-  it("admits only canonical HTTPS/WSS pairs and preserves exact time values", () => {
+  it("admits canonical HTTPS/WSS pairs including path-scoped relay endpoints and preserves exact time values", () => {
     expect(
       isEndpoint({
         httpBaseUrl: "https://host.example.test:8443",
         wsBaseUrl: "wss://host.example.test:8443",
+      }),
+    ).toBe(true);
+    expect(
+      isEndpoint({
+        httpBaseUrl: "https://connect.example.test/e/bnd_123",
+        wsBaseUrl: "wss://connect.example.test/e/bnd_123",
       }),
     ).toBe(true);
     for (const httpBaseUrl of [
@@ -97,7 +103,9 @@ describe("experimental Connect v1 contract", () => {
       "https://user@host.example.test",
       "https://host.example.test/",
       "https://host.example.test:443",
-      "https://host.example.test/path",
+      "https://host.example.test/path/",
+      "https://host.example.test/a//b",
+      "https://host.example.test/a/../b",
       "https://host.example.test?x=1",
     ]) {
       expect(isEndpoint({ httpBaseUrl, wsBaseUrl: httpBaseUrl.replace(/^https:/, "wss:") })).toBe(
@@ -110,9 +118,58 @@ describe("experimental Connect v1 contract", () => {
         wsBaseUrl: "wss://other.example.test",
       }),
     ).toBe(false);
+    expect(
+      isEndpoint({
+        httpBaseUrl: "https://connect.example.test/e/bnd_1",
+        wsBaseUrl: "wss://connect.example.test/e/bnd_2",
+      }),
+    ).toBe(false);
+    expect(
+      Contract.matchesKodeConnectBaseUrl(
+        "https://connect.example.test/e/bnd_1/oauth/token",
+        "https://connect.example.test/e/bnd_1",
+      ),
+    ).toBe(true);
+    expect(
+      Contract.matchesKodeConnectBaseUrl(
+        "https://connect.example.test/e/bnd_10/oauth/token",
+        "https://connect.example.test/e/bnd_1",
+      ),
+    ).toBe(false);
     const grant = vectorBundle.vectors.find(({ name }) => name === "mintReceipt")!.payload;
     expect(isMintGrant(grant)).toBe(true);
     expect(isMintGrant({ ...grant, grantNotAfter: "2026-02-30T00:00:00Z" })).toBe(false);
+  });
+
+  it("validates host-tunnel-v1 capability and same-origin hostTunnelUrl", () => {
+    const version = discovery.versions[0]!;
+    const select = (override: Record<string, unknown>) =>
+      Contract.selectKodeConnectVersion(
+        decodeDiscovery({
+          ...discovery,
+          versions: [{ ...version, ...override }],
+        }),
+        discovery.serviceId,
+        "cli",
+      );
+    expect(
+      select({
+        capabilities: [Contract.KODE_CONNECT_CAPABILITIES.hostTunnel],
+        hostTunnelUrl: "wss://connect.example.test/v1/host-tunnel",
+      })?.hostTunnelUrl,
+    ).toBe("wss://connect.example.test/v1/host-tunnel");
+    expect(
+      select({
+        capabilities: [],
+        hostTunnelUrl: "wss://connect.example.test/v1/host-tunnel",
+      }),
+    ).toBeUndefined();
+    expect(
+      select({
+        capabilities: [Contract.KODE_CONNECT_CAPABILITIES.hostTunnel],
+        hostTunnelUrl: "wss://other.example.test/v1/host-tunnel",
+      }),
+    ).toBeUndefined();
   });
 
   it("requires a live, bounded proof with only the permitted clock skew", () => {

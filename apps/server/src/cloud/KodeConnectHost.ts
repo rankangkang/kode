@@ -32,6 +32,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -86,6 +87,7 @@ export class KodeConnectHost extends Context.Service<
       input: typeof KodeConnectRequest.Type,
       requestOrigin: string,
     ) => Effect.Effect<typeof KodeConnectProofEnvelope.Type, KodeConnectHostError>;
+    readonly bindingVersion: SubscriptionRef.SubscriptionRef<number>;
   }
 >()("t3/cloud/KodeConnectHost") {}
 
@@ -105,9 +107,12 @@ const make = Effect.gen(function* () {
   const readHostIdentity = kodeConnectSigningIdentity(signingKey.publicKey).pipe(
     Effect.provideService(Digest.Digest, digest),
   );
+  const bindingVersion = yield* SubscriptionRef.make(0);
   const read = () => readKodeConnectBindings(secrets);
   const write = (records: ReadonlyArray<StoredBinding>) =>
-    writeKodeConnectBindings(secrets, records);
+    writeKodeConnectBindings(secrets, records).pipe(
+      Effect.tap(() => SubscriptionRef.update(bindingVersion, (version) => version + 1)),
+    );
   const replace = (records: ReadonlyArray<StoredBinding>, record: StoredBinding) =>
     write(
       records.map((existing) =>
@@ -189,7 +194,9 @@ const make = Effect.gen(function* () {
         challenge.transactionId !== input.transactionId ||
         binding.environmentId !== environmentId ||
         binding.hostIdentity.keyId !== hostIdentity.keyId ||
-        registeredHostIdentity.keyId !== hostIdentity.keyId
+        registeredHostIdentity.keyId !== hostIdentity.keyId ||
+        (binding.hostTunnelUrl !== undefined &&
+          new URL(binding.hostTunnelUrl).origin.replace(/^wss:/, "https:") !== binding.serviceId)
       ) {
         return yield* new KodeConnectHostError({ code: "identity_conflict" });
       }
@@ -470,7 +477,7 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  return KodeConnectHost.of({ state, prepare, unlink, command, identity });
+  return KodeConnectHost.of({ state, prepare, unlink, command, identity, bindingVersion });
 });
 
 export const layer = Layer.effect(KodeConnectHost, make);

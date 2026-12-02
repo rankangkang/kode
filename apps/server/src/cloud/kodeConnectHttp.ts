@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { requestEndpointBase, requestUrl } from "../requestUrl.ts";
 import * as Host from "./KodeConnectHost.ts";
 
 const isBindingId = Schema.is(KodeConnectRequest.fields.bindingId);
@@ -104,9 +104,11 @@ const requireScopes = Effect.fn("KodeConnectHost.requireScopes")(function* (
 });
 
 const origin = Effect.fn("KodeConnectHost.requestOrigin")(function* () {
-  const url = requestUrl(yield* HttpServerRequest.HttpServerRequest);
-  if (Option.isNone(url)) return yield* new Host.KodeConnectHostError({ code: "invalid_request" });
-  return url.value.origin;
+  const endpointBase = requestEndpointBase(yield* HttpServerRequest.HttpServerRequest);
+  if (Option.isNone(endpointBase)) {
+    return yield* new Host.KodeConnectHostError({ code: "invalid_request" });
+  }
+  return endpointBase.value;
 });
 
 export const layer = Layer.mergeAll(

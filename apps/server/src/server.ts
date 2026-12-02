@@ -5,6 +5,7 @@ import * as Random from "effect/Random";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as KodeConnectHost from "./cloud/KodeConnectHost.ts";
 import * as KodeConnectHttp from "./cloud/kodeConnectHttp.ts";
+import * as KodeConnectTunnel from "./cloud/KodeConnectTunnel.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -1445,6 +1446,7 @@ const layerMakeServer = Layer.unwrap(
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
+      KodeConnectTunnel.layer,
       HeapSnapshot.layer,
     );
 

@@ -36,11 +36,11 @@
           "properties": {
             "httpBaseUrl": {
               "type": "string",
-              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
             },
             "wsBaseUrl": {
               "type": "string",
-              "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
             }
           },
           "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -85,6 +85,10 @@
           },
           "required": ["keyId", "publicKey"],
           "additionalProperties": true
+        },
+        "hostTunnelUrl": {
+          "type": "string",
+          "pattern": "^wss:\\/\\/[^\\s]+$"
         }
       },
       "required": [
@@ -142,11 +146,11 @@
                 "properties": {
                   "httpBaseUrl": {
                     "type": "string",
-                    "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                    "pattern": "^https:\\/\\/[^?#\\s]+$"
                   },
                   "wsBaseUrl": {
                     "type": "string",
-                    "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                    "pattern": "^wss:\\/\\/[^?#\\s]+$"
                   }
                 },
                 "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -288,6 +292,10 @@
                   "minLength": 1,
                   "maxLength": 1024
                 }
+              },
+              "hostTunnelUrl": {
+                "type": "string",
+                "pattern": "^wss:\\/\\/[^\\s]+$"
               }
             },
             "required": [
@@ -309,11 +317,11 @@
       "properties": {
         "httpBaseUrl": {
           "type": "string",
-          "pattern": "^https:\\/\\/[^/?#\\s]+$"
+          "pattern": "^https:\\/\\/[^?#\\s]+$"
         },
         "wsBaseUrl": {
           "type": "string",
-          "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+          "pattern": "^wss:\\/\\/[^?#\\s]+$"
         }
       },
       "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -340,11 +348,11 @@
           "properties": {
             "httpBaseUrl": {
               "type": "string",
-              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
             },
             "wsBaseUrl": {
               "type": "string",
-              "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
             }
           },
           "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -444,11 +452,11 @@
                   "properties": {
                     "httpBaseUrl": {
                       "type": "string",
-                      "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
                     },
                     "wsBaseUrl": {
                       "type": "string",
-                      "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
                     }
                   },
                   "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -493,6 +501,10 @@
                   },
                   "required": ["keyId", "publicKey"],
                   "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^\\s]+$"
                 }
               },
               "required": [
@@ -576,11 +588,11 @@
                   "properties": {
                     "httpBaseUrl": {
                       "type": "string",
-                      "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
                     },
                     "wsBaseUrl": {
                       "type": "string",
-                      "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
                     }
                   },
                   "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -625,6 +637,10 @@
                   },
                   "required": ["keyId", "publicKey"],
                   "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^\\s]+$"
                 }
               },
               "required": [
@@ -731,11 +747,11 @@
                   "properties": {
                     "httpBaseUrl": {
                       "type": "string",
-                      "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
                     },
                     "wsBaseUrl": {
                       "type": "string",
-                      "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
                     }
                   },
                   "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -780,6 +796,10 @@
                   },
                   "required": ["keyId", "publicKey"],
                   "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^\\s]+$"
                 }
               },
               "required": [
@@ -904,11 +924,11 @@
           "properties": {
             "httpBaseUrl": {
               "type": "string",
-              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
             },
             "wsBaseUrl": {
               "type": "string",
-              "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
             }
           },
           "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -994,11 +1014,11 @@
               "properties": {
                 "httpBaseUrl": {
                   "type": "string",
-                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
                 },
                 "wsBaseUrl": {
                   "type": "string",
-                  "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
                 }
               },
               "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -1043,6 +1063,10 @@
               },
               "required": ["keyId", "publicKey"],
               "additionalProperties": true
+            },
+            "hostTunnelUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^\\s]+$"
             }
           },
           "required": [
@@ -1128,11 +1152,11 @@
                   "properties": {
                     "httpBaseUrl": {
                       "type": "string",
-                      "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
                     },
                     "wsBaseUrl": {
                       "type": "string",
-                      "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
                     }
                   },
                   "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -1177,6 +1201,10 @@
                   },
                   "required": ["keyId", "publicKey"],
                   "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^\\s]+$"
                 }
               },
               "required": [
@@ -1278,11 +1306,11 @@
                   "properties": {
                     "httpBaseUrl": {
                       "type": "string",
-                      "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
                     },
                     "wsBaseUrl": {
                       "type": "string",
-                      "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
                     }
                   },
                   "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -1327,6 +1355,10 @@
                   },
                   "required": ["keyId", "publicKey"],
                   "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^\\s]+$"
                 }
               },
               "required": [
@@ -1375,11 +1407,11 @@
               "properties": {
                 "httpBaseUrl": {
                   "type": "string",
-                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
                 },
                 "wsBaseUrl": {
                   "type": "string",
-                  "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
                 }
               },
               "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -1481,11 +1513,11 @@
                   "properties": {
                     "httpBaseUrl": {
                       "type": "string",
-                      "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
                     },
                     "wsBaseUrl": {
                       "type": "string",
-                      "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
                     }
                   },
                   "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -1530,6 +1562,10 @@
                   },
                   "required": ["keyId", "publicKey"],
                   "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^\\s]+$"
                 }
               },
               "required": [
@@ -1653,11 +1689,11 @@
           "properties": {
             "httpBaseUrl": {
               "type": "string",
-              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
             },
             "wsBaseUrl": {
               "type": "string",
-              "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
             }
           },
           "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -1730,11 +1766,11 @@
                       "properties": {
                         "httpBaseUrl": {
                           "type": "string",
-                          "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                          "pattern": "^https:\\/\\/[^?#\\s]+$"
                         },
                         "wsBaseUrl": {
                           "type": "string",
-                          "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                          "pattern": "^wss:\\/\\/[^?#\\s]+$"
                         }
                       },
                       "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -1779,6 +1815,10 @@
                       },
                       "required": ["keyId", "publicKey"],
                       "additionalProperties": true
+                    },
+                    "hostTunnelUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^\\s]+$"
                     }
                   },
                   "required": [
@@ -1869,10 +1909,83 @@
             }
           ]
         },
-        "officialBound": { "type": "boolean" },
-        "connectAllowed": { "type": "boolean" }
+        "officialBound": {
+          "type": "boolean"
+        },
+        "connectAllowed": {
+          "type": "boolean"
+        }
       },
       "required": ["environmentId", "hostIdentity", "link"],
+      "additionalProperties": true
+    },
+    "KodeConnectHostTunnelClaims": {
+      "type": "object",
+      "properties": {
+        "iss": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "aud": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "jti": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "iat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "exp": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "hostKeyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "iss",
+        "aud",
+        "jti",
+        "iat",
+        "exp",
+        "environmentId",
+        "bindingId",
+        "hostKeyId",
+        "endpoint"
+      ],
       "additionalProperties": true
     },
     "KodeConnectLinkChallenge": {
@@ -1912,11 +2025,11 @@
               "properties": {
                 "httpBaseUrl": {
                   "type": "string",
-                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
                 },
                 "wsBaseUrl": {
                   "type": "string",
-                  "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
                 }
               },
               "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -1961,6 +2074,10 @@
               },
               "required": ["keyId", "publicKey"],
               "additionalProperties": true
+            },
+            "hostTunnelUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^\\s]+$"
             }
           },
           "required": [
@@ -2049,11 +2166,11 @@
               "properties": {
                 "httpBaseUrl": {
                   "type": "string",
-                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
                 },
                 "wsBaseUrl": {
                   "type": "string",
-                  "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
                 }
               },
               "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -2098,6 +2215,10 @@
               },
               "required": ["keyId", "publicKey"],
               "additionalProperties": true
+            },
+            "hostTunnelUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^\\s]+$"
             }
           },
           "required": [
@@ -2154,11 +2275,11 @@
           "properties": {
             "httpBaseUrl": {
               "type": "string",
-              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
             },
             "wsBaseUrl": {
               "type": "string",
-              "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
             }
           },
           "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -2169,7 +2290,7 @@
           "pattern": "^[A-Za-z0-9_-]{1,128}$"
         }
       },
-      "required": ["environmentId", "label", "hostIdentity", "endpoint", "transactionId"],
+      "required": ["environmentId", "label", "hostIdentity", "transactionId"],
       "additionalProperties": true
     },
     "KodeConnectLinkCompletion": {
@@ -2225,11 +2346,11 @@
               "properties": {
                 "httpBaseUrl": {
                   "type": "string",
-                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
                 },
                 "wsBaseUrl": {
                   "type": "string",
-                  "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
                 }
               },
               "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -2274,6 +2395,10 @@
               },
               "required": ["keyId", "publicKey"],
               "additionalProperties": true
+            },
+            "hostTunnelUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^\\s]+$"
             }
           },
           "required": [
@@ -2380,11 +2505,11 @@
           "properties": {
             "httpBaseUrl": {
               "type": "string",
-              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
             },
             "wsBaseUrl": {
               "type": "string",
-              "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
             }
           },
           "required": ["httpBaseUrl", "wsBaseUrl"],
@@ -2753,11 +2878,11 @@
           "properties": {
             "httpBaseUrl": {
               "type": "string",
-              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
             },
             "wsBaseUrl": {
               "type": "string",
-              "pattern": "^wss:\\/\\/[^/?#\\s]+$"
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
             }
           },
           "required": ["httpBaseUrl", "wsBaseUrl"],
