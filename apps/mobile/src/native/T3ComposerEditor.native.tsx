@@ -194,21 +194,14 @@ export function ComposerEditor({
           token.type === "context"
             ? props.context?.records.find((record) => record.contextId === token.contextId)
             : undefined;
-        const excerptPath =
-          token.type === "excerpt" && "path" in token.selection ? token.selection.path : undefined;
+        const displayRecord = token.type === "excerpt" ? token.selection : record;
         const presentation = contextChipPresentation(
-          token.type === "context"
-            ? token.kind
-            : token.type === "excerpt"
-              ? excerptPath
-                ? "mention"
-                : "citation"
-              : token.type,
-          record,
+          token.type === "context" ? token.kind : token.type,
+          displayRecord,
         );
         const icon = contextChipIcon(
           presentation,
-          token.type === "mention" ? token.value : (excerptPath ?? contextRecordFileName(record)),
+          token.type === "mention" ? token.value : contextRecordFileName(displayRecord),
         );
         return {
           // Android taps only known token types; a model chip opens like a skill chip.

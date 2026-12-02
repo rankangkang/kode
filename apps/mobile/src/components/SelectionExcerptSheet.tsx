@@ -5,11 +5,18 @@ import {
 } from "@t3tools/shared/selectionExcerpts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Image, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useScaledTextRole } from "../features/settings/appearance/useScaledTextRole";
+import { cn } from "../lib/cn";
+import {
+  contextChipIcon,
+  contextChipPresentation,
+  contextRecordFileName,
+} from "../lib/composerChipPresentation";
+import { contextChipIconSource } from "../lib/contextChipIconSource";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import { AppText as Text } from "./ui/AppText";
-import { Chip } from "./ui/Chip";
 import { ListActionRow } from "./ui/ListActionRow";
 import { ListSection } from "./ui/ListSection";
 import { Sheet } from "./ui/Sheet";
@@ -72,13 +79,40 @@ export function SelectionExcerptSheet(
 
 export function SelectionExcerptChip(props: Excerpt) {
   const [open, setOpen] = useState(false);
+  const { fontSize } = useScaledTextRole("body");
+  const { fontScale } = useWindowDimensions();
+  const presentation = contextChipPresentation("excerpt", props.selection);
+  const icon = contextChipIcon(presentation, contextRecordFileName(props.selection));
+  const label = selectionExcerptLabel(props.selection);
+  const iconSize = fontSize * fontScale;
   return (
     <View className="items-start">
-      <Chip
-        icon="doc.text"
-        label={selectionExcerptLabel(props.selection)}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        className="min-h-8 max-w-full flex-row items-center gap-1 px-[5px] py-0.5 active:opacity-70"
+        hitSlop={6}
         onPress={() => setOpen(true)}
-      />
+      >
+        <Image
+          accessible={false}
+          source={contextChipIconSource(icon)}
+          resizeMode="contain"
+          style={{ width: iconSize, height: iconSize }}
+          tintColorClassName={icon.kind === "chip" ? "accent-message-chip-citation" : undefined}
+        />
+        <Text
+          textRole="body"
+          className={cn(
+            "min-w-0 shrink font-t3-medium",
+            icon.kind === "file" ? "text-message-chip-mention" : "text-message-chip-citation",
+          )}
+          numberOfLines={1}
+          ellipsizeMode="middle"
+        >
+          {label}
+        </Text>
+      </Pressable>
       {open ? <SelectionExcerptSheet {...props} onClose={() => setOpen(false)} /> : null}
     </View>
   );
