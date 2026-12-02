@@ -85,6 +85,9 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { SelectionQuoteActions, TextSelectionQuoteSurface } from "../chat/SelectionQuoteActions";
+import { fileSelectionExcerpt, SourceSelection } from "./sourceSelection";
+import { readComposedSelectionRange, type CapturedSelectionQuote } from "~/lib/selectionQuote";
 import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
 import { assetEnvironment } from "~/state/assets";
 import { useFileDownload } from "./useFileDownload";
@@ -974,6 +977,7 @@ function EditableFileSurface({
   const { ready: editable, onPostRender: onEditablePostRender } =
     useEditableAfterHighlight(externalFile);
   const editorRef = useRef<FileEditor | null>(null);
+  const [quoteSelection] = useState(() => new SourceSelection());
   const editorOptions: EditorOptions<"file", FileCommentAnnotationGroup, undefined> = {
     onAttach: (editor) => {
       editorRef.current = editor;
@@ -983,6 +987,55 @@ function EditableFileSurface({
       editorRef.current = null;
       onEditorChange(null);
     },
+  };
+
+  const isCodeSelectionTarget = () =>
+    surfaceRef.current
+      ?.querySelector("diffs-container")
+      ?.shadowRoot?.activeElement?.hasAttribute("data-content") === true;
+  const readEditorQuote = (): CapturedSelectionQuote | null => {
+    const editor = editorRef.current;
+    const root = surfaceRef.current;
+    if (!editor || !root) return null;
+    const text = editor.getText();
+    let excerpt: ReturnType<SourceSelection["excerptForEditorRange"]> = null;
+    if (isCodeSelectionTarget()) {
+      const ranges = editor
+        .getViewState()
+        .selections?.filter(
+          ({ start, end }) => start.line !== end.line || start.character !== end.character,
+        );
+      if (ranges?.length === 1) excerpt = quoteSelection.excerptForEditorRange(text, ranges[0]!);
+    } else {
+      // Pierre blurs its editor on a floating action's pointerdown. The composed
+      // DOM range still identifies the selected text even after its carets reset.
+      const native = readComposedSelectionRange(root);
+      const isCodePoint = (node: Node) => {
+        const element = node instanceof Element ? node : node.parentElement;
+        return element?.closest("[data-content]") && !element.closest("[data-line-annotation]");
+      };
+      const shadow = root.querySelector("diffs-container")?.shadowRoot;
+      if (
+        native &&
+        shadow &&
+        isCodePoint(native.startContainer) &&
+        isCodePoint(native.endContainer)
+      ) {
+        excerpt = quoteSelection.excerpt(shadow, text, { preserveVirtualSelection: false });
+      }
+    }
+    if (!excerpt) return null;
+    return {
+      quote: {
+        kind: "excerpt",
+        selection: fileSelectionExcerpt(relativePath, excerpt),
+        text: excerpt.text,
+      },
+      clear: () => {
+        editor.setSelections([]);
+        document.getSelection()?.removeAllRanges();
+      },
+    };
   };
 
   const handleEditChange = ({
@@ -1152,6 +1205,12 @@ function EditableFileSurface({
   return (
     <EditProvider createEditor={createFileEditor}>
       <div ref={surfaceRef} className="flex min-h-0 flex-1">
+        <SelectionQuoteActions
+          root={surfaceRef}
+          read={readEditorQuote}
+          editableTarget={isCodeSelectionTarget}
+          nativeMenu={false}
+        />
         <Virtualizer
           className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
           config={{
@@ -1267,14 +1326,19 @@ function RenderedMarkdownSurface({
       };
 
   return (
-    <ChunkedMarkdown
-      {...splitMarkdown(contents)}
-      cwd={cwd}
-      relativePath={relativePath}
-      threadRef={threadRef}
-      workspaceMutationId={workspaceMutationId}
-      onTaskListChange={onTaskListChange}
-    />
+    <TextSelectionQuoteSurface
+      label={relativePath.split("/").at(-1) ?? relativePath}
+      source={relativePath}
+    >
+      <ChunkedMarkdown
+        {...splitMarkdown(contents)}
+        cwd={cwd}
+        relativePath={relativePath}
+        threadRef={threadRef}
+        workspaceMutationId={workspaceMutationId}
+        onTaskListChange={onTaskListChange}
+      />
+    </TextSelectionQuoteSurface>
   );
 }
 
@@ -2055,6 +2119,7 @@ function FilePreviewPanelContent({
               <SourceFilePreview
                 key={`${threadRef.threadId}:${relativePath}`}
                 name={relativePath}
+                quotePath={relativePath}
                 text={file.data.contents}
                 cacheKey={projectFileCacheKey(cwd, relativePath, file.data.contents)}
                 onPostRender={fileLineReveal("codeView")}

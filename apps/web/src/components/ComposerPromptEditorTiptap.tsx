@@ -124,7 +124,12 @@ import {
   markAsClipboardEdit,
   markAsCompositionReplace,
 } from "~/composer-undo-grouping";
-import { editorSelectionLabel, type EditorSelection } from "~/editor/editorSelection";
+import {
+  editorSelectionLabel,
+  isTextSelection,
+  selectionExcerptText,
+  type SelectionExcerpt,
+} from "@t3tools/shared/selectionExcerpts";
 import { collectInlineContextIds } from "~/lib/composerContextReferences";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isRichTextFormattingShortcut } from "~/keybindings";
@@ -141,6 +146,8 @@ import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
 import { getTimelinePageScrollKey } from "./chat/pageScrollController";
 import { ContextChip } from "./ContextChip";
+import { ContextChipPopover } from "./contextChipParts";
+import { QuoteIcon } from "lucide-react";
 import {
   ComposerContextActionsContext,
   ComposerContextReferenceChip,
@@ -307,11 +314,34 @@ const ComposerMentionExtension = Node.create({
   },
 });
 
-function ComposerMentionNodeView({ node }: NodeViewProps) {
+function ComposerMentionNodeView(props: NodeViewProps) {
+  const selection = props.node.attrs.selection as SelectionExcerpt | null;
+  if (selection && isTextSelection(selection)) {
+    return (
+      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME} contentEditable={false}>
+        <ContextChipPopover
+          kind="citation"
+          icon={<QuoteIcon />}
+          label={selection.label}
+          accessibleLabel={selection.label}
+        >
+          <div className="text-xs text-muted-foreground break-all">{selection.source}</div>
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">
+            {selectionExcerptText(props.node.attrs.source as string)}
+          </pre>
+        </ContextChipPopover>
+      </NodeViewWrapper>
+    );
+  }
+  return <ComposerFileMentionNodeView {...props} />;
+}
+
+function ComposerFileMentionNodeView({ node }: NodeViewProps) {
   const gt = useGT();
   const actions = use(ComposerContextActionsContext);
   const path = (node.attrs.path as string) ?? "";
-  const selection = node.attrs.selection as EditorSelection | null;
+  const reference = node.attrs.selection as SelectionExcerpt | null;
+  const selection = reference && !isTextSelection(reference) ? reference : null;
   const nativeDrag = useNativeFileDrag(actions.environmentId, () =>
     resolvePathLinkTarget(path, actions.cwd ?? ""),
   );

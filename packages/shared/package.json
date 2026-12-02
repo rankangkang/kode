@@ -335,6 +335,10 @@
       "types": "./src/composerInlineTokens.ts",
       "import": "./src/composerInlineTokens.ts"
     },
+    "./selectionExcerpts": {
+      "types": "./src/selectionExcerpts.ts",
+      "import": "./src/selectionExcerpts.ts"
+    },
     "./assistantCitations": {
       "types": "./src/assistantCitations.ts",
       "import": "./src/assistantCitations.ts"

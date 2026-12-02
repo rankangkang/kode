@@ -3,8 +3,12 @@ import { useEffect, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
-import { isPreviewFocused } from "~/lib/previewFocus";
+import {
+  compileResolvedKeybindingsConfig,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@t3tools/shared/keybindings";
+import { isPreviewFocused, previewShortcutFocusContext } from "~/lib/previewFocus";
+import { resolveShortcutCommand } from "~/keybindings";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { render } from "../../../test/render";
 import type { ChatComposerHandle } from "./ChatComposer";
@@ -58,12 +62,13 @@ function Chat(props: {
   composerKeys: string[];
   launcher?: { keys: string; received: string[] };
   finds?: string[];
+  selections?: string[];
   scriptKeybindings?: ResolvedKeybindingsConfig;
   scriptsRan?: string[];
 }) {
   useChatShortcuts({
     enabled: true,
-    keybindings: [ctrl("f", "chat.find")],
+    keybindings: [ctrl("f", "chat.find"), ctrl("l", "composer.addSelection")],
     scriptKeybindings: props.scriptKeybindings ?? [],
     getShortcutContext: () => shortcutContext,
     threadFindActive: false,
@@ -78,7 +83,10 @@ function Chat(props: {
     },
     branchToolbarRef: { current: null },
     closeThreadFind: () => {},
-    commands: { "chat.find": () => void props.finds?.push("main") },
+    commands: {
+      "chat.find": () => void props.finds?.push("main"),
+      "composer.addSelection": () => void props.selections?.push("main"),
+    },
     fallback: (command) =>
       props.scriptsRan ? () => void props.scriptsRan?.push(command) : undefined,
   });
@@ -208,6 +216,7 @@ it.each([
 });
 
 const sideChatKeybindings: ResolvedKeybindingsConfig = [
+  ctrl("l", "composer.addSelection"),
   ctrl("m", "modelPicker.toggle", true),
   ctrl("x", "thread.stop", true),
   // The default find rule, with ctrl for mod so it matches on every platform.
@@ -223,10 +232,12 @@ function SideChat(props: {
   stops: string[];
   finds?: string[];
   findCloses?: string[];
+  selections?: string[];
+  enabled?: boolean;
 }) {
   const [composerElement, setComposerElement] = useState<HTMLDivElement | null>(null);
   useChatShortcuts({
-    enabled: false,
+    enabled: props.enabled ?? true,
     embedded: true,
     composerElement,
     keybindings: sideChatKeybindings,
@@ -243,6 +254,7 @@ function SideChat(props: {
     commands: {
       "thread.stop": () => void props.stops.push("stop"),
       "chat.find": () => void props.finds?.push("side"),
+      "composer.addSelection": () => void props.selections?.push("side"),
     },
     fallback: () => undefined,
   });
@@ -435,4 +447,72 @@ it("leaves project-script shortcuts alone inside a keybinding capture field", as
   await userEvent.click(screen.getByRole("button", { name: "Outside" }));
   await userEvent.keyboard("{Control>}{Shift>}Y{/Shift}{/Control}");
   expect(scriptsRan).toEqual(["script.build.run"]);
+});
+
+it("distinguishes non-browser panel chrome from the active browser, even with a retained preview", async () => {
+  const panel = (browserVisible: boolean) => (
+    <div data-preview-panel-mode="inline">
+      <button type="button">Panel chrome</button>
+      <div hidden={!browserVisible} data-preview-view />
+    </div>
+  );
+  await using screen = await render(panel(false), options);
+  const resolve = () =>
+    resolveShortcutCommand(
+      new KeyboardEvent("keydown", { key: "l", code: "KeyL", metaKey: true }),
+      DEFAULT_RESOLVED_KEYBINDINGS,
+      { platform: "MacIntel", context: previewShortcutFocusContext() },
+    );
+  await userEvent.click(screen.getByRole("button", { name: "Panel chrome" }));
+  expect(previewShortcutFocusContext()).toEqual({ previewFocus: true, browserFocus: false });
+  expect(resolve()).toBe("composer.addSelection");
+  await screen.rerender(panel(true));
+  await userEvent.click(screen.getByRole("button", { name: "Panel chrome" }));
+  expect(previewShortcutFocusContext()).toEqual({ previewFocus: true, browserFocus: true });
+  expect(resolve()).toBe("preview.focusUrl");
+});
+
+it("routes selection-to-chat from body to the side pane owning the selected transcript", async () => {
+  const selections: string[] = [];
+  await using screen = await render(
+    <>
+      <Chat composerKeys={[]} selections={selections} />
+      <SideChat toggles={[]} stops={[]} selections={selections} />
+    </>,
+    options,
+  );
+  const timeline = screen.container.querySelector('[aria-label="Side chat timeline"]')!;
+  document.getSelection()!.selectAllChildren(timeline);
+  const event = new KeyboardEvent("keydown", {
+    key: "l",
+    code: "KeyL",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  document.body.dispatchEvent(event);
+  document.getSelection()!.removeAllRanges();
+  expect(selections).toEqual(["side"]);
+  expect(event.defaultPrevented).toBe(true);
+
+  await screen.rerender(
+    <>
+      <Chat composerKeys={[]} selections={selections} />
+      <SideChat enabled={false} toggles={[]} stops={[]} selections={selections} />
+    </>,
+  );
+  document
+    .getSelection()!
+    .selectAllChildren(screen.container.querySelector('[aria-label="Side chat timeline"]')!);
+  document.body.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "l",
+      code: "KeyL",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  document.getSelection()!.removeAllRanges();
+  expect(selections).toEqual(["side"]);
 });

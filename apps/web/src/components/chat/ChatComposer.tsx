@@ -3,7 +3,9 @@ import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
-import type { EditorSelection } from "~/editor/editorSelection";
+import { formatSelectionExcerpt, type EditorSelection } from "@t3tools/shared/selectionExcerpts";
+import { selectionQuoteError, type SelectionQuote } from "~/lib/selectionQuote";
+import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { requestCodeEditorSelection } from "~/editor/editorWorkspace";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
@@ -17,7 +19,7 @@ import {
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import {
   importPastedComposerText,
   type PastedComposerClipboard,
@@ -49,6 +51,8 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+  COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   EnvironmentRequestInvalidError,
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
@@ -373,7 +377,9 @@ export interface ChatComposerHandle {
     prompt?: string;
     detectTrigger?: boolean;
   }) => void;
-  addTerminalContext: (selection: TerminalContextSelection) => void;
+  addSelectionQuote: (owner: string, quote: SelectionQuote) => boolean;
+  focusSelectionComposer: () => void;
+  addTerminalContext: (selection: TerminalContextSelection) => boolean;
   getSendContext: () => {
     answeringPendingUserInput: boolean;
     prompt: string;
@@ -3459,6 +3465,69 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const openModelPickerStable = useStableCallback(openModelPicker);
 
+  const revealSelectionComposer = () => {
+    if (!activeThread) return;
+    const threadRef = scopeThreadRef(environmentId, activeThread.id);
+    const panel = useRightPanelStore.getState();
+    const state = selectThreadRightPanelState(panel.byThreadKey, threadRef);
+    if (state.maximized) panel.setMaximized(threadRef, false);
+    if (window.matchMedia(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY).matches && state.isOpen) {
+      panel.close(threadRef);
+    }
+  };
+  const revealSelectionComposerStable = useStableCallback(revealSelectionComposer);
+  const focusSelectionComposerStable = useStableCallback(() => {
+    revealSelectionComposerStable();
+    if (isComposerCollapsedMobile) {
+      expandMobileComposerStable();
+      return;
+    }
+    window.requestAnimationFrame(() => composerEditorRef.current?.focusAtEnd());
+  });
+  const selectionRejected = (reason: "busy" | "invalid" | "too-long" = "busy") => {
+    toastManager.add({
+      type: "info",
+      title:
+        reason === "too-long" ? gt("Selection is too long to cite") : gt("Unable to add to chat"),
+      description:
+        reason === "too-long"
+          ? gt("Shorten selection")
+          : reason === "invalid"
+            ? gt("Select text within one content source.")
+            : gt("The composer is busy; try again once it is ready."),
+    });
+    return false;
+  };
+  const addSelectionQuote = (owner: string, quote: SelectionQuote) => {
+    if (owner !== composerDraftTargetKey || !canInsertComposerText || pendingUserInputs.length > 0)
+      return selectionRejected();
+    const error = selectionQuoteError(quote);
+    if (error) return selectionRejected(error);
+    const prefix = promptRef.current && !promptRef.current.endsWith("\n") ? "\n" : "";
+    const text =
+      quote.kind === "assistant"
+        ? formatAssistantCitationForComposer(quote.citation)
+        : quote.kind === "review"
+          ? `${formatInlineContextReference(reviewCommentContextReference(quote.comment))} `
+          : prefix + formatSelectionExcerpt(quote.selection, quote.text) + "\n";
+    const validation = getComposerPromptLengthValidationMessage(promptRef.current + " " + text, m);
+    if (validation) {
+      toastManager.add({
+        type: "info",
+        title: gt("Unable to add to chat"),
+        description: validation,
+      });
+      return false;
+    }
+    if (!insertComposerTextAtEndStable(text, { ensureLeadingBoundary: quote.kind !== "excerpt" }))
+      return selectionRejected();
+    if (quote.kind === "review")
+      addComposerDraftReviewComment(composerDraftTarget, quote.comment, { appendReference: false });
+    revealSelectionComposerStable();
+    return true;
+  };
+  const addSelectionQuoteStable = useStableCallback(addSelectionQuote);
+
   useImperativeHandle(
     composerRef,
     () => ({
@@ -3503,11 +3572,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return insertComposerTextAtEndStable(paste.text);
       },
       citeAssistantText: (citation, sourceAnchor) =>
+        citation.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH &&
+        pendingUserInputs.length === 0 &&
         insertComposerTextStable(
           formatAssistantCitationForComposer(citation, citation.comment),
           "cursor",
           { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
         ),
+      addSelectionQuote: addSelectionQuoteStable,
+      focusSelectionComposer: focusSelectionComposerStable,
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
@@ -3606,7 +3679,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         );
       },
       addTerminalContext: (selection: TerminalContextSelection) => {
-        if (!activeThread) return;
+        if (!activeThread) return false;
+        if (selection.text.length > COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS) {
+          toastManager.add({
+            type: "info",
+            title: gt("Selection is too long to cite"),
+            description: gt("Shorten selection"),
+          });
+          return false;
+        }
         // Answers are plain text, so a terminal excerpt cannot ride along with one. Writing it
         // to the thread draft instead would hide it until the question closes.
         if (activePendingProgress) {
@@ -3617,7 +3698,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               msg("Answer or dismiss the question first, then add it to chat."),
             ),
           });
-          return;
+          return false;
+        }
+        if (!canInsertComposerText || pendingUserInputs.length > 0) {
+          toastManager.add({
+            type: "info",
+            title: gt("Unable to add to chat"),
+            description: gt("The composer is busy; try again once it is ready."),
+          });
+          return false;
         }
         const snapshot = readComposerSnapshotStable();
         const context = {
@@ -3628,7 +3717,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         };
         const insertion = insertInlineContextReference(
           snapshot.value,
-          snapshot.expandedCursor,
+          snapshot.value.length,
           terminalContextReference(context),
         );
         const nextCollapsedCursor = collapseExpandedComposerCursor(
@@ -3641,13 +3730,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           context,
           composerTerminalContexts.length,
         );
-        if (!inserted) return;
+        if (!inserted) return false;
         promptRef.current = insertion.prompt;
         setComposerCursor(nextCollapsedCursor);
         setComposerTrigger(detectComposerTrigger(insertion.prompt, insertion.cursor));
-        window.requestAnimationFrame(() => {
-          composerEditorRef.current?.focusAt(nextCollapsedCursor);
-        });
+        focusSelectionComposerStable();
+        return true;
       },
       getSendContext: () => ({
         answeringPendingUserInput: activePendingProgress !== null,
@@ -3694,6 +3782,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }),
     [
       activeThread,
+      addSelectionQuoteStable,
+      focusSelectionComposerStable,
+      revealSelectionComposerStable,
       addComposerAttachments,
       addComposerFoldersStable,
       canInsertComposerText,

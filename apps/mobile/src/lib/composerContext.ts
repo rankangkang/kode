@@ -41,6 +41,7 @@ import {
   type ComposerInlineToken,
 } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "@t3tools/shared/markdownMath";
+import { collectSelectionExcerpts, selectionExcerptLabel } from "@t3tools/shared/selectionExcerpts";
 
 const isMessageContext = Schema.is(OrchestrationMessageContext);
 const decodeMessageContext = Schema.decodeUnknownOption(OrchestrationMessageContext);
@@ -216,17 +217,20 @@ export function composerContextEditorTokens(
 ) {
   const references = collectComposerContextReferences(text);
   const citations = collectAssistantCitations(text);
+  const excerpts = collectSelectionExcerpts(text);
   const inlineTokens = tokens.filter(
     (token) =>
       // `$HOME` and other `$name` text that is not one of the provider's skills stays prose.
       (token.type !== "skill" || knownSkills.has(token.value)) &&
       !references.some((ref) => token.start < ref.end && token.end > ref.start) &&
-      !citations.some((ref) => token.start < ref.end && token.end > ref.start),
+      !citations.some((ref) => token.start < ref.end && token.end > ref.start) &&
+      !excerpts.some((ref) => token.start < ref.end && token.end > ref.start),
   );
   const taken = [
     ...inlineTokens,
     ...references,
     ...citations,
+    ...excerpts,
     ...composerMathRanges(text, markdownMathRanges),
   ];
   const models = modelTokens.filter(
@@ -247,6 +251,11 @@ export function composerContextEditorTokens(
     ...citations.map((ref) => ({
       type: "citation" as const,
       value: assistantCitationLabel(ref.citation),
+      ...ref,
+    })),
+    ...excerpts.map((ref) => ({
+      type: "excerpt" as const,
+      value: selectionExcerptLabel(ref.selection),
       ...ref,
     })),
   ].sort((a, b) => a.start - b.start);

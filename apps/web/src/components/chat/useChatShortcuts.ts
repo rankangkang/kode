@@ -8,6 +8,7 @@ import {
   preventTerminalCloseShortcut,
 } from "../../lib/terminalCloseShortcut";
 import { isInSideChatPane } from "../../lib/sideChatPane";
+import { selectionContains } from "../../lib/selectionQuote";
 import { getTerminalFocusOwner, type TerminalFocusOwner } from "../../lib/terminalFocus";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { BranchToolbarHandle } from "../BranchToolbar";
@@ -28,6 +29,21 @@ const SIDE_CHAT_PANE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "rightPanel.close",
   "rightPanel.toggleMaximized",
 ]);
+
+/** Plain transcript text can leave the key event on body even though the selection is in a side chat. */
+function sideChatPaneForSelection(target: EventTarget | null): HTMLElement | null {
+  if (target !== document.body && target !== document.documentElement) return null;
+  const selection = document.getSelection();
+  if (!selection || selection.isCollapsed) return null;
+  const anchor = selection.anchorNode;
+  const element = anchor instanceof Element ? anchor : anchor?.parentElement;
+  const pane = element?.closest<HTMLElement>("[data-side-chat-pane]");
+  return pane &&
+    pane.closest("[hidden], [inert]") === null &&
+    selectionContains(pane, selection.focusNode)
+    ? pane
+    : null;
+}
 
 interface ChatShortcutsInput {
   readonly enabled: boolean;
@@ -97,6 +113,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       context: shortcutContext,
     });
     if (!command || (inSideChatPane && !SIDE_CHAT_PANE_COMMANDS.has(command))) return;
+    if (command === "composer.addSelection" && sideChatPaneForSelection(event.target)) return;
     const run =
       input.commands[command] ??
       composerShortcutCommands(input.composerRef, input.branchToolbarRef)[command] ??
@@ -115,6 +132,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   const dismissFind = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.key !== "Escape" ||
+      !input.enabled ||
       !input.threadFindActive ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -130,14 +148,16 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     event.stopPropagation();
     input.closeThreadFind();
   });
-  const handleSideChatShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isCommandPaletteOpen()) return;
+  const handleSideChatShortcut = useEffectEvent((event: KeyboardEvent, selectionOnly = false) => {
+    if (!input.enabled || event.defaultPrevented || isCommandPaletteOpen()) return;
     const command = resolveChatShortcutCommand(event, input.keybindings, input.scriptKeybindings, {
       context: input.getShortcutContext(event.target),
     });
+    if (selectionOnly && command !== "composer.addSelection") return;
     let run: ChatShortcutHandler | undefined;
-    if (command === "chat.find") run = input.commands[command];
-    else if (command && event.target instanceof Node && composerElement?.contains(event.target)) {
+    if (command === "chat.find" || command === "composer.addSelection") {
+      run = input.commands[command];
+    } else if (command && event.target instanceof Node && composerElement?.contains(event.target)) {
       run = composerShortcutCommands(input.composerRef, input.branchToolbarRef)[command];
     }
     if (!run || run({ event, terminalFocusOwner: null }) === false) return;
@@ -155,7 +175,12 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     const onKeyDown = (event: KeyboardEvent) => dismissFind(event);
     target.addEventListener("keydown", onKeyDownCapture, true);
     target.addEventListener("keydown", onKeyDown);
+    const onSelectionKey = (event: KeyboardEvent) => {
+      if (sideChatPaneForSelection(event.target) === target) handleSideChatShortcut(event, true);
+    };
+    if (embedded) window.addEventListener("keydown", onSelectionKey, true);
     return () => {
+      if (embedded) window.removeEventListener("keydown", onSelectionKey, true);
       target.removeEventListener("keydown", onKeyDownCapture, true);
       target.removeEventListener("keydown", onKeyDown);
     };

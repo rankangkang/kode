@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { formatSelectionExcerpt } from "@t3tools/shared/selectionExcerpts";
 
 interface NativeEvent {
   readonly value: string;
@@ -22,6 +23,9 @@ interface NativeProps {
   readonly ref?: Ref<unknown>;
   readonly controlledDocumentJson: string;
   readonly onComposerChange: (event: { readonly nativeEvent: NativeEvent }) => void;
+  readonly onComposerContextPress: (event: {
+    readonly nativeEvent: { readonly source: string; readonly start: number; readonly end: number };
+  }) => void;
 }
 
 // Mirrors the iOS editor's revision and reset bookkeeping (T3ComposerEditorView.setControlledDocumentJson).
@@ -34,6 +38,9 @@ const native = vi.hoisted(() => ({
   props: null as NativeProps | null,
   deliver: null as ((event: NativeEvent) => void) | null,
 }));
+const excerptSheet = vi.hoisted(() =>
+  vi.fn((_props: { source: string; onRemove?: () => void }) => null),
+);
 
 function NativeView({ ref, ...props }: NativeProps) {
   const propsRef = useRef(props);
@@ -117,6 +124,7 @@ vi.mock("./ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("./ui/AppText", () => ({ AppText: ({ children }: { children?: ReactNode }) => children }));
 vi.mock("./ComposerContextSheet", () => ({ ComposerContextSheet: () => null }));
 vi.mock("./AssistantCitationSheet", () => ({ AssistantCitationSheet: () => null }));
+vi.mock("./SelectionExcerptSheet", () => ({ SelectionExcerptSheet: excerptSheet }));
 vi.mock("../features/threads/useOpenThreadLink", () => ({ useOpenThreadLink: () => vi.fn() }));
 vi.mock("../state/peerLinks", () => ({ useLinkedEnvironments: () => [] }));
 vi.mock("../state/model-mentions", () => ({ useModelMentions: () => [] }));
@@ -125,8 +133,20 @@ vi.mock("../state/preferences", async () => {
   return { mobilePreferencesAtom: Atom.make({ _tag: "Initial" }) };
 });
 vi.mock("../lib/composerContextClipboard", () => ({ importComposerContextClipboard: vi.fn() }));
-vi.mock("../lib/useUniwindTheme", () => ({ useUniwindTheme: () => ({}) }));
-vi.mock("../lib/nativeComposerTheme", () => ({ createNativeComposerTheme: () => ({}) }));
+vi.mock("../lib/useUniwindTheme", () => ({
+  useUniwindTheme: () => ({
+    "--color-screen": "#ffffff",
+    "--color-user-bubble": "#eeeeee",
+    "--color-user-bubble-foreground": "#111111",
+    "--color-thread-canvas": "#ffffff",
+    "--color-md-body": "#111111",
+    "--color-composer-surface": "#ffffff",
+    "--color-foreground": "#111111",
+  }),
+}));
+vi.mock("../lib/nativeComposerTheme", () => ({
+  createNativeComposerTheme: () => ({ text: "#111111" }),
+}));
 vi.mock("../lib/contextChipIconSource", () => ({ contextChipIconUri: () => "" }));
 vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ fontFamilies: { regular: "System" } }),
@@ -281,4 +301,36 @@ it("does not flush past a paste whose event has not reached JS", async () => {
   expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe("Before pasted");
   await act(async () => native.deliver!(caretMove));
   expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe("Before pasted");
+});
+
+it("opens and removes a whole selection excerpt without changing the surrounding draft", async () => {
+  await using _screen = await renderFlushableComposer();
+  const source = formatSelectionExcerpt(
+    { path: "src/file.ts", start: [2, 1], end: [3, 1] },
+    "return @literal.ts ",
+  );
+  const prefix = "Review this:\n";
+  const prompt = prefix + source + "\nAfter";
+  await act(async () => emit(prompt));
+  const document = JSON.parse(native.props!.controlledDocumentJson);
+  expect(JSON.parse(document.tokensJson)).toEqual([
+    expect.objectContaining({
+      type: "context",
+      label: "file.ts L2",
+      source,
+      start: prefix.length,
+      end: prefix.length + source.length,
+    }),
+  ]);
+  await act(async () =>
+    native.props!.onComposerContextPress({
+      nativeEvent: { source, start: prefix.length, end: prefix.length + source.length },
+    }),
+  );
+  const selected = excerptSheet.mock.calls.at(-1)?.[0];
+  expect(selected?.source).toBe(source);
+  expect(selected?.onRemove).toBeTypeOf("function");
+  await act(async () => selected?.onRemove?.());
+  expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe(prefix + "\nAfter");
+  expect(native.text).toBe(prefix + "\nAfter");
 });

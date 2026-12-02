@@ -194,18 +194,30 @@ export function ComposerEditor({
           token.type === "context"
             ? props.context?.records.find((record) => record.contextId === token.contextId)
             : undefined;
+        const excerptPath =
+          token.type === "excerpt" && "path" in token.selection ? token.selection.path : undefined;
         const presentation = contextChipPresentation(
-          token.type === "context" ? token.kind : token.type,
+          token.type === "context"
+            ? token.kind
+            : token.type === "excerpt"
+              ? excerptPath
+                ? "mention"
+                : "citation"
+              : token.type,
           record,
         );
         const icon = contextChipIcon(
           presentation,
-          token.type === "mention" ? token.value : contextRecordFileName(record),
+          token.type === "mention" ? token.value : (excerptPath ?? contextRecordFileName(record)),
         );
         return {
           // Android taps only known token types; a model chip opens like a skill chip.
           type:
-            token.type === "model" ? "skill" : token.type === "citation" ? "context" : token.type,
+            token.type === "model"
+              ? "skill"
+              : token.type === "citation" || token.type === "excerpt"
+                ? "context"
+                : token.type,
           source: token.source,
           start: token.start,
           end: token.end,
@@ -221,7 +233,7 @@ export function ComposerEditor({
                 ? model.label
                 : token.type === "context"
                   ? `${token.label}${props.context?.records.some((record) => record.contextId === token.contextId) ? "" : " · unavailable"}`
-                  : token.type === "citation"
+                  : token.type === "citation" || token.type === "excerpt"
                     ? token.value
                     : basename(token.value).normalize("NFC"),
           detail: token.type === "context" ? composerChipSizeSuffix(record, messages) : "",

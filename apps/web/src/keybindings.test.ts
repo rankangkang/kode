@@ -22,6 +22,7 @@ import {
   resolveShortcutCommand,
   shouldShowThreadJumpHintsForModifiers,
   shortcutLabelForCommand,
+  selectionSurfaceShortcutContext,
   terminalNavigationShortcutData,
   type ShortcutEventLike,
 } from "./keybindings";
@@ -988,6 +989,151 @@ describe("isSidebarToggleShortcut", () => {
 });
 
 describe("composer and pull request shortcuts", () => {
+  it("adds a selection with mod+l except while the preview owns that chord", () => {
+    const chord = event({ key: "l", code: "KeyL", metaKey: true });
+    assert.strictEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { terminalFocus: true, previewFocus: false },
+      }),
+      "composer.addSelection",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { previewFocus: true, terminalFocus: false },
+      }),
+      "preview.focusUrl",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { composerFocus: true },
+      }),
+      null,
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { editableFocus: false, composerFocus: false, previewFocus: false },
+      }),
+      "composer.addSelection",
+    );
+  });
+
+  it("keeps the address bar shortcut in browsers, not file trees, with persisted defaults", () => {
+    const persisted = mergeWithDefaultKeybindings(
+      compileResolvedKeybindingsConfig([
+        { key: "mod+l", command: "preview.focusUrl", when: "previewFocus" },
+      ]),
+    );
+    const chord = event({ key: "l", code: "KeyL", metaKey: true });
+    for (const config of [persisted, DEFAULT_RESOLVED_KEYBINDINGS]) {
+      const options = {
+        platform: "MacIntel",
+        context: { previewFocus: true, browserFocus: false },
+      };
+      assert.equal(resolveShortcutCommand(chord, config, options), "composer.addSelection");
+      assert.equal(
+        resolveShortcutCommand(chord, config, {
+          ...options,
+          context: { ...options.context, browserFocus: true },
+        }),
+        "preview.focusUrl",
+      );
+      assert.equal(
+        resolveShortcutCommand(event({ key: "f", metaKey: true }), config, options),
+        "preview.find",
+      );
+      assert.equal(
+        resolveShortcutCommand(
+          event({ key: "l", code: "KeyL", altKey: true, shiftKey: true }),
+          config,
+          {
+            ...options,
+            context: { ...options.context, isWeb: true, isDesktop: false },
+          },
+        ),
+        "composer.addSelection",
+      );
+      assert.equal(effectiveShortcutsForCommand(config, "preview.focusUrl", options).length, 0);
+    }
+  });
+
+  it("resolves guest editor and terminal quote chords from the owning chat state", () => {
+    const bindings = compileResolvedKeybindingsConfig([
+      {
+        key: "mod+g",
+        command: "composer.addSelection",
+        when: "rightPanelOpen && selectionSourceFocus && turnRunning && !browserFocus",
+      },
+      {
+        key: "mod+backspace",
+        command: "composer.addSelection",
+        when: "rightPanelOpen && terminalFocus && turnRunning",
+      },
+      { key: "mod+g", command: "composer.sendAlternate", when: "composerFocus" },
+    ]);
+    for (const [surface, key] of [
+      ["editor", "g"],
+      ["terminal", "backspace"],
+    ] as const) {
+      const shortcuts = (turnRunning: boolean) =>
+        effectiveShortcutsForCommand(bindings, "composer.addSelection", {
+          platform: "MacIntel",
+          context: selectionSurfaceShortcutContext(
+            { rightPanelOpen: true, turnRunning },
+            surface,
+            true,
+          ),
+        });
+      assert.deepEqual(
+        shortcuts(true).map((shortcut) => shortcut.key),
+        [key],
+      );
+      assert.deepEqual(shortcuts(false), []);
+    }
+  });
+
+  it("respects editable fields, registered editors, and the web-only fallback", () => {
+    const chord = event({ key: "l", code: "KeyL", metaKey: true });
+    const resolve = (context: Record<string, boolean>) =>
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context,
+      });
+    assert.strictEqual(resolve({ editableFocus: true }), null);
+    assert.strictEqual(
+      resolve({ editableFocus: true, selectionSourceFocus: true }),
+      "composer.addSelection",
+    );
+    assert.strictEqual(
+      resolve({ previewFocus: true, selectionSourceFocus: true }),
+      "composer.addSelection",
+    );
+    assert.strictEqual(
+      resolve({ previewFocus: true, terminalFocus: true }),
+      "composer.addSelection",
+    );
+    assert.strictEqual(resolve({ previewFocus: true }), "preview.focusUrl");
+    assert.strictEqual(resolve({ modelPickerOpen: true }), null);
+    const fallback = event({ key: "l", code: "KeyL", altKey: true, shiftKey: true });
+    assert.strictEqual(
+      resolveShortcutCommand(fallback, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { isWeb: true, isDesktop: false },
+      }),
+      "composer.addSelection",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(fallback, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { isWeb: false, isDesktop: true },
+      }),
+      null,
+    );
+  });
+
   it("uses the dictation chord outside the terminal and preserves terminal split", () => {
     const chord = event({ key: "d", ctrlKey: true, shiftKey: true });
     assert.strictEqual(

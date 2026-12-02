@@ -9,6 +9,7 @@ import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { useFullFileMarkdown, useFullFileText } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import SourceFilePreview from "./ReadOnlySourcePreview";
+import { TextSelectionQuoteSurface } from "../chat/SelectionQuoteActions";
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
 
@@ -64,6 +65,7 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
       ) : (
         <SourceFilePreview
           name={props.name}
+          quotePath={props.name}
           text={file.text}
           onPostRender={props.onPostRender?.(file.done)}
           wordWrap={props.wordWrap}
@@ -81,14 +83,19 @@ function MarkdownText(
   },
 ) {
   return (
-    <ChunkedMarkdown
-      {...useFullFileMarkdown(props.src, props.file.text)}
-      loading={!props.file.done}
-      cwd={props.markdownCwd}
-      relativePath={props.name}
-      threadRef={props.threadRef}
-      workspaceMutationId={props.workspaceMutationId}
-    />
+    <TextSelectionQuoteSurface
+      label={props.name.split("/").at(-1) ?? props.name}
+      source={props.name}
+    >
+      <ChunkedMarkdown
+        {...useFullFileMarkdown(props.src, props.file.text)}
+        loading={!props.file.done}
+        cwd={props.markdownCwd}
+        relativePath={props.name}
+        threadRef={props.threadRef}
+        workspaceMutationId={props.workspaceMutationId}
+      />
+    </TextSelectionQuoteSurface>
   );
 }
 

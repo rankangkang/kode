@@ -18,6 +18,12 @@ export function isBrowserSurfaceFocused(): boolean {
   if (!(activeElement instanceof HTMLElement) || !activeElement.isConnected) return false;
   if (activeElement.tagName.toLowerCase() === "webview") return true;
   if (activeElement.closest("[data-browser-surface-overlay]")) return true;
+  if (activeElement.closest("[data-side-chat-pane]")) return false;
   const panel = activeElement.closest("[data-preview-panel-mode]");
-  return panel?.querySelector("[data-preview-view]") != null;
+  const browser = panel?.querySelector("[data-preview-view]");
+  return browser != null && browser.closest("[hidden], [inert]") === null;
+}
+
+export function previewShortcutFocusContext() {
+  return { previewFocus: isPreviewFocused(), browserFocus: isBrowserSurfaceFocused() };
 }

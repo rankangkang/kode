@@ -6,6 +6,7 @@ import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { collectSelectionExcerpts, type SelectionExcerpt } from "@t3tools/shared/selectionExcerpts";
 
 import type { ReviewRenderableLineRow } from "./reviewModel";
 import { msg } from "gt-react-native";
@@ -33,7 +34,7 @@ export interface ReviewInlineComment {
   readonly fenceLanguage?: string;
 }
 
-export type ReviewCommentMessageSegment =
+export type UserMessageSegment =
   | {
       readonly kind: "text";
       readonly id: string;
@@ -42,6 +43,12 @@ export type ReviewCommentMessageSegment =
   | {
       readonly kind: "review-comment";
       readonly comment: ReviewInlineComment;
+    }
+  | {
+      readonly kind: "excerpt";
+      readonly id: string;
+      readonly selection: SelectionExcerpt;
+      readonly source: string;
     };
 
 /** The first line of a range picked with a long press, waiting for its other end. */
@@ -406,16 +413,28 @@ export function reviewCommentComposerDraft(target: ReviewCommentTarget, comment:
     : upgradeLegacyContextMessage(formatReviewCommentContext(target, comment));
 }
 
+function maskReviewCommentChips(value: string, excerpts = collectSelectionExcerpts(value)) {
+  // A chip's literal delimiters cannot open or close a legacy review comment.
+  const masked = replaceComposerContextReferences(value, (reference) =>
+    " ".repeat(reference.source.length),
+  );
+  if (!excerpts.length) return masked;
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const { start, end } of excerpts) {
+    parts.push(masked.slice(cursor, start), " ".repeat(end - start));
+    cursor = end;
+  }
+  return parts.join("") + masked.slice(cursor);
+}
+
 export function parseReviewInlineComments(
   value: string,
   context?: OrchestrationMessageContext,
   resolve: MessageResolver = m,
 ): ReadonlyArray<ReviewInlineComment> {
   const comments: ReviewInlineComment[] = [];
-  // Mask chip delimiters: labels containing </review_comment> would otherwise truncate the block.
-  const masked = replaceComposerContextReferences(value, (reference) =>
-    " ".repeat(reference.source.length),
-  );
+  const masked = maskReviewCommentChips(value);
   for (const [index, match] of Array.from(
     masked.matchAll(REVIEW_COMMENT_BLOCK_PATTERN),
   ).entries()) {
@@ -465,19 +484,29 @@ export function parseReviewInlineComments(
   return comments;
 }
 
-export function parseReviewCommentMessageSegments(
+export function parseUserMessageSegments(
   value: string,
   resolve: MessageResolver = m,
-): ReadonlyArray<ReviewCommentMessageSegment> {
-  const segments: ReviewCommentMessageSegment[] = [];
+): ReadonlyArray<UserMessageSegment> {
+  const segments: UserMessageSegment[] = [];
   let cursor = 0;
   let parsedCommentIndex = 0;
-  const masked = replaceComposerContextReferences(value, (reference) =>
-    " ".repeat(reference.source.length),
-  );
-  for (const match of masked.matchAll(REVIEW_COMMENT_BLOCK_PATTERN)) {
-    const matchIndex = match.index;
-    const beforeText = value.slice(cursor, matchIndex);
+  const excerpts = collectSelectionExcerpts(value);
+  const masked = maskReviewCommentChips(value, excerpts);
+  const blocks = [
+    ...excerpts.map((excerpt) => ({ kind: "excerpt" as const, ...excerpt })),
+    ...Array.from(masked.matchAll(REVIEW_COMMENT_BLOCK_PATTERN), (match) => ({
+      kind: "review-comment" as const,
+      start: match.index,
+      end: match.index + match[0].length,
+      match,
+    })).filter(
+      (block) =>
+        !excerpts.some((excerpt) => block.start < excerpt.end && block.end > excerpt.start),
+    ),
+  ].sort((a, b) => a.start - b.start);
+  for (const block of blocks) {
+    const beforeText = value.slice(cursor, block.start);
     if (beforeText.length > 0) {
       segments.push({
         kind: "text",
@@ -486,9 +515,19 @@ export function parseReviewCommentMessageSegments(
       });
     }
 
-    const raw = value.slice(matchIndex, matchIndex + match[0].length);
+    cursor = block.end;
+    if (block.kind === "excerpt") {
+      segments.push({
+        kind: "excerpt",
+        id: `selection-excerpt:${block.start}`,
+        selection: block.selection,
+        source: block.source,
+      });
+      continue;
+    }
+    const raw = value.slice(block.start, block.end);
     const attributeStart = "<review_comment".length;
-    const attributeEnd = attributeStart + (match[1]?.length ?? 0);
+    const attributeEnd = attributeStart + (block.match[1]?.length ?? 0);
     const comment = parseReviewInlineComment(
       raw.slice(attributeStart, attributeEnd),
       raw.slice(attributeEnd + 1, -"</review_comment>".length),
@@ -501,12 +540,10 @@ export function parseReviewCommentMessageSegments(
     } else {
       segments.push({
         kind: "text",
-        id: `review-comment-invalid:${matchIndex}`,
-        text: value.slice(matchIndex, matchIndex + match[0].length),
+        id: `review-comment-invalid:${block.start}`,
+        text: raw,
       });
     }
-
-    cursor = matchIndex + match[0].length;
   }
 
   const rest = value.slice(cursor);

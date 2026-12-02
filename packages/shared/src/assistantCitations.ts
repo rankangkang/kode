@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { promptLiteralRanges } from "./promptLiteralRanges.ts";
 
 const CITATION_PROTOCOL = "t3-citation:";
 const CITATION_HREF_PREFIX = `${CITATION_PROTOCOL}//v1/`;
@@ -122,27 +123,37 @@ export function serializeAssistantCitation(citation: AssistantCitation): string 
 export function collectAssistantCitations(text: string) {
   const citations: { citation: AssistantCitation; source: string; start: number; end: number }[] =
     [];
+  if (!text.includes(CITATION_HREF_PREFIX)) return citations;
+  const literals = promptLiteralRanges(text);
+  let literalIndex = 0;
   for (const match of text.matchAll(CITATION_LINK)) {
+    const end = match.index + match[0].length;
+    while (literals[literalIndex] && literals[literalIndex]!.end <= match.index) literalIndex += 1;
+    if (literals[literalIndex] && literals[literalIndex]!.start < end) continue;
     const citation = parseAssistantCitationHref(match[1]!);
     if (!citation) continue;
     citations.push({
       citation,
       source: match[0],
       start: match.index,
-      end: match.index + match[0].length,
+      end,
     });
   }
   return citations;
 }
 
 export function assistantCitationsToPlainText(prompt: string): string {
-  return prompt.replace(CITATION_LINK, (source: string, href: string) => {
-    const citation = parseAssistantCitationHref(href);
-    if (!citation) return source;
-    return citation.comment === undefined
-      ? citation.text
-      : `${citation.text}\nComment: ${citation.comment}`;
-  });
+  let text = "";
+  let cursor = 0;
+  for (const { citation, start, end } of collectAssistantCitations(prompt)) {
+    text +=
+      prompt.slice(cursor, start) +
+      (citation.comment === undefined
+        ? citation.text
+        : `${citation.text}\nComment: ${citation.comment}`);
+    cursor = end;
+  }
+  return text + prompt.slice(cursor);
 }
 
 export function expandAssistantCitationsForProvider(prompt: string): string {
