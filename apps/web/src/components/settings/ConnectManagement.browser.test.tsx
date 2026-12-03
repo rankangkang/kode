@@ -42,7 +42,11 @@ import { ConnectManagement } from "./ConnectManagement";
 function fixtures(): ConnectInstanceView[] {
   const services = ["https://connect.example.test", "https://other.example.test"];
   return services.map((serviceId, index) => {
-    const record = (id: string, label: string): ConnectDirectoryView => ({
+    const record = (
+      id: string,
+      label: string,
+      extra?: Partial<ConnectDirectoryView>,
+    ): ConnectDirectoryView => ({
       environmentId: EnvironmentId.make(id),
       label,
       endpoint: { httpBaseUrl: "https://host.example.test", wsBaseUrl: "wss://host.example.test" },
@@ -58,6 +62,7 @@ function fixtures(): ConnectInstanceView[] {
         hostKeyId: "fixture-host",
         proofKeyThumbprint: "fixture-proof",
       },
+      ...extra,
     });
     return {
       id: String(index),
@@ -67,10 +72,18 @@ function fixtures(): ConnectInstanceView[] {
       enabled: true,
       account: { subject: "fixture-owner", issuer: serviceId },
       issuer: serviceId,
-      environments: [
-        record("example-host", `Host ${index}`),
-        record("different-host", `Other host ${index}`),
-      ],
+      environments:
+        index === 0
+          ? [
+              record("example-host", `Host ${index}`),
+              record("different-host", `Other host ${index}`),
+              record("local-host", "This Mac", { local: true }),
+              record("legacy-host", "Legacy Host", { conflict: "unverified-legacy-identity" }),
+            ]
+          : [
+              record("example-host", `Host ${index}`),
+              record("different-host", `Other host ${index}`),
+            ],
       listed: true,
       refreshing: false,
     };
@@ -162,4 +175,20 @@ it("keeps secondary service actions in the menu and uses dialogs for rename and 
 
   await userEvent.click(row.getByRole("switch", { name: "Switch off Service 0" }));
   expect(commands.setEnabled).toHaveBeenCalledWith({ id: "0", enabled: false });
+});
+
+it("renders local device hosts as This device without an error or Use this connection action while keeping legacy conflicts", async () => {
+  vi.clearAllMocks();
+  await using _screen = await render(<ConnectManagement />);
+  const serviceRow = page.getByRole("region", { name: "Service 0", exact: true });
+  await expect.element(serviceRow.getByText("This Mac", { exact: true })).toBeVisible();
+  await expect.element(serviceRow.getByText("This device · Online", { exact: true })).toBeVisible();
+  await expect.element(serviceRow.getByText("Legacy Host", { exact: true })).toBeVisible();
+  await expect
+    .element(serviceRow.getByText("Saved connection identity is not verified", { exact: true }))
+    .toBeVisible();
+  // Only the two selectable remote hosts (Host 0, Other host 0) render "Use this connection".
+  await expect
+    .element(serviceRow.getByRole("button", { name: "Use this connection" }))
+    .toHaveLength(2);
 });

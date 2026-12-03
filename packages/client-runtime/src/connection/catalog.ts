@@ -57,6 +57,7 @@ export interface ConnectionCatalogEntry {
   readonly authorityKey?: string;
   readonly unsupportedReason?: string;
   readonly serverUpdateRequired?: boolean;
+  readonly platformManaged?: boolean;
 }
 
 export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnectionCredential>()(

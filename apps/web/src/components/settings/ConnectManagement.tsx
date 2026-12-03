@@ -602,9 +602,11 @@ function ConnectInstanceRow({
                 ? gt("Saved connection identity is not verified")
                 : record.conflict
                   ? gt("Host identity conflict")
-                  : record.selected
-                    ? `${gt("Selected connection")} · ${availability}`
-                    : availability;
+                  : record.local
+                    ? `${gt("This device")} · ${availability}`
+                    : record.selected
+                      ? `${gt("Selected connection")} · ${availability}`
+                      : availability;
             return (
               <EnvironmentRow
                 key={record.environmentId}
@@ -631,7 +633,7 @@ function ConnectInstanceRow({
                   </SharedTooltipTrigger>
                 }
               >
-                {!record.selected && !record.conflict ? (
+                {!record.selected && !record.conflict && !record.local ? (
                   <Button
                     size="xs"
                     variant="outline"

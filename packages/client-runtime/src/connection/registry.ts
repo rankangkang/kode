@@ -751,6 +751,9 @@ export const make = Effect.gen(function* () {
     return yield* withLeaseLock(
       target.environmentId,
       Effect.gen(function* () {
+        if ((yield* Ref.get(platformEnvironmentIds)).has(target.environmentId)) {
+          return false;
+        }
         const previous = (yield* SubscriptionRef.get(entries)).get(target.environmentId);
         const pin = managedPins.get(target.environmentId);
         if (
@@ -1003,7 +1006,10 @@ export const make = Effect.gen(function* () {
 
   const installPlatformRegistration = Effect.fn("EnvironmentRegistry.installPlatformRegistration")(
     function* (registration: PlatformConnectionRegistration) {
-      const registered = connectionRegistrationCatalogEntry(registration);
+      const registered: ConnectionCatalogEntry = {
+        ...connectionRegistrationCatalogEntry(registration),
+        platformManaged: true,
+      };
       const target = registered.target;
       return yield* withLeaseLock(
         target.environmentId,

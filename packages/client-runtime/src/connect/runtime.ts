@@ -16,7 +16,7 @@ import { RelayEnvironmentDiscovery } from "../relay/discovery.ts";
 import { ManagedRelayClient } from "../relay/managedRelay.ts";
 import { hasRelayRoute, RELAY_ROUTE_ID } from "../connection/routes.ts";
 import type { KodeConnectSource } from "./source.ts";
-import { RelayConnectionRegistration } from "../connection/catalog.ts";
+import { RelayConnectionRegistration, type ConnectionCatalogEntry } from "../connection/catalog.ts";
 import {
   ConnectionBlockedError,
   RelayConnectionTarget,
@@ -53,9 +53,14 @@ export interface ConnectDirectoryView {
         readonly accountId: string;
       }
     | ({ readonly providerId: "kode-connect" } & KodeConnectSource);
+  readonly local?: boolean;
   readonly conflict?: ConnectDirectoryConflict;
   readonly selected?: boolean;
 }
+
+const isLocalPlatformEntry = (entry: ConnectionCatalogEntry | undefined) =>
+  entry !== undefined &&
+  (entry.platformManaged === true || entry.target._tag === "PrimaryConnectionTarget");
 export interface ConnectInstanceView {
   readonly id: string;
   readonly name: string;
@@ -133,8 +138,9 @@ export const make = Effect.gen(function* () {
           : [...officialState.environments.values()].map(
               ({ environment, availability }): ConnectDirectoryView => {
                 const occupied = saved.get(environment.environmentId);
+                const local = isLocalPlatformEntry(occupied);
                 const conflict =
-                  occupied !== undefined && !hasRelayRoute(occupied)
+                  occupied !== undefined && !local && !hasRelayRoute(occupied)
                     ? "unverified-legacy-identity"
                     : undefined;
                 return {
@@ -151,7 +157,8 @@ export const make = Effect.gen(function* () {
                     serviceId,
                     accountId: identity.accountId,
                   },
-                  selected: !!occupied && hasRelayRoute(occupied),
+                  selected: !local && !!occupied && hasRelayRoute(occupied),
+                  ...(local ? { local: true } : {}),
                   ...(conflict ? { conflict } : {}),
                 };
               },
@@ -196,9 +203,11 @@ export const make = Effect.gen(function* () {
         ...(instance.error ? { error: instance.error } : {}),
         environments: [...instance.environments.values()].map(
           ({ target, availability }): ConnectDirectoryView => {
-            const occupied = saved.get(target.environmentId)?.target;
+            const occupiedEntry = saved.get(target.environmentId);
+            const local = isLocalPlatformEntry(occupiedEntry);
+            const occupied = occupiedEntry?.target;
             const conflict =
-              occupied === undefined
+              occupied === undefined || local
                 ? undefined
                 : occupied._tag !== "KodeConnectConnectionTarget"
                   ? "unverified-legacy-identity"
@@ -212,8 +221,10 @@ export const make = Effect.gen(function* () {
               availability,
               source: { providerId: "kode-connect", ...target.source },
               selected:
+                !local &&
                 occupied?._tag === "KodeConnectConnectionTarget" &&
                 Equal.equals(occupied.source, target.source),
+              ...(local ? { local: true } : {}),
               ...(conflict ? { conflict } : {}),
             };
           },
@@ -302,6 +313,7 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(identity) || !record || state.accountId !== identity.value.accountId)
         return yield* notRegistered();
       const existing = (yield* SubscriptionRef.get(registry.entries)).get(input.environmentId);
+      if (isLocalPlatformEntry(existing)) return false;
       if (existing !== undefined && !hasRelayRoute(existing))
         return yield* new ConnectionBlockedError({
           reason: "configuration",
@@ -319,6 +331,8 @@ export const make = Effect.gen(function* () {
     const directory = (yield* SubscriptionRef.get(instances.state)).get(input.instanceId);
     const record = directory?.environments.get(input.environmentId);
     if (!record) return yield* notRegistered();
+    const existing = (yield* SubscriptionRef.get(registry.entries)).get(input.environmentId);
+    if (isLocalPlatformEntry(existing)) return false;
     return yield* registry.register({
       _tag: "KodeConnectConnectionRegistration",
       target: record.target,

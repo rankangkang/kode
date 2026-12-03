@@ -271,12 +271,14 @@ function ConnectActions({
                     ? gt("Saved connection identity is not verified")
                     : record.conflict
                       ? gt("Host identity conflict")
-                      : record.selected
-                        ? `${gt("Selected connection")} · ${availability}`
-                        : availability
+                      : record.local
+                        ? `${gt("This device")} · ${availability}`
+                        : record.selected
+                          ? `${gt("Selected connection")} · ${availability}`
+                          : availability
                 }
                 accessory={
-                  !record.selected && !record.conflict ? (
+                  !record.selected && !record.conflict && !record.local ? (
                     <Button
                       size="compact"
                       label={gt("Use this connection")}
