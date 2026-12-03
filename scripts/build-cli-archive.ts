@@ -154,7 +154,7 @@ const requireInput = Effect.fn("requireInput")(function* (inputPath: string, hin
 });
 
 /** Installed runtimes cannot rely on pnpm's store layout surviving archival. */
-const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (input: {
+export const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (input: {
   readonly repoRoot: string;
   readonly stageDir: string;
   readonly platform: BuildPlatform;
@@ -179,9 +179,12 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
       hint: "The archive stages fff's platform binary from this version.",
     });
   }
+  const platformKey = cliArchivePlatformKey(input.platform, input.arch);
+  const readerCompilerPackage = `@effect/tsgo-${platformKey}`;
   const dependencies = {
     ...selectCliRuntimeExternalDependencies(serverDependencies),
     ...resolveFffNativeDependencies(input.platform, input.arch, fffNodeVersion),
+    [readerCompilerPackage]: rootPackageJson.devDependencies["@effect/tsgo"],
   };
   const patchedDependencies = createStagePatchedDependencies(
     workspace.patchedDependencies ?? {},
@@ -226,7 +229,20 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     "vp install --prod (cli archive runtime externals)",
   );
 
-  const platformKey = cliArchivePlatformKey(input.platform, input.arch);
+  const compilerDirectory = path.join(input.stageDir, "node_modules", readerCompilerPackage);
+  const compilerBinary = path.join(
+    compilerDirectory,
+    "lib",
+    input.platform === "win" ? "tsc.exe" : "tsc",
+  );
+  yield* requireInput(compilerBinary, "The built-in editor needs its TypeScript language server.");
+  yield* requireInput(
+    path.join(compilerDirectory, "lib", "lib.d.ts"),
+    "The TypeScript compiler needs its standard library beside the executable.",
+  );
+  // The native package also ships unrelated build-time compilers and linters.
+  yield* fs.remove(path.join(compilerDirectory, "artifacts"), { recursive: true, force: true });
+  if (input.platform !== "win") yield* fs.chmod(compilerBinary, 0o755);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
   const foreignPrebuilds = (yield* fs
     .readDirectory(prebuildsDir)
@@ -474,7 +490,8 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
         entry.endsWith(".node") ||
         entry.endsWith(".dylib") ||
         entry.endsWith("spawn-helper") ||
-        entry.endsWith("t3-resource-monitor"),
+        entry.endsWith("t3-resource-monitor") ||
+        (entry.startsWith("node_modules/@effect/tsgo-darwin-") && entry.endsWith("/lib/tsc")),
     )
     .map((entry) => path.join(input.contentDir, entry));
 

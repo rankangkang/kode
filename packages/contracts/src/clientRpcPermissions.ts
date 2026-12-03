@@ -19,6 +19,7 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 import { T3SettingsImportSelection } from "./settingsImport.ts";
+import { isReaderTypeScriptPath, ReaderQuery } from "./editorWorkspace.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -32,9 +33,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   [WS_METHODS.serverInspectT3Settings]: AuthSettingsWriteScope,
   [WS_METHODS.serverImportT3Settings]: AuthSettingsWriteScope,
-  // Restarts the server, as an update does.
   [WS_METHODS.editorQueryLanguage]: AuthFilesystemReadScope,
+  [WS_METHODS.editorManageLanguageServerInstallation]: AuthSettingsWriteScope,
   [WS_METHODS.projectsMutateEntry]: AuthFilesystemWriteScope,
+  // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
@@ -120,11 +122,23 @@ const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThread
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 const decodeT3SettingsImport = Schema.decodeUnknownSync(T3SettingsImportSelection);
+const decodeReaderQuery = Schema.decodeUnknownSync(ReaderQuery);
 
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.editorManageLanguageServerInstallation) {
+    return [AuthSettingsWriteScope, AuthTerminalOperateScope];
+  }
+  // Other language servers may build or load code from the repository.
+  if (
+    method === WS_METHODS.editorQueryLanguage &&
+    input !== undefined &&
+    !isReaderTypeScriptPath(decodeReaderQuery(input).path)
+  ) {
+    return [AuthFilesystemReadScope, AuthTerminalOperateScope];
+  }
   if (
     method === WS_METHODS.serverInspectT3Settings ||
     method === WS_METHODS.serverImportT3Settings

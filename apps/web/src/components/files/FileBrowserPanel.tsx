@@ -986,7 +986,11 @@ export default function FileBrowserPanel({
 
   return (
     <div
-      className="group/files-tree relative flex min-h-0 flex-1 flex-col bg-background"
+      className={
+        cursorContextMenu
+          ? "group/files-tree relative flex min-h-0 flex-1 flex-col bg-transparent"
+          : "group/files-tree relative flex min-h-0 flex-1 flex-col bg-background"
+      }
       data-file-browser-panel={`${environmentId}:${cwd}`}
       // Capture runs before the tree's shadow-internal row handler opens the menu.
       onContextMenuCapture={(event) => {
@@ -1036,21 +1040,22 @@ export default function FileBrowserPanel({
       }}
     >
       {editorControlsHidden ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={gt("Search files")}
-          title={gt("Search files")}
-          data-editor-tree-tools-trigger
-          className="absolute end-1 top-1 z-10"
-          onClick={() => {
-            setEditorControlsOpen(true);
-            requestAnimationFrame(focusSearch);
-          }}
-        >
-          <SearchIcon className="size-3.5" />
-        </Button>
+        <div className="pointer-events-none absolute end-1.5 top-1.5 z-10 opacity-0 transition-opacity group-hover/files-tree:pointer-events-auto group-hover/files-tree:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-xs"
+            aria-label={gt("Search files")}
+            title={gt("Search files")}
+            data-editor-tree-tools-trigger
+            onClick={() => {
+              setEditorControlsOpen(true);
+              requestAnimationFrame(focusSearch);
+            }}
+          >
+            <SearchIcon className="size-3.5" />
+          </Button>
+        </div>
       ) : null}
       <div
         className={
