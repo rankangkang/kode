@@ -196,7 +196,8 @@ const make = Effect.gen(function* () {
         binding.hostIdentity.keyId !== hostIdentity.keyId ||
         registeredHostIdentity.keyId !== hostIdentity.keyId ||
         (binding.hostTunnelUrl !== undefined &&
-          new URL(binding.hostTunnelUrl).origin.replace(/^wss:/, "https:") !== binding.serviceId)
+          (new URL(binding.hostTunnelUrl).origin.replace(/^wss:/, "https:") !== binding.serviceId ||
+            new URL(binding.endpoint.httpBaseUrl).origin !== binding.serviceId))
       ) {
         return yield* new KodeConnectHostError({ code: "identity_conflict" });
       }

@@ -80,12 +80,19 @@ function OfficialAccountButton() {
 }
 
 function instanceError(error: unknown, fallback: string) {
-  return typeof error === "object" &&
-    error !== null &&
-    "detail" in error &&
-    typeof error.detail === "string"
-    ? error.detail
-    : fallback;
+  if (typeof error === "object" && error !== null) {
+    if ("detail" in error && typeof error.detail === "string" && error.detail.trim().length > 0) {
+      return error.detail;
+    }
+    if (
+      "message" in error &&
+      typeof error.message === "string" &&
+      error.message.trim().length > 0
+    ) {
+      return error.message;
+    }
+  }
+  return fallback;
 }
 
 function DetailField({ label, value }: { readonly label: string; readonly value: string }) {
@@ -393,13 +400,14 @@ function ConnectInstanceRow({
 }) {
   const gt = useGT();
   const renameId = useId();
-  const [busy, setBusy] = useState(false);
+  const [busyCount, setBusyCount] = useState(0);
+  const busy = busyCount > 0;
   const [name, setName] = useState(instance.name);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [details, setDetails] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
-    setBusy(true);
+    setBusyCount((count) => count + 1);
     try {
       await action();
     } catch (error) {
@@ -409,7 +417,7 @@ function ConnectInstanceRow({
         description: instanceError(error, gt("Check the service and sign in again.")),
       });
     }
-    setBusy(false);
+    setBusyCount((count) => Math.max(0, count - 1));
   };
   const official = instance.providerId === "t3";
   const environments = environmentId
@@ -477,7 +485,7 @@ function ConnectInstanceRow({
           >
             <T>Cancel sign-in</T>
           </Button>
-        ) : instance.enabled && !instance.account ? (
+        ) : instance.enabled && (!instance.account || instance.error) ? (
           <Button size="xs" disabled={busy} onClick={() => void run(() => signInConnect(instance))}>
             <T>Sign in</T>
           </Button>

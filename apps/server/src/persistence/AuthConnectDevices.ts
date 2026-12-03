@@ -33,6 +33,7 @@ const SourceInput = Schema.Struct({
 
 const RemoveAllExceptInput = Schema.Struct({
   keepProofKeyThumbprint: Schema.NullOr(Schema.String),
+  keepSubject: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 /** T3 Connect device keys this environment lets in without asking. A key leaves when revoked. */
@@ -59,6 +60,7 @@ export class AuthConnectDeviceRepository extends Context.Service<
     ) => Effect.Effect<number, AuthPairingLinkRepositoryError>;
     readonly removeAllExcept: (
       keepProofKeyThumbprint: string | null,
+      keepSubject?: string | null,
     ) => Effect.Effect<number, AuthPairingLinkRepositoryError>;
   }
 >()("t3/persistence/AuthConnectDevices/AuthConnectDeviceRepository") {}
@@ -138,10 +140,12 @@ export const make = Effect.gen(function* () {
   const removeAllExceptRows = SqlSchema.findAll({
     Request: RemoveAllExceptInput,
     Result: Schema.Struct({ proofKeyThumbprint: Schema.String }),
-    execute: ({ keepProofKeyThumbprint }) =>
+    execute: ({ keepProofKeyThumbprint, keepSubject }) =>
       sql`
         DELETE FROM auth_connect_devices
-        WHERE proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
+        WHERE ${keepProofKeyThumbprint} IS NULL
+          OR proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
+          OR (${keepSubject ?? null} IS NOT NULL AND subject IS NOT ${keepSubject ?? null})
         RETURNING proof_key_thumbprint AS "proofKeyThumbprint"
       `,
   });
@@ -173,8 +177,12 @@ export const make = Effect.gen(function* () {
 
   const removeAllExcept: AuthConnectDeviceRepository["Service"]["removeAllExcept"] = (
     keepProofKeyThumbprint,
+    keepSubject,
   ) =>
-    removeAllExceptRows({ keepProofKeyThumbprint }).pipe(
+    removeAllExceptRows({
+      keepProofKeyThumbprint,
+      ...(keepSubject !== undefined ? { keepSubject } : {}),
+    }).pipe(
       Effect.map((rows) => rows.length),
       Effect.mapError(sqlError("AuthConnectDeviceRepository.removeAllExcept")),
     );

@@ -45,9 +45,15 @@ export async function signInConnect(instance: ConnectInstanceView) {
   if (window.desktopBridge) {
     const bridge = window.desktopBridge.connectAuth;
     if (!bridge || !instance.issuer) throw new Error(m(msg("Update Kode to use Connect sign-in.")));
+    const existingReservation = desktopPending.get(instance.id);
+    if (existingReservation) {
+      desktopPending.delete(instance.id);
+      await bridge.cancel(existingReservation).catch(() => undefined);
+    }
     const reservation = await bridge.reserve();
     desktopPending.set(instance.id, reservation.id);
     let state: string | undefined;
+    let finished = false;
     try {
       const login = await runConnectCommand(connectManagement.beginLogin, {
         instanceId: instance.id,
@@ -65,16 +71,19 @@ export async function signInConnect(instance: ConnectInstanceView) {
         ownerId: reservation.id,
         callbackUrl,
       });
+      finished = true;
     } catch (error) {
       if (desktopPending.get(instance.id) === reservation.id) throw error;
     } finally {
-      await bridge.cancel(reservation.id).catch(() => undefined);
-      if (state)
-        await runConnectCommand(connectManagement.cancelLogin, {
-          id: instance.id,
-          ownerId: reservation.id,
-          state,
-        }).catch(() => undefined);
+      if (!finished) {
+        await bridge.cancel(reservation.id).catch(() => undefined);
+        if (state)
+          await runConnectCommand(connectManagement.cancelLogin, {
+            id: instance.id,
+            ownerId: reservation.id,
+            state,
+          }).catch(() => undefined);
+      }
       if (desktopPending.get(instance.id) === reservation.id) desktopPending.delete(instance.id);
     }
     return;

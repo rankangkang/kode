@@ -298,6 +298,7 @@ export class PairingGrantStore extends Context.Service<
     }) => Effect.Effect<number, BootstrapCredentialInternalError>;
     readonly revokeConnectDevicesExcept: (
       keepProofKeyThumbprint: string | null,
+      keepSubject?: string | null,
     ) => Effect.Effect<number, BootstrapCredentialInternalError>;
     readonly listActive: () => Effect.Effect<
       ReadonlyArray<AuthPairingLink>,
@@ -875,19 +876,24 @@ const make = Effect.gen(function* () {
   });
 
   const revokeConnectDevicesExcept: PairingGrantStore["Service"]["revokeConnectDevicesExcept"] =
-    Effect.fn("PairingGrantStore.revokeConnectDevicesExcept")(function* (keepProofKeyThumbprint) {
-      // "Revoke all others" promises every other way in is gone, so unspent codes go too.
-      yield* revokeUnspentLinks({
-        proofKeyThumbprint: null,
-        keepProofKeyThumbprint,
-        includeUnbound: true,
-      });
-      const removed = yield* connectDevices
-        .removeAllExcept(keepProofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
-      if (removed > 0) yield* emitConnectDevicesChanged;
-      return removed;
-    });
+    Effect.fn("PairingGrantStore.revokeConnectDevicesExcept")(
+      function* (keepProofKeyThumbprint, keepSubject) {
+        // "Revoke all others" promises every other way in is gone, so unspent codes go too.
+        yield* revokeUnspentLinks({
+          proofKeyThumbprint: null,
+          keepProofKeyThumbprint,
+          ...(keepSubject !== undefined ? { keepSubject } : {}),
+          includeUnbound: true,
+        });
+        const removed = yield* connectDevices
+          .removeAllExcept(keepProofKeyThumbprint, keepSubject)
+          .pipe(
+            Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })),
+          );
+        if (removed > 0) yield* emitConnectDevicesChanged;
+        return removed;
+      },
+    );
 
   return PairingGrantStore.of({
     issueOneTimeToken,

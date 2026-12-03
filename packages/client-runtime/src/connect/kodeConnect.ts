@@ -82,11 +82,21 @@ const directRequest = Effect.fn("kodeConnectClient.request")(function* (
   const execute = stage === "service" ? yield* ConnectControlPlaneHttp : HttpClient.execute;
   return yield* Effect.gen(function* () {
     const response = yield* execute(request);
+    const isTransientStatus = response.status >= 500 || response.status === 429;
     const json =
       response.status === 200 || readErrors
         ? yield* response.json.pipe(
             Effect.mapError(
-              (cause) => new KodeConnectClientError({ stage, code: "invalid_response", cause }),
+              (cause) =>
+                new KodeConnectClientError({
+                  stage,
+                  code: isTransientStatus
+                    ? stage === "service"
+                      ? "service_unavailable"
+                      : "host_unreachable"
+                    : "invalid_response",
+                  cause,
+                }),
             ),
           )
         : undefined;
@@ -224,7 +234,14 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
       const nextNonce = response.headers["dpop-nonce"];
       if (nextNonce) yield* Ref.set(nonce, nextNonce);
       if (response.status === 200) return yield* decodeResponse(schema, "service", response.json);
-      const error = yield* decodeResponse(KodeConnectProblem, "service", response.json);
+      const isTransientStatus = response.status >= 500 || response.status === 429;
+      const error = yield* decodeResponse(KodeConnectProblem, "service", response.json).pipe(
+        Effect.mapError((cause) =>
+          isTransientStatus
+            ? new KodeConnectClientError({ stage: "service", code: "service_unavailable", cause })
+            : cause,
+        ),
+      );
       if (response.status === 401 && error.code === "use_dpop_nonce" && nextNonce && attempt === 0)
         continue;
       return yield* fail("service", error.code);
@@ -367,6 +384,7 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
           ...entry.endpoint,
           accessToken,
           timeoutMs: 5000,
+          includeClientOwner: false,
           clientMetadata: input.clientMetadata ?? { deviceType: "desktop" },
           createProof: (params) =>
             createProof({ ...params, key: input.key }).pipe(
@@ -407,12 +425,18 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
       issuer: discovery.serviceId,
       audience: kodeConnectHostAudience(registration.environmentId),
       ttlSeconds: KODE_CONNECT_LINK_TTL_SECONDS,
-    });
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new KodeConnectClientError({ stage: "service", code: "identity_conflict", cause }),
+      ),
+    );
     const tunnelValid =
       challenge.binding.hostTunnelUrl === undefined
         ? registration.endpoint !== undefined
         : version.hostTunnelUrl !== undefined &&
-          challenge.binding.hostTunnelUrl === version.hostTunnelUrl;
+          challenge.binding.hostTunnelUrl === version.hostTunnelUrl &&
+          new URL(challenge.binding.endpoint.httpBaseUrl).origin === discovery.serviceId;
     if (
       !ownsBinding(challenge.binding) ||
       !same(challenge.binding, claims.binding) ||
@@ -441,7 +465,12 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
       issuer: discovery.serviceId,
       audience: kodeConnectHostAudience(challenge.binding.environmentId),
       ttlSeconds: KODE_CONNECT_LINK_TTL_SECONDS,
-    });
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new KodeConnectClientError({ stage: "service", code: "identity_conflict", cause }),
+      ),
+    );
     const host = yield* verifyKodeConnectProof(KodeConnectHostLinkClaims, {
       identity: challenge.binding.hostIdentity,
       token: proof.proof,
@@ -449,7 +478,11 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
       issuer: kodeConnectHostAudience(challenge.binding.environmentId),
       audience: discovery.serviceId,
       ttlSeconds: KODE_CONNECT_PROOF_TTL_SECONDS,
-    });
+    }).pipe(
+      Effect.mapError(
+        (cause) => new KodeConnectClientError({ stage: "host", code: "identity_conflict", cause }),
+      ),
+    );
     if (
       !same(host.binding, challenge.binding) ||
       !same(claims.binding, challenge.binding) ||

@@ -16,9 +16,11 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { parseKodeConnectReference } from "@t3tools/contracts/kode-connect";
 import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { Linking, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { connectManagement } from "../../connection/connect";
 import { cn } from "../../lib/cn";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
@@ -77,6 +79,10 @@ function PairingForm({
   readonly linked: { readonly label: string; readonly host: string | null } | null;
 }) {
   const gt = useGT();
+  const officialEnabled = AsyncResult.getOrElse(
+    useAtomValue(connectManagement.officialEnabled),
+    () => true,
+  );
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
     useRemoteConnections();
   const navigation = useNavigation();
@@ -322,7 +328,7 @@ function PairingForm({
             description={gt("Scan or paste a private Connect service address or host reference.")}
             onPress={openConnectServices}
           />
-          {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
+          {hasCloudPublicConfig() && officialEnabled ? <T3ConnectSection /> : null}
         </View>
       </ScrollView>
     </SettingsScreen>

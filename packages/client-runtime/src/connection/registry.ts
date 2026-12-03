@@ -1036,6 +1036,7 @@ export const make = Effect.gen(function* () {
             );
             if (Exit.isFailure(revoked)) return false;
           }
+          const wasPlatform = (yield* Ref.get(platformEnvironmentIds)).has(target.environmentId);
           yield* Ref.update(platformEnvironmentIds, (current) => {
             const next = new Set(current);
             next.add(target.environmentId);
@@ -1101,9 +1102,15 @@ export const make = Effect.gen(function* () {
             yield* kodeConnect.value.deactivate(previous.target);
           if (
             Option.isSome(kodeConnect) &&
-            (managedPins.has(target.environmentId) || isolatedIds.has(target.environmentId))
+            (managedPins.has(target.environmentId) ||
+              isolatedIds.has(target.environmentId) ||
+              (yield* SubscriptionRef.get(kodeConnect.value.authorities)).has(target.environmentId))
           ) {
-            entry = { ...entry, authorityKey: previous?.authorityKey ?? newAuthorityKey() };
+            entry = {
+              ...entry,
+              authorityKey:
+                wasPlatform && previous?.authorityKey ? previous.authorityKey : newAuthorityKey(),
+            };
           }
           yield* installEntryLocked(entry, { retainEquivalentRuntime: true });
 
@@ -1179,6 +1186,7 @@ export const make = Effect.gen(function* () {
             next.delete(environmentId);
             return next;
           });
+          yield* publishAuthority(environmentId, `retired:${newAuthorityKey()}`);
           if (entry !== undefined && entry.target._tag === "BearerConnectionTarget") {
             yield* credentials.remove(entry.target.connectionId).pipe(
               Effect.catch((error) =>

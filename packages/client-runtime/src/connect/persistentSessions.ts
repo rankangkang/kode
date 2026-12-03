@@ -220,17 +220,18 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       );
     const readAccessToken = Effect.fn("PersistentConnectSessions.readAccessToken")(function* () {
       if (!(yield* current(instance))) return yield* connectSignInRequired();
-      const now = yield* Clock.currentTimeMillis;
-      if (cached && cached.expiresAtEpochMs > now + 10_000) return cached.accessToken;
+      const cacheNow = yield* Clock.currentTimeMillis;
+      if (cached && cached.expiresAtEpochMs > cacheNow + 10_000) return cached.accessToken;
       const profile = yield* provide(discoverConnectOAuthProfile(service));
       if (!same(profile, account.oauth)) return yield* identityConflict();
-      const claim = { id: yield* random.uuidV4(), until: now + 30_000 };
+      const claimNow = yield* Clock.currentTimeMillis;
+      const claim = { id: yield* random.uuidV4(), until: claimNow + 30_000 };
       const claimed = yield* catalog.update((document) => {
         const existing = document.instances.find((value) => matching(value, instance));
         if (
           !existing?.enabled ||
           !existing.account ||
-          (existing.account.refreshClaim && existing.account.refreshClaim.until > now)
+          (existing.account.refreshClaim && existing.account.refreshClaim.until > claimNow)
         )
           return document;
         return replaceConnectInstance(document, existing.instanceId, {
@@ -258,24 +259,32 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
         })
         .pipe(Effect.ignore);
       return yield* Effect.gen(function* () {
-        const token = yield* provide(
-          refreshConnectOAuth({
-            service,
-            platform: instance.platform,
-            profile,
-            key,
-            refreshToken: active.refreshToken,
+        // Keep token rotation and local refreshToken persistence atomic against caller timeouts.
+        const { token, updated } = yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const rotated = yield* provide(
+              refreshConnectOAuth({
+                service,
+                platform: instance.platform,
+                profile,
+                key,
+                refreshToken: active.refreshToken,
+              }),
+            );
+            const saved = yield* catalog.update((document) => {
+              const existing = document.instances.find((value) => matching(value, instance));
+              if (existing?.account?.refreshClaim?.id !== claim.id) return document;
+              return replaceConnectInstance(document, existing.instanceId, {
+                ...existing,
+                account: { ...existing.account, refreshToken: rotated.refreshToken },
+              });
+            });
+            return {
+              token: rotated,
+              updated: saved.instances.find((value) => matching(value, instance))?.account,
+            };
           }),
         );
-        const saved = yield* catalog.update((document) => {
-          const existing = document.instances.find((value) => matching(value, instance));
-          if (existing?.account?.refreshClaim?.id !== claim.id) return document;
-          return replaceConnectInstance(document, existing.instanceId, {
-            ...existing,
-            account: { ...existing.account, refreshToken: token.refreshToken },
-          });
-        });
-        const updated = saved.instances.find((value) => matching(value, instance))?.account;
         if (!updated) return yield* connectSignInRequired();
         if (updated.refreshClaim?.id !== claim.id || updated.refreshToken !== token.refreshToken)
           return yield* new ConnectionTransientError({
@@ -335,6 +344,10 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       },
       checkCurrent,
       readAccessToken: readAccessToken(),
+      invalidateAccessToken: (token: string) =>
+        Effect.sync(() => {
+          if (cached?.accessToken === token) cached = undefined;
+        }),
       endSession: Effect.gen(function* () {
         const existing = yield* current(instance);
         yield* closeSaved(instance, existing?.account ?? lastAccount, cached?.accessToken);

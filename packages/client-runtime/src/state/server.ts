@@ -1,6 +1,7 @@
 import {
   authorityScopedAtom,
   authorityScopedWritable,
+  environmentAuthorityAtom,
   followAuthorityStream,
 } from "./environmentAuthority.ts";
 import {
@@ -1917,10 +1918,12 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:refresh-providers",
       tag: WS_METHODS.serverRefreshProviders,
       // A rescan during the request must leave the stored basis behind the new stamp.
-      onStart: ({ environmentId, input }, registry) =>
-        registry
+      onStart: ({ environmentId, input }, registry) => ({
+        startedProvider: registry
           .get(configValueAtom(environmentId))
           ?.providers.find((provider) => provider.instanceId === input.instanceId),
+        startedAuthority: registry.get(environmentAuthorityAtom(runtime, environmentId)),
+      }),
       execute: (input, registry, environmentId) => {
         const { instanceId, cwd } = input;
         const provider =
@@ -1942,8 +1945,15 @@ export function createServerEnvironmentAtoms<R, E>(
             : {}),
         });
       },
-      onSuccess: ({ environmentId, input }, registry, result, startedProvider) =>
+      onSuccess: ({ environmentId, input }, registry, result, started) =>
         Effect.sync(() => {
+          if (
+            started !== undefined &&
+            registry.get(environmentAuthorityAtom(runtime, environmentId)) !==
+              started.startedAuthority
+          ) {
+            return;
+          }
           const { instanceId, cwd } = input;
           if (instanceId === undefined || cwd === undefined) return;
           const refreshed = result.providers.find((provider) => provider.instanceId === instanceId);
@@ -1964,7 +1974,7 @@ export function createServerEnvironmentAtoms<R, E>(
               current,
               { instanceId, cwd, fresh: input.fresh === true },
               result.providers,
-              startedProvider,
+              started?.startedProvider,
             ),
           );
         }),

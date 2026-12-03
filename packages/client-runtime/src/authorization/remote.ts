@@ -326,6 +326,7 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   readonly clientMetadata?: AuthClientPresentationMetadata;
   readonly connectionMethod?: ClientConnectionMethod;
   readonly timeoutMs?: number;
+  readonly includeClientOwner?: boolean;
 }) {
   const ticketProof = yield* input.createProof({
     method: "POST",

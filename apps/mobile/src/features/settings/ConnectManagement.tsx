@@ -37,20 +37,22 @@ function ConnectActions({
 }) {
   const gt = useGT();
   const navigation = useNavigation();
-  const [busy, setBusy] = useState(false);
+  const [busyCount, setBusyCount] = useState(0);
+  const busy = busyCount > 0;
   const run = async (action: () => Promise<unknown>) => {
-    setBusy(true);
+    setBusyCount((count) => count + 1);
     try {
       await action();
     } catch (error) {
-      Dialog.alert(
-        gt("Connect service request failed"),
+      const message =
         isBlocked(error) || isTransient(error)
           ? error.detail
-          : gt("Check the service and sign in again."),
-      );
+          : error instanceof Error && error.message.trim().length > 0
+            ? error.message
+            : gt("Check the service and sign in again.");
+      Dialog.alert(gt("Connect service request failed"), message);
     }
-    setBusy(false);
+    setBusyCount((count) => Math.max(0, count - 1));
   };
   const official = instance.providerId === "t3";
   const environments = environmentId
@@ -216,7 +218,7 @@ function ConnectActions({
             onPress={() => void run(() => cancelConnectSignIn(instance.id))}
           />
         </View>
-      ) : instance.enabled && !instance.account ? (
+      ) : instance.enabled && (!instance.account || instance.error) ? (
         <View className="px-4 pb-3">
           <Button
             fullWidth

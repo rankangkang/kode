@@ -54,6 +54,9 @@ const Timestamp = Schema.String.check(
 const NumericDate = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 function isCanonicalUrl(value: string, protocol: "https:" | "wss:", originOnly: boolean): boolean {
+  if (value.includes("?") || value.includes("#") || value.includes("\\")) {
+    return false;
+  }
   try {
     const url = new URL(value);
     return (
@@ -62,6 +65,7 @@ function isCanonicalUrl(value: string, protocol: "https:" | "wss:", originOnly: 
       url.password === "" &&
       url.search === "" &&
       url.hash === "" &&
+      !url.pathname.includes("//") &&
       (originOnly ? value === url.origin : value === url.href || value === url.origin)
     );
   } catch {
@@ -70,6 +74,9 @@ function isCanonicalUrl(value: string, protocol: "https:" | "wss:", originOnly: 
 }
 
 function isCanonicalPathScopedUrl(value: string, protocol: "https:" | "wss:"): boolean {
+  if (value.includes("?") || value.includes("#") || value.includes("\\")) {
+    return false;
+  }
   try {
     const url = new URL(value);
     if (
@@ -84,7 +91,11 @@ function isCanonicalPathScopedUrl(value: string, protocol: "https:" | "wss:"): b
     if (url.pathname === "/") {
       return value === url.origin;
     }
-    if (url.pathname.endsWith("/") || url.pathname.includes("//")) {
+    if (
+      url.pathname.endsWith("/") ||
+      url.pathname.includes("//") ||
+      /%2f|%5c/iu.test(url.pathname)
+    ) {
       return false;
     }
     const segments = url.pathname.slice(1).split("/");
@@ -144,13 +155,13 @@ export function kodeConnectHostReference(origin: string, environmentId: string):
     : null;
 }
 const HttpsUrl = Schema.String.check(
-  Schema.isPattern(/^https:\/\/[^\s]+$/u),
+  Schema.isPattern(/^https:\/\/[^?#\s]+$/u),
   Schema.makeFilter((value) => isCanonicalUrl(value, "https:", false), {
     expected: "a canonical HTTPS URL",
   }),
 );
 const WssUrl = Schema.String.check(
-  Schema.isPattern(/^wss:\/\/[^\s]+$/u),
+  Schema.isPattern(/^wss:\/\/[^?#\s]+$/u),
   Schema.makeFilter((value) => isCanonicalUrl(value, "wss:", false), {
     expected: "a canonical WSS URL",
   }),
@@ -474,10 +485,31 @@ export const kodeConnectHostAudience = (environmentId: string) =>
   `urn:kode-connect:environment:${encodeURIComponent(environmentId)}`;
 
 export function matchesKodeConnectBaseUrl(rawUrl: string, baseUrl: string): boolean {
+  if (rawUrl.includes("#") || rawUrl.includes("\\") || /^[a-z]+:\/\/[^/?#]*@/iu.test(rawUrl)) {
+    return false;
+  }
+  const rawWithoutQuery = rawUrl.split("?")[0] ?? "";
+  const schemeSeparator = rawWithoutQuery.indexOf("://");
+  if (schemeSeparator === -1) return false;
+  const pathStart = rawWithoutQuery.indexOf("/", schemeSeparator + 3);
+  const rawPath = pathStart === -1 ? "/" : rawWithoutQuery.slice(pathStart);
+  if (
+    rawPath.includes("//") ||
+    /%2f|%5c/iu.test(rawPath) ||
+    rawPath.split("/").some((segment) => segment === "." || segment === "..")
+  ) {
+    return false;
+  }
   try {
     const target = new URL(rawUrl);
     const base = new URL(baseUrl);
-    if (target.origin !== base.origin || target.username !== "" || target.password !== "") {
+    if (
+      target.origin !== base.origin ||
+      target.username !== "" ||
+      target.password !== "" ||
+      base.username !== "" ||
+      base.password !== ""
+    ) {
       return false;
     }
     const prefix = base.pathname === "/" ? "" : base.pathname.replace(/\/+$/u, "");

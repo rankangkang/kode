@@ -260,13 +260,16 @@ const readDocument = (fileSystem: FileSystem.FileSystem, catalogPath: string) =>
     ),
   );
 
-const writeDocument = Effect.fn("desktop.connectionCatalogStore.writeDocument")(function* (input: {
+const writeDocument = Effect.fn("desktop.connectionCatalogStore.writeDocument")(function* <
+  E = never,
+>(input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly catalogPath: string;
   readonly contents: string;
   readonly suffix: string;
-}): Effect.fn.Return<void, DesktopConnectionCatalogStoreWriteError> {
+  readonly beforeReplace?: (tempPath: string) => Effect.Effect<void, E>;
+}): Effect.fn.Return<void, DesktopConnectionCatalogStoreWriteError | E> {
   const directory = input.path.dirname(input.catalogPath);
   const tempPath = `${input.catalogPath}.${process.pid}.${input.suffix}.tmp`;
   yield* input.fileSystem.makeDirectory(directory, { recursive: true }).pipe(
@@ -290,6 +293,9 @@ const writeDocument = Effect.fn("desktop.connectionCatalogStore.writeDocument")(
           }),
       ),
     );
+    if (input.beforeReplace) {
+      yield* input.beforeReplace(tempPath);
+    }
     yield* input.fileSystem.rename(tempPath, input.catalogPath).pipe(
       Effect.mapError(
         (cause) =>
@@ -643,8 +649,18 @@ export const make = Effect.gen(function* () {
       encryptedCatalog,
     });
     const suffix = (yield* random.uuidV4()).replace(/-/g, "");
-    yield* writeDocument({ fileSystem, path, catalogPath: file, contents, suffix });
-    if ((yield* readStrict(file)) !== value) return yield* storageFailure();
+    yield* writeDocument({
+      fileSystem,
+      path,
+      catalogPath: file,
+      contents,
+      suffix,
+      beforeReplace: Effect.fnUntraced(function* (tempPath: string) {
+        if ((yield* readStrict(tempPath)) !== value) {
+          return yield* storageFailure();
+        }
+      }),
+    });
   }, Effect.mapError(storageFailure));
 
   const migrated = Effect.gen(function* () {

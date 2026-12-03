@@ -1416,6 +1416,14 @@ const layerMakeServer = Layer.unwrap(
       }),
     );
 
+    const kodeConnectTunnelParked = yield* Deferred.make<void>();
+    const layerKodeConnectTunnel = Layer.effectDiscard(
+      Effect.gen(function* () {
+        yield* ServerActivation.forkParked(KodeConnectTunnel.start);
+        yield* Deferred.succeed(kodeConnectTunnelParked, undefined).pipe(Effect.orDie);
+      }),
+    );
+
     const layerRuntimeServices = ServerRuntimeStartup.layerWithOptions({
       activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
       abort: (error) => Deferred.die(activation, error).pipe(Effect.asVoid),
@@ -1423,6 +1431,7 @@ const layerMakeServer = Layer.unwrap(
         [
           Deferred.await(runtimeStateParked),
           Deferred.await(cloudLinkParked),
+          Deferred.await(kodeConnectTunnelParked),
           Deferred.await(routesReady),
           ...(config.tailscaleServeEnabled ? [Deferred.await(tailscaleParked)] : []),
         ],
@@ -1445,7 +1454,7 @@ const layerMakeServer = Layer.unwrap(
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
-      KodeConnectTunnel.layer,
+      layerKodeConnectTunnel,
       HeapSnapshot.layer,
     );
 

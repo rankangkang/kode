@@ -62,7 +62,19 @@ describe("Connect loopback listener", () => {
     }
     const active = await reserveConnectLoopback();
     const result = active.receive(authorization(active.redirectUri, "b"), issuer, async () => true);
-    active.cancel();
-    await expect(result).rejects.toThrow("cancelled or expired");
+    await expect(
+      active.receive(authorization(active.redirectUri, "c"), issuer, async () => true),
+    ).rejects.toThrow("Invalid Connect authorization request");
+    expect((await fetch(callback(active.redirectUri, "b"))).status).toBe(200);
+    expect(await result).toBe(callback(active.redirectUri, "b"));
+
+    const cancelled = await reserveConnectLoopback();
+    const cancelledResult = cancelled.receive(
+      authorization(cancelled.redirectUri, "d"),
+      issuer,
+      async () => true,
+    );
+    cancelled.cancel();
+    await expect(cancelledResult).rejects.toThrow("cancelled or expired");
   });
 });

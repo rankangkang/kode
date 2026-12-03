@@ -51,6 +51,7 @@ export function ConnectServiceAddScreen({
   const [origin, setOrigin] = useState(route.params?.initialAddress ?? "");
   const [review, setReview] = useState<KodeConnectService | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [, requestCameraPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const scanPending = useRef(false);
@@ -115,7 +116,7 @@ export function ConnectServiceAddScreen({
     if (navigation.isFocused()) navigation.dispatch(StackActions.popTo("SettingsConnectServices"));
   };
   const submit = async () => {
-    if (!reference || busy || scanning || !available) return;
+    if (!reference || busyRef.current || busy || scanning || !available) return;
     if (reference.kind === "host") {
       setHostReference(reference);
       finish();
@@ -123,6 +124,7 @@ export function ConnectServiceAddScreen({
     }
     const serviceName = name.trim() || new URL(reference.origin).hostname;
     const clearReference = hostReference?.origin !== reference.origin;
+    busyRef.current = true;
     setBusy(true);
     try {
       if (!review) {
@@ -138,17 +140,18 @@ export function ConnectServiceAddScreen({
           service: review,
           platform: "mobile",
         });
-        if (navigation.isFocused()) {
-          if (clearReference) setHostReference(null);
-          finish();
-        }
+        if (clearReference) setHostReference(null);
+        finish();
       }
     } catch {
-      Dialog.alert(
-        gt("Connect service request failed"),
-        gt("Check the service address, network and registered OAuth client."),
-      );
+      if (navigation.isFocused()) {
+        Dialog.alert(
+          gt("Connect service request failed"),
+          gt("Check the service address, network and registered OAuth client."),
+        );
+      }
     }
+    busyRef.current = false;
     setBusy(false);
   };
 

@@ -9,38 +9,63 @@ import type { ConnectionTarget } from "../connection/model.ts";
 import { followStreamInEnvironment } from "./environmentStreams.ts";
 import { KodeConnectInstances } from "../connect/instances.ts";
 
+interface AuthorityTracker {
+  readonly family: (environmentId: EnvironmentId) => Atom.Atom<string>;
+  readonly current: (environmentId: EnvironmentId) => string;
+}
+
 // Legacy callers keep their existing atom keys. Every explicit V1 selection gets a new
 // key, even when switching back to a previously selected account or device.
-const families = new WeakMap<object, (environmentId: EnvironmentId) => Atom.Atom<string>>();
+const trackers = new WeakMap<object, AuthorityTracker>();
 export const LEGACY_AUTHORITY = "legacy";
+
+function trackerFor<R, E>(runtime: Atom.AtomRuntime<R, E>): AuthorityTracker {
+  let tracker = trackers.get(runtime);
+  if (!tracker) {
+    const empty = new Map<EnvironmentId, string>();
+    let latest: ReadonlyMap<EnvironmentId, string> = empty;
+    const authorities = runtime
+      .atom(
+        Stream.unwrap(
+          Effect.serviceOption(KodeConnectInstances).pipe(
+            Effect.map(
+              Option.match({
+                onNone: () => Stream.succeed(empty as ReadonlyMap<EnvironmentId, string>),
+                onSome: (instances) =>
+                  SubscriptionRef.changes(instances.authorities).pipe(
+                    Stream.tap((value) =>
+                      Effect.sync(() => {
+                        latest = value;
+                      }),
+                    ),
+                  ),
+              }),
+            ),
+          ),
+        ),
+        { initialValue: empty as ReadonlyMap<EnvironmentId, string> },
+      )
+      .pipe(Atom.keepAlive);
+    const family = Atom.family((id: EnvironmentId) =>
+      Atom.make((get) => {
+        const current = AsyncResult.getOrElse(get(authorities), () => latest);
+        return current.get(id) ?? LEGACY_AUTHORITY;
+      }),
+    );
+    tracker = {
+      family,
+      current: (id) => latest.get(id) ?? LEGACY_AUTHORITY,
+    };
+    trackers.set(runtime, tracker);
+  }
+  return tracker;
+}
+
 export function environmentAuthorityAtom<R, E>(
   runtime: Atom.AtomRuntime<R, E>,
   environmentId: EnvironmentId,
 ) {
-  let family = families.get(runtime);
-  if (!family) {
-    const empty = new Map<EnvironmentId, string>();
-    const authorities = runtime.atom(
-      Stream.unwrap(
-        Effect.serviceOption(KodeConnectInstances).pipe(
-          Effect.map(
-            Option.match({
-              onNone: () => Stream.succeed(empty as ReadonlyMap<EnvironmentId, string>),
-              onSome: (instances) => SubscriptionRef.changes(instances.authorities),
-            }),
-          ),
-        ),
-      ),
-      { initialValue: empty as ReadonlyMap<EnvironmentId, string> },
-    );
-    family = Atom.family((id: EnvironmentId) =>
-      Atom.make(
-        (get) => AsyncResult.getOrElse(get(authorities), () => empty).get(id) ?? LEGACY_AUTHORITY,
-      ),
-    );
-    families.set(runtime, family);
-  }
-  return family(environmentId);
+  return trackerFor(runtime).family(environmentId);
 }
 
 /** Partition live/SWR atom data without changing environment/thread ids or legacy persistence. */
@@ -49,7 +74,8 @@ export function authorityScopedAtom<A, R, E>(
   environmentId: EnvironmentId,
   atomFor: (authority: string) => Atom.Atom<A>,
 ): Atom.Atom<A> {
-  const authority = environmentAuthorityAtom(runtime, environmentId);
+  const tracker = trackerFor(runtime);
+  const authority = tracker.family(environmentId);
   const mounted = new Map<Atom.Atom<A>, number>();
   return Atom.readable(
     (get) => {
@@ -63,7 +89,7 @@ export function authorityScopedAtom<A, R, E>(
       return get(atom);
     },
     (refresh) => {
-      if (mounted.size === 0) refresh(atomFor(LEGACY_AUTHORITY));
+      if (mounted.size === 0) refresh(atomFor(tracker.current(environmentId)));
       else {
         // Refresh can synchronously replace the subscription being traversed.
         const current = [...mounted.keys()];

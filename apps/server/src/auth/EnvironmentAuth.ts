@@ -1637,9 +1637,19 @@ export const make = Effect.gen(function* () {
       const currentProofKey = yield* sessions
         .proofKeyThumbprintOf(currentSessionId)
         .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
+      const currentSubject = yield* sessions
+        .subjectOf(currentSessionId)
+        .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
+      const subjectValue = Option.getOrNull(currentSubject);
+      const keepConnectSubject =
+        subjectValue !== null &&
+        (subjectValue === CLOUD_CONNECT_SUBJECT || isKodeConnectBindingSubject(subjectValue))
+          ? subjectValue
+          : null;
+      const keepConnectKey = keepConnectSubject !== null ? Option.getOrNull(currentProofKey) : null;
       return yield* Effect.gen(function* () {
         yield* bootstrapCredentials
-          .revokeConnectDevicesExcept(Option.getOrNull(currentProofKey))
+          .revokeConnectDevicesExcept(keepConnectKey, keepConnectSubject)
           .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
         return yield* revokeOtherSessionsExcept(currentSessionId);
       }).pipe(

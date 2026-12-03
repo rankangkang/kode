@@ -108,6 +108,7 @@ export type FindPendingConnectPairingLinkInput = typeof FindPendingConnectPairin
 export const RevokeUnspentByProofKeyInput = Schema.Struct({
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   keepProofKeyThumbprint: Schema.NullOr(Schema.String),
+  keepSubject: Schema.optionalKey(Schema.NullOr(Schema.String)),
   includeUnbound: Schema.Boolean,
   subject: Schema.optionalKey(Schema.String),
   revokedAt: Schema.DateTimeUtcFromString,
@@ -515,7 +516,14 @@ export const make = Effect.gen(function* () {
   const revokeUnspentByProofKeyRows = SqlSchema.findAll({
     Request: RevokeUnspentByProofKeyInput,
     Result: Schema.Struct({ id: Schema.String }),
-    execute: ({ proofKeyThumbprint, keepProofKeyThumbprint, includeUnbound, subject, revokedAt }) =>
+    execute: ({
+      proofKeyThumbprint,
+      keepProofKeyThumbprint,
+      keepSubject,
+      includeUnbound,
+      subject,
+      revokedAt,
+    }) =>
       sql`
         UPDATE auth_pairing_links
         SET revoked_at = ${revokedAt}
@@ -526,7 +534,11 @@ export const make = Effect.gen(function* () {
             (
               proof_key_thumbprint IS NOT NULL
               AND (${proofKeyThumbprint} IS NULL OR proof_key_thumbprint = ${proofKeyThumbprint})
-              AND proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
+              AND (
+                ${keepProofKeyThumbprint} IS NULL
+                OR proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
+                OR (${keepSubject ?? null} IS NOT NULL AND subject IS NOT ${keepSubject ?? null})
+              )
             )
             OR (proof_key_thumbprint IS NULL AND ${includeUnbound ? 1 : 0} = 1)
           )

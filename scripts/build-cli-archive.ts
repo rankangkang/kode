@@ -97,14 +97,17 @@ export class CliArchiveVersionMismatchError extends Schema.TaggedError<CliArchiv
     executablePath: Schema.String,
     expectedVersion: Schema.String,
     actualVersion: Schema.optional(Schema.String),
+    detail: Schema.optional(Schema.String),
     hint: Schema.String,
   },
 ) {
   override get message(): string {
     const actual =
-      this.actualVersion === undefined
-        ? "unknown version (missing .version metadata)"
-        : `"${this.actualVersion}"`;
+      this.actualVersion !== undefined
+        ? `"${this.actualVersion}"`
+        : this.detail !== undefined
+          ? `probe failure (${this.detail})`
+          : "unknown version (missing .version metadata)";
     return `${this.executablePath} reports ${actual}, expected "${this.expectedVersion}". ${this.hint}`;
   }
 }
@@ -627,14 +630,16 @@ export const verifyBuiltExecutableVersion = Effect.fn(
   "build-cli-archive.verifyBuiltExecutableVersion",
 )(function* (input: {
   readonly executablePath: string;
+  readonly metadataPath?: string;
   readonly expectedVersion: string;
   readonly targetKey: string;
   readonly isHostTarget: boolean;
+  readonly runProbe?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const rebuildHint = `Run \`node apps/server/scripts/cli.ts build-exe${input.isHostTarget ? "" : ` --target ${input.targetKey}`} --version ${input.expectedVersion}\` first.`;
-  const versionMetadataPath = `${input.executablePath}.version`;
+  const versionMetadataPath = input.metadataPath ?? `${input.executablePath}.version`;
   const recordedVersion = (yield* fs.exists(versionMetadataPath))
     ? (yield* fs.readFileString(versionMetadataPath)).trim()
     : undefined;
@@ -648,9 +653,10 @@ export const verifyBuiltExecutableVersion = Effect.fn(
     });
   }
 
-  if (input.isHostTarget) {
+  const shouldProbe = input.runProbe ?? input.isHostTarget;
+  if (input.isHostTarget && shouldProbe) {
     const expectedOutput = `t3 v${input.expectedVersion}`;
-    const probe = yield* Effect.scoped(
+    const probeResult = yield* Effect.scoped(
       Effect.gen(function* () {
         const child = yield* spawner.spawn(
           ChildProcess.make(input.executablePath, ["--version"], {
@@ -658,26 +664,71 @@ export const verifyBuiltExecutableVersion = Effect.fn(
             stderr: "pipe",
           }),
         );
-        const [stdout, exitCode] = yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
+        const [stdout, stderr, exitCode] = yield* Effect.all(
+          [
+            Stream.mkString(Stream.decodeText(child.stdout)),
+            Stream.mkString(Stream.decodeText(child.stderr)),
+            child.exitCode,
+          ],
           { concurrency: "unbounded" },
         );
-        return { stdout: stdout.trim(), exitCode: Number(exitCode) };
+        return {
+          _tag: "Ran" as const,
+          stdout: stdout.trim(),
+          stderr: stderr.trim(),
+          exitCode: Number(exitCode),
+        };
       }),
-    ).pipe(Effect.orElseSucceed(() => ({ stdout: "", exitCode: -1 })));
+    ).pipe(
+      Effect.timeoutOption("15 seconds"),
+      Effect.map((timed) =>
+        Option.isSome(timed) ? timed.value : ({ _tag: "TimedOut" as const } as const),
+      ),
+      Effect.catch((error) =>
+        Effect.succeed({
+          _tag: "SpawnFailed" as const,
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    );
 
-    if (probe.exitCode !== 0 || probe.stdout !== expectedOutput) {
+    if (probeResult._tag === "TimedOut") {
       return yield* new CliArchiveVersionMismatchError({
         executablePath: input.executablePath,
         expectedVersion: expectedOutput,
-        ...(probe.stdout.length > 0 ? { actualVersion: probe.stdout } : {}),
+        detail: "--version timed out after 15s",
+        hint: rebuildHint,
+      });
+    }
+    if (probeResult._tag === "SpawnFailed") {
+      return yield* new CliArchiveVersionMismatchError({
+        executablePath: input.executablePath,
+        expectedVersion: expectedOutput,
+        detail: `failed to spawn --version: ${probeResult.message}`,
+        hint: rebuildHint,
+      });
+    }
+    if (probeResult.exitCode !== 0 || probeResult.stdout !== expectedOutput) {
+      const stderrSnippet =
+        probeResult.stderr.length > 0 ? `: ${probeResult.stderr.slice(0, 200)}` : "";
+      return yield* new CliArchiveVersionMismatchError({
+        executablePath: input.executablePath,
+        expectedVersion: expectedOutput,
+        ...(probeResult.exitCode === 0 && probeResult.stdout.length > 0
+          ? { actualVersion: probeResult.stdout }
+          : {
+              detail:
+                probeResult.exitCode !== 0
+                  ? `--version exited with code ${probeResult.exitCode}${stderrSnippet}`
+                  : `empty stdout${stderrSnippet}`,
+            }),
         hint: rebuildHint,
       });
     }
     return;
   }
 
-  if (recordedVersion === undefined) {
+  if (!input.isHostTarget && recordedVersion === undefined) {
     return yield* new CliArchiveVersionMismatchError({
       executablePath: input.executablePath,
       expectedVersion: input.expectedVersion,
@@ -729,6 +780,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     expectedVersion: input.version,
     targetKey,
     isHostTarget: targetKey === hostKey,
+    runProbe: false,
   });
   yield* requireInput(path.join(webClient, "index.html"), "Run `vp run --filter t3 build` first.");
   yield* requireInput(
@@ -785,6 +837,17 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   }
   if (input.platform !== "win") {
     yield* fs.chmod(executablePath, 0o755);
+  }
+  if (targetKey === hostKey) {
+    // Run the host --version probe after rpath patching, signing, and chmod so the staged binary is verified.
+    yield* verifyBuiltExecutableVersion({
+      executablePath,
+      metadataPath: `${builtExecutable}.version`,
+      expectedVersion: input.version,
+      targetKey,
+      isHostTarget: true,
+      runProbe: true,
+    });
   }
 
   yield* fs.makeDirectory(input.outputDir, { recursive: true });

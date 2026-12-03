@@ -61,6 +61,7 @@ export interface KodeConnectLogin {
   readonly key: DpopProofKey;
   /** Platform login/refresh transaction for this instance, not the official Clerk session. */
   readonly readAccessToken: Effect.Effect<string, ConnectionAttemptError>;
+  readonly invalidateAccessToken?: (token: string) => Effect.Effect<void>;
   readonly endSession: Effect.Effect<void, ConnectionAttemptError>;
   readonly persistedKeyId?: string;
   readonly expectedAccount?: {
@@ -255,9 +256,9 @@ export const make = Effect.gen(function* () {
         if (instance.accountInvalid) return yield* notCurrent();
         if (instance.login.checkCurrent && !(yield* instance.login.checkCurrent()))
           return yield* notCurrent();
-        const accessToken = yield* instance.login.readAccessToken.pipe(
+        const readToken = instance.login.readAccessToken.pipe(
           Effect.timeoutOrElse({
-            duration: "15 seconds",
+            duration: "30 seconds",
             orElse: () =>
               Effect.fail(
                 new ConnectionTransientError({
@@ -267,6 +268,7 @@ export const make = Effect.gen(function* () {
               ),
           }),
         );
+        let accessToken = yield* readToken;
         yield* assertCurrent(instance);
         if (
           instance.client?.accessToken === accessToken &&
@@ -274,14 +276,31 @@ export const make = Effect.gen(function* () {
         ) {
           return instance.client.value;
         }
-        const value = yield* withCrypto(
-          makeKodeConnectClient({
-            service: instance.login.service,
-            accessToken,
-            key: instance.login.key,
-            clientMetadata: presentation.metadata,
-          }),
-        );
+        const openClient = (token: string) =>
+          withCrypto(
+            makeKodeConnectClient({
+              service: instance.login.service,
+              accessToken: token,
+              key: instance.login.key,
+              clientMetadata: presentation.metadata,
+            }),
+          );
+        const firstAttempt = yield* openClient(accessToken).pipe(Effect.result);
+        let value: Client;
+        if (firstAttempt._tag === "Success") {
+          value = firstAttempt.success;
+        } else if (
+          instance.login.invalidateAccessToken &&
+          firstAttempt.failure._tag === "ConnectionBlockedError" &&
+          firstAttempt.failure.reason === "authentication"
+        ) {
+          yield* instance.login.invalidateAccessToken(accessToken);
+          accessToken = yield* readToken;
+          yield* assertCurrent(instance);
+          value = yield* openClient(accessToken);
+        } else {
+          return yield* firstAttempt.failure;
+        }
         yield* assertCurrent(instance);
         const expected = instance.login.expectedAccount;
         if (
@@ -439,7 +458,6 @@ export const make = Effect.gen(function* () {
     error: ConnectionAttemptError,
   ) {
     if (
-      instance.login.checkCurrent &&
       error._tag === "ConnectionBlockedError" &&
       (error.reason === "authentication" || error.reason === "configuration")
     ) {
@@ -620,13 +638,16 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const signIn = Effect.fn("KodeConnectInstances.signIn")(function* (login: KodeConnectLogin) {
+  const signIn = Effect.fn("KodeConnectInstances.signIn")(function* (
+    login: KodeConnectLogin,
+    options?: { readonly revokePrevious?: boolean },
+  ) {
     if (!login.instanceId.trim() || login.instanceId === "t3" || !login.name.trim())
       return yield* identityConflict();
     const instance = yield* lifecycle.withLock(
       login.instanceId,
       Effect.gen(function* () {
-        yield* end(login.instanceId, "sign-out");
+        yield* end(login.instanceId, "sign-out", options?.revokePrevious ?? true);
         const instance: Instance = {
           login,
           starting: true,

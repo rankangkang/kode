@@ -509,21 +509,27 @@ export const make = Effect.gen(function* () {
         }
         if (action !== "enable" && persistent)
           yield* persistent.cancelPending((login) => login.instanceId === id);
-        switch (action) {
-          case "sign-out":
-            yield* instances.signOut(id);
-            break;
-          case "remove":
-            yield* instances.remove(id);
-            break;
-          case "enable":
-            yield* instances.setEnabled(id, true);
-            break;
-          case "disable":
-            yield* instances.setEnabled(id, false);
-            break;
-        }
+        const endOutcome = yield* Effect.gen(function* () {
+          switch (action) {
+            case "sign-out":
+              yield* instances.signOut(id);
+              break;
+            case "remove":
+              yield* instances.remove(id);
+              break;
+            case "enable":
+              yield* instances.setEnabled(id, true);
+              break;
+            case "disable":
+              yield* instances.setEnabled(id, false);
+              break;
+          }
+        }).pipe(Effect.result);
+        // Persist catalog change even if remote logout timed out so removed/disabled instances do not resurrect on reload.
         if (persistent) yield* persistent.end(expected, action);
+        if (endOutcome._tag === "Failure") {
+          return yield* endOutcome.failure;
+        }
       }).pipe(
         Effect.ensuring(removeInactiveKodeConnections().pipe(Effect.ignore)),
         Effect.ensuring(notifyManagement),
@@ -539,7 +545,9 @@ export const make = Effect.gen(function* () {
         yield* retirePrevious.pipe(Effect.ignore);
         return yield* notRegistered();
       }
-      return yield* instances.signIn(login).pipe(
+      // Do not revoke the in-memory previous login here: it may already be this newly saved key
+      // restored concurrently, and `retirePrevious` handles revoking the superseded key safely.
+      return yield* instances.signIn(login, { revokePrevious: false }).pipe(
         Effect.tap(() => retirePrevious),
         Effect.tapError(() => retirePrevious.pipe(Effect.ignore)),
       );

@@ -1438,6 +1438,7 @@ function ConnectionsSettingsContent({
             accessEnvironmentId !== null &&
             accessServerConfig?.environment.capabilities.kodeConnectV1Host ? (
               <ConnectHostSettings
+                key={accessEnvironmentId}
                 environmentId={accessEnvironmentId}
                 label={accessServerConfig.environment.label}
                 config={accessServerConfig}

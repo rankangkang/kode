@@ -321,7 +321,39 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
   const proof = yield* admin
     .request("POST", decodeProof, { body: challenge })
     .pipe(Effect.tapError(() => client.unlinkHost(challenge.binding).pipe(Effect.ignore)));
-  const linked = yield* client.completeLink(challenge, proof);
+  const completeWithTunnelRetry = Effect.gen(function* () {
+    const maxAttempts = challenge.binding.hostTunnelUrl ? 4 : 1;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const outcome = yield* client.completeLink(challenge, proof).pipe(Effect.result);
+      if (outcome._tag === "Success") return outcome.success;
+      const retryable =
+        attempt < maxAttempts &&
+        typeof outcome.failure === "object" &&
+        outcome.failure !== null &&
+        "code" in outcome.failure &&
+        (outcome.failure.code === "host_unreachable" ||
+          outcome.failure.code === "service_unavailable" ||
+          outcome.failure.code === "unavailable");
+      if (!retryable) {
+        return yield* outcome.failure;
+      }
+      yield* Effect.sleep(`${attempt * 500} millis`);
+    }
+    return yield* failure("Failed to complete Kode Connect link.");
+  });
+  const linked = yield* completeWithTunnelRetry.pipe(
+    Effect.tapError(() =>
+      Effect.all(
+        [
+          admin
+            .request("DELETE", decodeHostState, { bindingId: challenge.binding.bindingId })
+            .pipe(Effect.ignore),
+          client.unlinkHost(challenge.binding).pipe(Effect.ignore),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    ),
+  );
   yield* Console.log(
     "Linked " +
       linked.binding.environmentId +

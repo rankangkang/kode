@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalTimersInEffect:off
 import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
 import type * as Undici from "undici";
@@ -16,7 +16,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
 import * as Random from "effect/Random";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -31,6 +30,7 @@ import {
   KODE_CONNECT_TUNNEL_TOKEN_HEADER,
   getKodeConnectTunnelInternalToken,
 } from "../requestUrl.ts";
+import { loopbackUrlHostForAddress } from "../startupAccess.ts";
 import { EnvironmentSigningKey } from "./environmentKeys.ts";
 import * as KodeConnectHost from "./KodeConnectHost.ts";
 import { readKodeConnectBindings } from "./kodeConnectBindingState.ts";
@@ -50,11 +50,21 @@ const FLAG_HTTP_DATA_END = KODE_CONNECT_TUNNEL_FLAGS.HTTP_DATA_END;
 const FLAG_WS_TEXT = KODE_CONNECT_TUNNEL_FLAGS.WS_TEXT;
 const FLAG_WS_BINARY = KODE_CONNECT_TUNNEL_FLAGS.WS_BINARY;
 
+const HANDSHAKE_TIMEOUT_MS = 15_000;
+const ERROR_CLOSE_GRACE_MS = 1_000;
+const DRAIN_GRACE_MS = 2_000;
 const HEARTBEAT_INTERVAL_MS = 25_000;
 const HEARTBEAT_MAX_MISSED = 2;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 const STABLE_UPTIME_MS = 30_000;
+const MAX_CONCURRENT_HTTP_STREAMS = 128;
+const MAX_CONCURRENT_WS_STREAMS = 64;
+const BACKPRESSURE_HIGH_WATER_BYTES = 1_024 * 1_024;
+const BACKPRESSURE_LOW_WATER_BYTES = 256 * 1_024;
+const BACKPRESSURE_POLL_MS = 10;
+
+const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u;
 
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
@@ -107,6 +117,37 @@ type ControlFrame =
       readonly reason?: string;
     };
 
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isValidStreamId = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+
+const isValidHttpMethod = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= 32 && HTTP_TOKEN_RE.test(value);
+
+const isValidHeaderName = (key: string): boolean =>
+  key.length > 0 && key.length <= 256 && HTTP_TOKEN_RE.test(key);
+
+const isSafeHeaderValue = (value: string): boolean => !/[\r\n\u0000]/u.test(value);
+
+const isSafeRelativePath = (path: unknown): path is string =>
+  typeof path === "string" &&
+  path.startsWith("/") &&
+  !path.startsWith("//") &&
+  !/[\u0000-\u0020\u007f#]/u.test(path);
+
+const truncateCloseReason = (reason: unknown): string => {
+  if (typeof reason !== "string" || reason.length === 0) return "";
+  if (Buffer.byteLength(reason, "utf8") <= 123) return reason;
+  let out = "";
+  for (const ch of reason) {
+    if (Buffer.byteLength(out + ch, "utf8") > 123) break;
+    out += ch;
+  }
+  return out;
+};
+
 const encodeDataFrame = (streamId: number, flags: number, payload: Uint8Array): Buffer => {
   const frame = Buffer.allocUnsafe(5 + payload.byteLength);
   frame.writeUInt32BE(streamId >>> 0, 0);
@@ -117,18 +158,33 @@ const encodeDataFrame = (streamId: number, flags: number, payload: Uint8Array): 
   return frame;
 };
 
-const isSafeRelativePath = (path: string): boolean =>
-  path.startsWith("/") && !path.startsWith("//") && !path.includes("\r") && !path.includes("\n");
+const extractConnectionNominatedHeaders = (incoming: Record<string, unknown>): Set<string> => {
+  const nominated = new Set<string>();
+  for (const [rawKey, rawValue] of Object.entries(incoming)) {
+    if (rawKey.toLowerCase() !== "connection") continue;
+    const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+    for (const item of values) {
+      if (typeof item !== "string") continue;
+      for (const token of item.split(",")) {
+        const trimmed = token.trim().toLowerCase();
+        if (trimmed.length > 0) nominated.add(trimmed);
+      }
+    }
+  }
+  return nominated;
+};
 
 const buildLoopbackHeaders = (
-  incoming: TunnelHeaders,
+  incoming: Record<string, unknown>,
   binding: KodeConnectBinding,
   forWebSocket: boolean,
 ): Record<string, string | Array<string>> => {
   const externalHost = new URL(binding.endpoint.httpBaseUrl).host;
-  const headers: Record<string, string | Array<string>> = {};
+  const nominatedHopByHop = extractConnectionNominatedHeaders(incoming);
+  const headers: Record<string, string | Array<string>> = Object.create(null);
   for (const [rawKey, rawValue] of Object.entries(incoming)) {
     const key = rawKey.toLowerCase();
+    if (!isValidHeaderName(key)) continue;
     if (
       key === "host" ||
       key === KODE_CONNECT_TUNNEL_TOKEN_HEADER ||
@@ -136,12 +192,19 @@ const buildLoopbackHeaders = (
     ) {
       continue;
     }
-    if (!forWebSocket && HOP_BY_HOP_HEADERS.has(key)) continue;
+    if (HOP_BY_HOP_HEADERS.has(key) || nominatedHopByHop.has(key)) continue;
+    // Let Node frame HTTP bodies via chunked transfer / empty body to prevent smuggling or length mismatch.
+    if (!forWebSocket && key === "content-length") continue;
     if (forWebSocket && key.startsWith("sec-websocket-") && key !== "sec-websocket-protocol") {
       continue;
     }
-    if (forWebSocket && HOP_BY_HOP_HEADERS.has(key)) continue;
-    headers[key] = Array.isArray(rawValue) ? rawValue.map(String) : String(rawValue);
+    if (Array.isArray(rawValue)) {
+      const normalized = rawValue.map(String).filter(isSafeHeaderValue);
+      if (normalized.length > 0) headers[key] = normalized;
+    } else if (rawValue !== undefined && rawValue !== null) {
+      const normalized = String(rawValue);
+      if (isSafeHeaderValue(normalized)) headers[key] = normalized;
+    }
   }
   headers.host = externalHost;
   headers["x-forwarded-proto"] = "https";
@@ -151,7 +214,7 @@ const buildLoopbackHeaders = (
 };
 
 const sanitizeResponseHeaders = (incoming: NodeHttp.IncomingHttpHeaders): TunnelHeaders => {
-  const headers: TunnelHeaders = {};
+  const headers: TunnelHeaders = Object.create(null);
   for (const [key, value] of Object.entries(incoming)) {
     if (value === undefined || HOP_BY_HOP_HEADERS.has(key.toLowerCase())) continue;
     headers[key] = value;
@@ -159,17 +222,38 @@ const sanitizeResponseHeaders = (incoming: NodeHttp.IncomingHttpHeaders): Tunnel
   return headers;
 };
 
-const toBuffer = async (data: unknown): Promise<Buffer | null> => {
+const toBufferSync = (data: unknown): Buffer | null => {
   if (Buffer.isBuffer(data)) return data;
   if (data instanceof ArrayBuffer) return Buffer.from(data);
   if (ArrayBuffer.isView(data)) {
     return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   }
+  return null;
+};
+
+const toBufferAsync = async (data: unknown): Promise<Buffer | null> => {
+  const sync = toBufferSync(data);
+  if (sync !== null) return sync;
   if (typeof Blob !== "undefined" && data instanceof Blob) {
     return Buffer.from(await data.arrayBuffer());
   }
   return null;
 };
+
+const stripIpv6Brackets = (host: string): string =>
+  host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+
+interface TrackedHttpStream {
+  readonly req: NodeHttp.ClientRequest;
+  res: NodeHttp.IncomingMessage | null;
+  bodyEnded: boolean;
+  resetSent: boolean;
+  resumeTimer: ReturnType<typeof setInterval> | null;
+}
+
+interface TunnelDrainControl {
+  drain: (timeoutMs: number) => Promise<void>;
+}
 
 interface TunnelSessionResult {
   readonly stopReconnect: boolean;
@@ -181,36 +265,82 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   readonly tunnelUrl: string;
   readonly authProof: string;
   readonly localPort: number;
+  readonly localHost?: string;
+  readonly drainRef?: { current: TunnelDrainControl | null };
 }) {
   const { WebSocket: UndiciWebSocket } = requireUndici("undici") as typeof Undici;
+  const localUrlHost = input.localHost ?? "127.0.0.1";
+  const localHostname = stripIpv6Brackets(localUrlHost);
+
   const ws = new UndiciWebSocket(input.tunnelUrl, {
     protocols: [KODE_CONNECT_TUNNEL_SUBPROTOCOL],
     headers: { authorization: `Bearer ${input.authProof}` },
   });
   ws.binaryType = "arraybuffer";
 
-  const httpStreams = new Map<number, NodeHttp.ClientRequest>();
+  const httpStreams = new Map<number, TrackedHttpStream>();
   const wsStreams = new Map<number, Undici.WebSocket>();
   let opened = false;
+  let draining = false;
   let missedPongs = 0;
+  let drainResolvers: Array<() => void> = [];
+
+  const notifyDrainIfIdle = () => {
+    if (!draining || httpStreams.size > 0) return;
+    const pending = drainResolvers;
+    drainResolvers = [];
+    for (const resolve of pending) resolve();
+  };
 
   const sendControl = (frame: ControlFrame) => {
-    if (ws.readyState === UndiciWebSocket.OPEN) {
+    if (ws.readyState !== UndiciWebSocket.OPEN) return;
+    try {
       ws.send(JSON.stringify(frame));
+    } catch {
+      // Ignore send errors on closing sockets.
     }
   };
 
   const sendData = (streamId: number, flags: number, payload: Uint8Array) => {
-    if (ws.readyState === UndiciWebSocket.OPEN) {
+    if (ws.readyState !== UndiciWebSocket.OPEN) return;
+    try {
       ws.send(encodeDataFrame(streamId, flags, payload));
+    } catch {
+      // Ignore send errors on closing sockets.
+    }
+  };
+
+  const deleteHttpStream = (streamId: number, entry: TrackedHttpStream) => {
+    if (entry.resumeTimer !== null) {
+      clearInterval(entry.resumeTimer);
+      entry.resumeTimer = null;
+    }
+    if (httpStreams.get(streamId) === entry) {
+      httpStreams.delete(streamId);
+      notifyDrainIfIdle();
     }
   };
 
   const cleanupStreams = () => {
-    for (const req of httpStreams.values()) {
-      req.destroy();
+    for (const entry of httpStreams.values()) {
+      if (entry.resumeTimer !== null) {
+        clearInterval(entry.resumeTimer);
+        entry.resumeTimer = null;
+      }
+      entry.resetSent = true;
+      try {
+        entry.res?.destroy();
+      } catch {
+        // Ignore response destroy errors.
+      }
+      try {
+        entry.req.destroy();
+      } catch {
+        // Ignore request destroy errors.
+      }
     }
     httpStreams.clear();
+    notifyDrainIfIdle();
     for (const child of wsStreams.values()) {
       try {
         child.close(1001, "tunnel closed");
@@ -221,12 +351,20 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
     wsStreams.clear();
   };
 
+  const closeTunnelSocket = (code: number, reason: string) => {
+    try {
+      ws.close(code, reason);
+    } catch {
+      // Ignore close errors.
+    }
+  };
+
   const heartbeatFiber = yield* Effect.gen(function* () {
     while (true) {
       yield* Effect.sleep(Duration.millis(HEARTBEAT_INTERVAL_MS));
       if (!opened || ws.readyState !== UndiciWebSocket.OPEN) continue;
       if (missedPongs >= HEARTBEAT_MAX_MISSED) {
-        ws.close(4000, "heartbeat timeout");
+        closeTunnelSocket(4000, "heartbeat timeout");
         return;
       }
       missedPongs += 1;
@@ -236,70 +374,219 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
 
   return yield* Effect.callback<TunnelSessionResult>((resume) => {
     let settled = false;
+    let errorCloseTimer: ReturnType<typeof setTimeout> | null = null;
+    const handshakeTimer = setTimeout(() => {
+      if (opened || settled) return;
+      try {
+        ws.close(4000, "handshake timeout");
+      } catch {
+        // Ignore close errors on connecting socket.
+      }
+      finish({ stopReconnect: false, opened: false });
+    }, HANDSHAKE_TIMEOUT_MS);
+    handshakeTimer.unref();
+
+    const clearTimers = () => {
+      clearTimeout(handshakeTimer);
+      if (errorCloseTimer !== null) {
+        clearTimeout(errorCloseTimer);
+        errorCloseTimer = null;
+      }
+    };
 
     const finish = (result: TunnelSessionResult) => {
       if (settled) return;
       settled = true;
+      clearTimers();
+      if (input.drainRef && input.drainRef.current === drainControl) {
+        input.drainRef.current = null;
+      }
       cleanupStreams();
       resume(Effect.succeed(result));
     };
 
-    const handleHttpRequest = (frame: Extract<ControlFrame, { readonly type: "http_req" }>) => {
-      if (!isSafeRelativePath(frame.path)) {
-        sendControl({ type: "stream_reset", id: frame.id, code: 400, reason: "invalid_path" });
+    const drainControl: TunnelDrainControl = {
+      drain: (timeoutMs: number) =>
+        new Promise<void>((resolve) => {
+          draining = true;
+          if (settled || httpStreams.size === 0) {
+            resolve();
+            return;
+          }
+          let done = false;
+          const complete = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(complete, timeoutMs);
+          timer.unref();
+          drainResolvers.push(complete);
+        }),
+    };
+    if (input.drainRef) {
+      input.drainRef.current = drainControl;
+    }
+
+    const handleHttpRequest = (frame: Record<string, unknown>) => {
+      if (!isValidStreamId(frame.id)) return;
+      const streamId = frame.id;
+      if (draining) {
+        sendControl({ type: "stream_reset", id: streamId, code: 503, reason: "draining" });
         return;
       }
+      if (httpStreams.has(streamId) || wsStreams.has(streamId)) {
+        sendControl({
+          type: "stream_reset",
+          id: streamId,
+          code: 400,
+          reason: "duplicate_stream_id",
+        });
+        return;
+      }
+      if (httpStreams.size >= MAX_CONCURRENT_HTTP_STREAMS) {
+        sendControl({ type: "stream_reset", id: streamId, code: 503, reason: "too_many_streams" });
+        return;
+      }
+      if (!isValidHttpMethod(frame.method)) {
+        sendControl({ type: "stream_reset", id: streamId, code: 400, reason: "invalid_method" });
+        return;
+      }
+      if (!isSafeRelativePath(frame.path)) {
+        sendControl({ type: "stream_reset", id: streamId, code: 400, reason: "invalid_path" });
+        return;
+      }
+      if (!isPlainRecord(frame.headers)) {
+        sendControl({ type: "stream_reset", id: streamId, code: 400, reason: "invalid_headers" });
+        return;
+      }
+
       const headers = buildLoopbackHeaders(frame.headers, input.binding, false);
-      const req = NodeHttp.request(
-        {
-          hostname: "127.0.0.1",
+      const hasBody = frame.hasBody === true;
+      let req: NodeHttp.ClientRequest;
+      try {
+        req = NodeHttp.request({
+          hostname: localHostname,
           port: input.localPort,
           method: frame.method,
           path: frame.path,
           headers,
-        },
-        (res) => {
-          sendControl({
-            type: "http_res",
-            id: frame.id,
-            status: res.statusCode ?? 502,
-            headers: sanitizeResponseHeaders(res.headers),
-            hasBody: true,
-          });
-          res.on("data", (chunk: Buffer) => {
-            sendData(frame.id, FLAG_HTTP_DATA, chunk);
-          });
-          res.on("end", () => {
-            httpStreams.delete(frame.id);
-            sendControl({ type: "stream_end", id: frame.id });
-          });
-          res.on("error", () => {
-            httpStreams.delete(frame.id);
-            sendControl({
-              type: "stream_reset",
-              id: frame.id,
-              code: 502,
-              reason: "upstream_error",
-            });
-          });
-        },
-      );
-      req.on("error", () => {
-        httpStreams.delete(frame.id);
-        sendControl({ type: "stream_reset", id: frame.id, code: 502, reason: "connect_failed" });
+        });
+      } catch {
+        sendControl({ type: "stream_reset", id: streamId, code: 400, reason: "invalid_request" });
+        return;
+      }
+
+      const entry: TrackedHttpStream = {
+        req,
+        res: null,
+        bodyEnded: !hasBody,
+        resetSent: false,
+        resumeTimer: null,
+      };
+      httpStreams.set(streamId, entry);
+
+      const failStream = (code: number, reason: string) => {
+        if (entry.resetSent) return;
+        entry.resetSent = true;
+        deleteHttpStream(streamId, entry);
+        sendControl({ type: "stream_reset", id: streamId, code, reason });
+      };
+
+      req.on("response", (res) => {
+        entry.res = res;
+        sendControl({
+          type: "http_res",
+          id: streamId,
+          status: res.statusCode ?? 502,
+          headers: sanitizeResponseHeaders(res.headers),
+          hasBody: true,
+        });
+        res.on("data", (chunk: Buffer) => {
+          if (entry.resetSent) return;
+          sendData(streamId, FLAG_HTTP_DATA, chunk);
+          if (ws.bufferedAmount > BACKPRESSURE_HIGH_WATER_BYTES && entry.resumeTimer === null) {
+            res.pause();
+            entry.resumeTimer = setInterval(() => {
+              if (settled || entry.resetSent || ws.readyState !== UndiciWebSocket.OPEN) {
+                if (entry.resumeTimer !== null) {
+                  clearInterval(entry.resumeTimer);
+                  entry.resumeTimer = null;
+                }
+                return;
+              }
+              if (ws.bufferedAmount <= BACKPRESSURE_LOW_WATER_BYTES) {
+                if (entry.resumeTimer !== null) {
+                  clearInterval(entry.resumeTimer);
+                  entry.resumeTimer = null;
+                }
+                res.resume();
+              }
+            }, BACKPRESSURE_POLL_MS);
+            entry.resumeTimer.unref();
+          }
+        });
+        res.on("end", () => {
+          if (entry.resetSent) return;
+          entry.resetSent = true;
+          deleteHttpStream(streamId, entry);
+          sendControl({ type: "stream_end", id: streamId });
+        });
+        res.on("close", () => {
+          if (!res.complete && !entry.resetSent) {
+            failStream(502, "upstream_closed");
+          } else {
+            deleteHttpStream(streamId, entry);
+          }
+        });
+        res.on("error", () => {
+          failStream(502, "upstream_error");
+        });
       });
-      if (frame.hasBody) {
-        httpStreams.set(frame.id, req);
-      } else {
-        req.end();
+
+      req.on("error", () => {
+        failStream(502, "connect_failed");
+      });
+
+      if (!hasBody) {
+        try {
+          req.end();
+        } catch {
+          failStream(502, "connect_failed");
+        }
       }
     };
 
-    const handleWsOpen = (frame: Extract<ControlFrame, { readonly type: "ws_open" }>) => {
-      if (!isSafeRelativePath(frame.path)) {
-        sendControl({ type: "stream_reset", id: frame.id, code: 1008, reason: "invalid_path" });
+    const handleWsOpen = (frame: Record<string, unknown>) => {
+      if (!isValidStreamId(frame.id)) return;
+      const streamId = frame.id;
+      if (draining) {
+        sendControl({ type: "stream_reset", id: streamId, code: 1001, reason: "draining" });
         return;
       }
+      if (httpStreams.has(streamId) || wsStreams.has(streamId)) {
+        sendControl({
+          type: "stream_reset",
+          id: streamId,
+          code: 1008,
+          reason: "duplicate_stream_id",
+        });
+        return;
+      }
+      if (wsStreams.size >= MAX_CONCURRENT_WS_STREAMS) {
+        sendControl({ type: "stream_reset", id: streamId, code: 1013, reason: "too_many_streams" });
+        return;
+      }
+      if (!isSafeRelativePath(frame.path)) {
+        sendControl({ type: "stream_reset", id: streamId, code: 1008, reason: "invalid_path" });
+        return;
+      }
+      if (!isPlainRecord(frame.headers)) {
+        sendControl({ type: "stream_reset", id: streamId, code: 1008, reason: "invalid_headers" });
+        return;
+      }
+
       const headers = buildLoopbackHeaders(frame.headers, input.binding, true);
       const rawProtocol = headers["sec-websocket-protocol"];
       delete headers["sec-websocket-protocol"];
@@ -312,52 +599,76 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
           : Array.isArray(rawProtocol)
             ? rawProtocol
             : undefined;
-      const flatHeaders: Record<string, string> = {};
+      const flatHeaders: Record<string, string> = Object.create(null);
       for (const [k, v] of Object.entries(headers)) {
         flatHeaders[k] = Array.isArray(v) ? v.join(", ") : v;
       }
-      const localWs = new UndiciWebSocket(`ws://127.0.0.1:${input.localPort}${frame.path}`, {
-        ...(protocols && protocols.length > 0 ? { protocols } : {}),
-        headers: flatHeaders,
-      });
+      let localWs: Undici.WebSocket;
+      try {
+        localWs = new UndiciWebSocket(`ws://${localUrlHost}:${input.localPort}${frame.path}`, {
+          ...(protocols && protocols.length > 0 ? { protocols } : {}),
+          headers: flatHeaders,
+        });
+      } catch {
+        sendControl({ type: "stream_reset", id: streamId, code: 1008, reason: "invalid_request" });
+        return;
+      }
       localWs.binaryType = "arraybuffer";
-      wsStreams.set(frame.id, localWs);
+      wsStreams.set(streamId, localWs);
+
+      let childQueue: Promise<void> = Promise.resolve();
+      const deliverChildMessage = (data: unknown) => {
+        if (wsStreams.get(streamId) !== localWs) return;
+        if (typeof data === "string") {
+          sendData(streamId, FLAG_WS_TEXT, Buffer.from(data, "utf8"));
+          return;
+        }
+        const sync = toBufferSync(data);
+        if (sync !== null) {
+          sendData(streamId, FLAG_WS_BINARY, sync);
+          return;
+        }
+        childQueue = childQueue
+          .then(() => toBufferAsync(data))
+          .then((buf) => {
+            if (buf && wsStreams.get(streamId) === localWs) {
+              sendData(streamId, FLAG_WS_BINARY, buf);
+            }
+          })
+          .catch(() => undefined);
+      };
 
       localWs.addEventListener("open", () => {
+        if (wsStreams.get(streamId) !== localWs) return;
         sendControl({
           type: "ws_opened",
-          id: frame.id,
+          id: streamId,
           status: 101,
           headers: localWs.protocol ? { "sec-websocket-protocol": localWs.protocol } : {},
         });
       });
 
       localWs.addEventListener("message", (event) => {
-        if (typeof event.data === "string") {
-          sendData(frame.id, FLAG_WS_TEXT, Buffer.from(event.data, "utf8"));
-          return;
-        }
-        void toBuffer(event.data).then((buf) => {
-          if (buf) sendData(frame.id, FLAG_WS_BINARY, buf);
-        });
+        deliverChildMessage(event.data);
       });
 
       localWs.addEventListener("close", (event) => {
-        wsStreams.delete(frame.id);
+        if (wsStreams.get(streamId) !== localWs) return;
+        wsStreams.delete(streamId);
         sendControl({
           type: "stream_reset",
-          id: frame.id,
+          id: streamId,
           code: event.code || 1000,
-          ...(event.reason ? { reason: event.reason } : {}),
+          ...(event.reason ? { reason: truncateCloseReason(event.reason) } : {}),
         });
       });
 
       localWs.addEventListener("error", () => {
-        if (!wsStreams.has(frame.id)) return;
-        wsStreams.delete(frame.id);
+        if (wsStreams.get(streamId) !== localWs) return;
+        wsStreams.delete(streamId);
         sendControl({
           type: "stream_reset",
-          id: frame.id,
+          id: streamId,
           code: 1011,
           reason: "upstream_ws_error",
         });
@@ -365,53 +676,85 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
     };
 
     const handleControl = (raw: string) => {
-      let frame: ControlFrame;
+      let parsed: unknown;
       try {
-        frame = JSON.parse(raw) as ControlFrame;
+        parsed = JSON.parse(raw);
       } catch {
         return;
       }
-      switch (frame.type) {
+      if (!isPlainRecord(parsed) || typeof parsed.type !== "string") return;
+
+      switch (parsed.type) {
         case "ping":
-          sendControl({ type: "pong", ts: frame.ts });
+          if (typeof parsed.ts === "number" && Number.isFinite(parsed.ts)) {
+            sendControl({ type: "pong", ts: parsed.ts });
+          }
           break;
         case "pong":
           missedPongs = 0;
           break;
         case "http_req":
-          handleHttpRequest(frame);
+          handleHttpRequest(parsed);
           break;
         case "ws_open":
-          handleWsOpen(frame);
+          handleWsOpen(parsed);
           break;
         case "stream_end": {
-          const req = httpStreams.get(frame.id);
-          if (req) {
-            httpStreams.delete(frame.id);
-            req.end();
+          if (!isValidStreamId(parsed.id)) break;
+          const httpEntry = httpStreams.get(parsed.id);
+          if (httpEntry && !httpEntry.bodyEnded) {
+            httpEntry.bodyEnded = true;
+            try {
+              if (!httpEntry.req.destroyed && !httpEntry.req.writableEnded) {
+                httpEntry.req.end();
+              }
+            } catch {
+              httpEntry.resetSent = true;
+              deleteHttpStream(parsed.id, httpEntry);
+            }
           }
-          const childWs = wsStreams.get(frame.id);
+          const childWs = wsStreams.get(parsed.id);
           if (childWs) {
-            wsStreams.delete(frame.id);
-            childWs.close(1000);
+            wsStreams.delete(parsed.id);
+            try {
+              childWs.close(1000);
+            } catch {
+              // Ignore close errors.
+            }
           }
           break;
         }
         case "stream_reset": {
-          const req = httpStreams.get(frame.id);
-          if (req) {
-            httpStreams.delete(frame.id);
-            req.destroy();
+          if (!isValidStreamId(parsed.id)) break;
+          const httpEntry = httpStreams.get(parsed.id);
+          if (httpEntry) {
+            httpEntry.resetSent = true;
+            deleteHttpStream(parsed.id, httpEntry);
+            try {
+              httpEntry.res?.destroy();
+            } catch {
+              // Ignore destroy errors.
+            }
+            try {
+              httpEntry.req.destroy();
+            } catch {
+              // Ignore destroy errors.
+            }
           }
-          const childWs = wsStreams.get(frame.id);
+          const childWs = wsStreams.get(parsed.id);
           if (childWs) {
-            wsStreams.delete(frame.id);
+            wsStreams.delete(parsed.id);
             const code =
-              typeof frame.code === "number" &&
-              (frame.code === 1000 || (frame.code >= 3000 && frame.code <= 4999))
-                ? frame.code
+              typeof parsed.code === "number" &&
+              Number.isInteger(parsed.code) &&
+              (parsed.code === 1000 || (parsed.code >= 3000 && parsed.code <= 4999))
+                ? parsed.code
                 : 1000;
-            childWs.close(code, frame.reason ?? "");
+            try {
+              childWs.close(code, truncateCloseReason(parsed.reason));
+            } catch {
+              // Ignore close errors.
+            }
           }
           break;
         }
@@ -426,39 +769,78 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
       const flags = buf.readUInt8(4);
       const payload = buf.subarray(5);
       if (flags === FLAG_HTTP_DATA || flags === FLAG_HTTP_DATA_END) {
-        const req = httpStreams.get(streamId);
-        if (!req) return;
-        if (payload.byteLength > 0) req.write(payload);
-        if (flags === FLAG_HTTP_DATA_END) {
-          httpStreams.delete(streamId);
-          req.end();
+        const httpEntry = httpStreams.get(streamId);
+        if (!httpEntry || httpEntry.bodyEnded || httpEntry.req.destroyed) return;
+        try {
+          if (payload.byteLength > 0 && !httpEntry.req.writableEnded) {
+            httpEntry.req.write(payload);
+          }
+          if (flags === FLAG_HTTP_DATA_END) {
+            httpEntry.bodyEnded = true;
+            if (!httpEntry.req.writableEnded) {
+              httpEntry.req.end();
+            }
+          }
+        } catch {
+          httpEntry.resetSent = true;
+          deleteHttpStream(streamId, httpEntry);
+          sendControl({ type: "stream_reset", id: streamId, code: 502, reason: "write_failed" });
         }
         return;
       }
       if (flags === FLAG_WS_TEXT || flags === FLAG_WS_BINARY) {
         const childWs = wsStreams.get(streamId);
         if (!childWs || childWs.readyState !== UndiciWebSocket.OPEN) return;
-        if (flags === FLAG_WS_TEXT) {
-          childWs.send(payload.toString("utf8"));
-        } else {
-          childWs.send(payload);
+        try {
+          if (flags === FLAG_WS_TEXT) {
+            childWs.send(payload.toString("utf8"));
+          } else {
+            childWs.send(payload);
+          }
+        } catch {
+          // Ignore send errors on closing child socket.
         }
       }
     };
 
+    let pendingAsyncInbound = 0;
+    let inboundQueue: Promise<void> = Promise.resolve();
+
     ws.addEventListener("open", () => {
       opened = true;
       missedPongs = 0;
+      clearTimeout(handshakeTimer);
     });
 
     ws.addEventListener("message", (event) => {
-      if (typeof event.data === "string") {
-        handleControl(event.data);
+      const data = event.data;
+      if (typeof data === "string") {
+        if (pendingAsyncInbound === 0) {
+          handleControl(data);
+        } else {
+          inboundQueue = inboundQueue.then(() => handleControl(data)).catch(() => undefined);
+        }
         return;
       }
-      void toBuffer(event.data).then((buf) => {
-        if (buf) handleBinary(buf);
-      });
+      const syncBuf = toBufferSync(data);
+      if (syncBuf !== null) {
+        if (pendingAsyncInbound === 0) {
+          handleBinary(syncBuf);
+        } else {
+          inboundQueue = inboundQueue.then(() => handleBinary(syncBuf)).catch(() => undefined);
+        }
+        return;
+      }
+      pendingAsyncInbound += 1;
+      inboundQueue = inboundQueue
+        .then(() => toBufferAsync(data))
+        .then((buf) => {
+          if (buf) handleBinary(buf);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          pendingAsyncInbound -= 1;
+        });
     });
 
     ws.addEventListener("close", (event) => {
@@ -467,11 +849,20 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
     });
 
     ws.addEventListener("error", () => {
-      finish({ stopReconnect: false, opened });
+      // Wait briefly for the accompanying `close` event so 4401/4403 stopReconnect codes are not lost.
+      if (settled || errorCloseTimer !== null) return;
+      errorCloseTimer = setTimeout(() => {
+        finish({ stopReconnect: false, opened });
+      }, ERROR_CLOSE_GRACE_MS);
+      errorCloseTimer.unref();
     });
 
     return Effect.sync(() => {
       settled = true;
+      clearTimers();
+      if (input.drainRef && input.drainRef.current === drainControl) {
+        input.drainRef.current = null;
+      }
       cleanupStreams();
       try {
         ws.close(1000, "host shutdown");
@@ -482,52 +873,58 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   }).pipe(Effect.ensuring(Fiber.interrupt(heartbeatFiber)));
 });
 
-export const layer = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const httpServer = yield* HttpServer.HttpServer;
-    const address = httpServer.address;
-    if (typeof address === "string" || !("port" in address)) {
-      return;
-    }
-    const localPort = address.port;
-    const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const environment = yield* ServerEnvironment.ServerEnvironment;
-    const signingKey = yield* EnvironmentSigningKey;
-    const policy = yield* ManagedPolicy.ManagedPolicy;
-    const digest = yield* Digest.Digest;
-    const random = yield* SecureRandom.SecureRandom;
-    const host = yield* KodeConnectHost.KodeConnectHost;
-    const environmentId = yield* environment.getEnvironmentId;
-    const hostAudience = kodeConnectHostAudience(environmentId);
+export const start = Effect.gen(function* () {
+  const httpServer = yield* HttpServer.HttpServer;
+  const address = httpServer.address;
+  if (typeof address === "string" || !("port" in address)) {
+    return;
+  }
+  const localPort = address.port;
+  const localHost = loopbackUrlHostForAddress(address);
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const signingKey = yield* EnvironmentSigningKey;
+  const policy = yield* ManagedPolicy.ManagedPolicy;
+  const digest = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
+  const host = yield* KodeConnectHost.KodeConnectHost;
+  const environmentId = yield* environment.getEnvironmentId;
+  const hostAudience = kodeConnectHostAudience(environmentId);
 
-    const signTunnelProof = Effect.fn("KodeConnectTunnel.signProof")(function* (
-      binding: KodeConnectBinding,
-    ) {
-      const hostIdentity = yield* kodeConnectSigningIdentity(signingKey.publicKey).pipe(
-        Effect.provideService(Digest.Digest, digest),
-      );
-      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-      return yield* signingKey.sign({
-        typ: KODE_CONNECT_PROOF_TYPES.tunnel,
-        payload: {
-          iss: hostAudience,
-          aud: binding.serviceId,
-          jti: yield* random.uuidV4(),
-          iat: now,
-          exp: now + KODE_CONNECT_PROOF_TTL_SECONDS,
-          environmentId,
-          bindingId: binding.bindingId,
-          hostKeyId: hostIdentity.keyId,
-          endpoint: binding.endpoint,
-        },
-      });
+  const signTunnelProof = Effect.fn("KodeConnectTunnel.signProof")(function* (
+    binding: KodeConnectBinding,
+  ) {
+    const hostIdentity = yield* kodeConnectSigningIdentity(signingKey.publicKey).pipe(
+      Effect.provideService(Digest.Digest, digest),
+    );
+    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+    return yield* signingKey.sign({
+      typ: KODE_CONNECT_PROOF_TYPES.tunnel,
+      payload: {
+        iss: hostAudience,
+        aud: binding.serviceId,
+        jti: yield* random.uuidV4(),
+        iat: now,
+        exp: now + KODE_CONNECT_PROOF_TTL_SECONDS,
+        environmentId,
+        bindingId: binding.bindingId,
+        hostKeyId: hostIdentity.keyId,
+        endpoint: binding.endpoint,
+      },
     });
+  });
 
-    const maintainTunnel = Effect.fn("KodeConnectTunnel.maintain")(function* (
-      binding: KodeConnectBinding,
-      tunnelUrl: string,
-    ) {
-      let attempt = 0;
+  const activeDrainRef: { current: TunnelDrainControl | null } = { current: null };
+  let activeFiber: Fiber.Fiber<void, never> | null = null;
+  let activeKey: string | null = null;
+
+  const maintainTunnel = Effect.fn("KodeConnectTunnel.maintain")(function* (
+    myKey: string,
+    binding: KodeConnectBinding,
+    tunnelUrl: string,
+  ) {
+    let attempt = 0;
+    return yield* Effect.gen(function* () {
       while (true) {
         const proof = yield* signTunnelProof(binding).pipe(
           Effect.catchCause((cause) =>
@@ -546,6 +943,8 @@ export const layer = Layer.effectDiscard(
           tunnelUrl,
           authProof: proof,
           localPort,
+          localHost,
+          drainRef: activeDrainRef,
         });
         const elapsed = (yield* Clock.currentTimeMillis) - startedAt;
         if (result.stopReconnect) {
@@ -560,38 +959,50 @@ export const layer = Layer.effectDiscard(
         const jitter = Math.floor((yield* Random.next) * baseDelay * 0.25);
         yield* Effect.sleep(Duration.millis(baseDelay + jitter));
       }
-    });
-
-    let activeFiber: Fiber.Fiber<void, never> | null = null;
-    let activeKey: string | null = null;
-
-    const reconcile = Effect.fn("KodeConnectTunnel.reconcile")(function* () {
-      const target = ManagedLimits.allowsConnect(policy)
-        ? (yield* readKodeConnectBindings(secrets).pipe(Effect.orElseSucceed(() => [])))
-            .filter((record) => record.state !== "revoked" && record.binding.hostTunnelUrl)
-            .at(-1)
-        : undefined;
-      const nextKey =
-        target && target.binding.hostTunnelUrl
-          ? `${target.binding.bindingId}:${target.binding.hostTunnelUrl}`
-          : null;
-      if (nextKey === activeKey) return;
-      if (activeFiber !== null) {
-        yield* Fiber.interrupt(activeFiber);
-        activeFiber = null;
-      }
-      activeKey = nextKey;
-      if (target && target.binding.hostTunnelUrl) {
-        activeFiber = yield* Effect.forkScoped(
-          maintainTunnel(target.binding, target.binding.hostTunnelUrl),
-        );
-      }
-    });
-
-    yield* reconcile();
-    yield* SubscriptionRef.changes(host.bindingVersion).pipe(
-      Stream.runForEach(() => reconcile()),
-      Effect.forkScoped,
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (activeKey === myKey) {
+            activeKey = null;
+            activeFiber = null;
+          }
+        }),
+      ),
     );
-  }),
-);
+  });
+
+  const reconcile = Effect.fn("KodeConnectTunnel.reconcile")(function* () {
+    const target = ManagedLimits.allowsConnect(policy)
+      ? (yield* readKodeConnectBindings(secrets).pipe(Effect.orElseSucceed(() => [])))
+          .filter((record) => record.state !== "revoked" && record.binding.hostTunnelUrl)
+          .at(-1)
+      : undefined;
+    const nextKey =
+      target && target.binding.hostTunnelUrl
+        ? `${target.binding.bindingId}:${target.binding.hostTunnelUrl}`
+        : null;
+    if (nextKey === activeKey) return;
+    if (activeFiber !== null) {
+      const drain = activeDrainRef.current;
+      if (drain !== null) {
+        yield* Effect.promise(() => drain.drain(DRAIN_GRACE_MS));
+      }
+      const previousFiber = activeFiber;
+      activeFiber = null;
+      activeKey = null;
+      yield* Fiber.interrupt(previousFiber);
+    }
+    activeKey = nextKey;
+    if (target && target.binding.hostTunnelUrl && nextKey !== null) {
+      activeFiber = yield* Effect.forkScoped(
+        maintainTunnel(nextKey, target.binding, target.binding.hostTunnelUrl),
+      );
+    }
+  });
+
+  yield* reconcile();
+  yield* SubscriptionRef.changes(host.bindingVersion).pipe(
+    Stream.runForEach(() => reconcile()),
+    Effect.forkScoped,
+  );
+});

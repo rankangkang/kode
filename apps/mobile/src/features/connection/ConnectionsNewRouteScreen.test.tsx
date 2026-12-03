@@ -3,11 +3,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { Children, harness } = vi.hoisted(() => ({
+const { Children, harness, officialEnabledAtom } = vi.hoisted(() => ({
   Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  officialEnabledAtom: Symbol("officialEnabled"),
   harness: {
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
+    officialEnabled: true,
     connectPress: vi.fn(),
     alert: vi.fn(),
     openSettings: vi.fn(),
@@ -34,7 +36,13 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ canGoBack: () => true, goBack: vi.fn(), dispatch: vi.fn() }),
   useRoute: () => ({ name: "ConnectionsNew" }),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: unknown) =>
+    atom === officialEnabledAtom ? { _tag: "Success", value: harness.officialEnabled } : null,
+}));
+vi.mock("../../connection/connect", () => ({
+  connectManagement: { officialEnabled: officialEnabledAtom },
+}));
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: false, isSignedIn: false }) }));
 vi.mock("expo-camera", () => ({
   CameraView: () => null,

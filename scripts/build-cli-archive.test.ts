@@ -220,7 +220,7 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
 });
 
 it.layer(NodeServices.layer)("build-cli-archive executable version verification", (it) => {
-  const versionSpawner = (reply: NotaryReply) =>
+  const versionSpawner = (reply: NotaryReply & { readonly stderr?: string }) =>
     ChildProcessSpawner.make(() =>
       Effect.succeed(
         ChildProcessSpawner.makeHandle({
@@ -231,7 +231,7 @@ it.layer(NodeServices.layer)("build-cli-archive executable version verification"
           unref: Effect.succeed(Effect.void),
           stdin: Sink.drain,
           stdout: reply.stdout ? Stream.make(new TextEncoder().encode(reply.stdout)) : Stream.empty,
-          stderr: Stream.empty,
+          stderr: reply.stderr ? Stream.make(new TextEncoder().encode(reply.stderr)) : Stream.empty,
           all: Stream.empty,
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
@@ -276,6 +276,28 @@ it.layer(NodeServices.layer)("build-cli-archive executable version verification"
       assert.equal(error._tag, "CliArchiveVersionMismatchError");
       assert.include(error.message, "t3 v0.1.13");
       assert.include(error.message, "--version 0.1.13-kode.20261203");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reports probe exit code and stderr when host --version fails", () =>
+    Effect.gen(function* () {
+      const content = yield* makeContent();
+      const error = yield* verifyBuiltExecutableVersion({
+        executablePath: content.executablePath,
+        expectedVersion: "0.1.13-kode.20261203",
+        targetKey: "darwin-arm64",
+        isHostTarget: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          versionSpawner({ exitCode: 137, stderr: "dyld: code signature invalid" }),
+        ),
+        Effect.flip,
+      );
+      assert.equal(error._tag, "CliArchiveVersionMismatchError");
+      assert.include(error.message, "exited with code 137");
+      assert.include(error.message, "dyld: code signature invalid");
+      assert.notInclude(error.message, "missing .version metadata");
     }).pipe(Effect.scoped),
   );
 

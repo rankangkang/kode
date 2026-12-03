@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { ConnectionBlockedError } from "../connection/model.ts";
+import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import { executeConnectedEnvironmentRawRequest } from "../state/environmentHttpAuth.ts";
 
 const decodeProblem = Schema.decodeUnknownEffect(KodeConnectProblem);
@@ -31,7 +32,7 @@ const hostAdminRequest = Effect.fn("KodeConnectHostAdmin.request")(function* <A>
     KODE_CONNECT_HOST_PATH +
     "/link" +
     (input.bindingId ? "?bindingId=" + encodeURIComponent(input.bindingId) : "");
-  const url = (origin: string) => new URL(path, origin).href;
+  const url = (origin: string) => environmentEndpointUrl(origin, path);
   const response = yield* executeConnectedEnvironmentRawRequest<
     { status: number; body: unknown },
     unknown,

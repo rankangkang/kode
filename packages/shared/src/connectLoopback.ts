@@ -121,8 +121,12 @@ export async function reserveConnectLoopback(port = 0, timeoutMs = 10 * 60_000) 
   try {
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(port, "127.0.0.1", resolve);
+      server.listen(port, "127.0.0.1", () => {
+        server.off("error", reject);
+        resolve();
+      });
     });
+    server.unref();
     const address = server.address();
     if (!address || typeof address === "string" || closed)
       throw new Error("No loopback callback port.");
@@ -136,6 +140,9 @@ export async function reserveConnectLoopback(port = 0, timeoutMs = 10 * 60_000) 
         issuer: string,
         openBrowser: (url: string) => Promise<boolean>,
       ) => {
+        if (closed || expected) {
+          throw new Error("Invalid Connect authorization request.");
+        }
         try {
           const auth = new URL(authorizationUrl);
           const states = auth.searchParams.getAll("state");
@@ -147,6 +154,7 @@ export async function reserveConnectLoopback(port = 0, timeoutMs = 10 * 60_000) 
             auth.username ||
             auth.password ||
             auth.hash ||
+            authorizationUrl.includes("#") ||
             auth.searchParams.getAll("redirect_uri").length !== 1 ||
             auth.searchParams.get("redirect_uri") !== redirectUri ||
             states.length !== 1 ||

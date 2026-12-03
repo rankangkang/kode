@@ -16,6 +16,7 @@ const reservations = new Map<
     renderer: Electron.WebContents;
     frame: unknown;
     listener: Awaited<ReturnType<typeof reserveConnectLoopback>>;
+    receiving: boolean;
   }
 >();
 
@@ -65,6 +66,7 @@ export const reserveConnectAuth = DesktopIpc.makeIpcMethod({
     let abandoned = false;
     const cancel = () => {
       abandoned = true;
+      cleanup();
       listener?.cancel();
     };
     const onNavigation = (
@@ -72,11 +74,16 @@ export const reserveConnectAuth = DesktopIpc.makeIpcMethod({
     ) => {
       if (event.isMainFrame && !event.isSameDocument) cancel();
     };
+    let cleanedUp = false;
     const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
       reservations.delete(id);
-      renderer.removeListener("did-start-navigation", onNavigation);
-      renderer.removeListener("render-process-gone", cancel);
-      renderer.removeListener("destroyed", cancel);
+      if (!renderer.isDestroyed()) {
+        renderer.removeListener("did-start-navigation", onNavigation);
+        renderer.removeListener("render-process-gone", cancel);
+        renderer.removeListener("destroyed", cancel);
+      }
     };
     renderer.on("did-start-navigation", onNavigation);
     renderer.on("render-process-gone", cancel);
@@ -103,7 +110,7 @@ export const reserveConnectAuth = DesktopIpc.makeIpcMethod({
       cleanup();
       return yield* error();
     }
-    reservations.set(id, { renderer, frame, listener: reserved });
+    reservations.set(id, { renderer, frame, listener: reserved, receiving: false });
     void reserved.result.then(cleanup, cleanup);
     return { id, redirectUri: reserved.redirectUri };
   }),
@@ -117,10 +124,14 @@ export const receiveConnectAuth = DesktopIpc.makeIpcMethod({
     const reservation = reservations.get(input.id);
     if (
       !reservation ||
+      reservation.receiving ||
+      reservation.renderer.isDestroyed() ||
       reservation.renderer.id !== event?.sender.id ||
-      reservation.frame !== event.senderFrame
+      reservation.frame !== event.senderFrame ||
+      reservation.renderer.mainFrame !== reservation.frame
     )
       return yield* error();
+    reservation.receiving = true;
     const shell = yield* ElectronShell.ElectronShell;
     const windows = yield* ElectronWindow.ElectronWindow;
     const context = yield* Effect.context<ElectronShell.ElectronShell>();
@@ -147,6 +158,7 @@ export const cancelConnectAuth = DesktopIpc.makeIpcMethod({
       const reservation = reservations.get(id);
       if (
         reservation &&
+        !reservation.renderer.isDestroyed() &&
         reservation.renderer.id === event?.sender.id &&
         reservation.frame === event.senderFrame
       )

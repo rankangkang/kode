@@ -31,7 +31,11 @@ import {
 import type { RpcSession } from "../rpc/session.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
-import { authorityScopedAtom, followAuthorityStream } from "./environmentAuthority.ts";
+import {
+  authorityScopedAtom,
+  followAuthorityStream,
+  targetMatchesAuthority,
+} from "./environmentAuthority.ts";
 
 /** @public Required to name the error in consumers' inferred session results. */
 export class SessionHttpClientUnavailable extends Schema.TaggedError<SessionHttpClientUnavailable>()(
@@ -231,17 +235,21 @@ function makeEnvironmentSessionAtoms<R, E>(
       let backoffConnection: RpcSession | null = null;
       return runtime
         .atom((get) => {
-          const prepared = Option.getOrNull(get(preparedConnectionValueAtom(environmentId)));
+          const prepared = Option.getOrNull(
+            AsyncResult.getOrElse(get(preparedConnectionInner([environmentId, authority])), () =>
+              Option.none<PreparedConnection>(),
+            ),
+          );
           // Each established connection fetches anew, and a failure retries while it stays up,
           // so a fetch that failed mid-reconnect cannot outlive the socket that recovered.
-          const connection = AsyncResult.getOrElse(get(transportSessionAtom(environmentId)), () =>
-            Option.none(),
+          const connection = AsyncResult.getOrElse(
+            get(transportSessionInner([environmentId, authority])),
+            () => Option.none(),
           );
           if (
             prepared === null ||
             Option.isNone(connection) ||
-            (prepared.target._tag === "KodeConnectConnectionTarget" &&
-              prepared.target.selectionId !== authority)
+            !targetMatchesAuthority(prepared, authority)
           ) {
             return Effect.never;
           }

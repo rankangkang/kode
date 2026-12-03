@@ -169,6 +169,54 @@ describe("experimental Connect v1 contract", () => {
         "https://connect.example.test/e/bnd_1",
       ),
     ).toBe(false);
+    expect(
+      Contract.matchesKodeConnectBaseUrl(
+        "https://connect.example.test/e/bnd_1//../bnd_2/oauth/token",
+        "https://connect.example.test/e/bnd_1",
+      ),
+    ).toBe(false);
+    expect(
+      Contract.matchesKodeConnectBaseUrl(
+        "https://connect.example.test/e/bnd_1/..%2fbnd_2/oauth/token",
+        "https://connect.example.test/e/bnd_1",
+      ),
+    ).toBe(false);
+    expect(
+      Contract.matchesKodeConnectBaseUrl(
+        "https://@connect.example.test/e/bnd_1/oauth/token",
+        "https://connect.example.test/e/bnd_1",
+      ),
+    ).toBe(false);
+    expect(
+      Contract.matchesKodeConnectBaseUrl(
+        "https://connect.example.test/e/bnd_1/oauth/token#frag",
+        "https://connect.example.test/e/bnd_1",
+      ),
+    ).toBe(false);
+    expect(() =>
+      decodeDiscovery({
+        ...discovery,
+        versions: [{ ...discovery.versions[0]!, apiBaseUrl: "https://connect.example.test/v1?" }],
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeDiscovery({
+        ...discovery,
+        versions: [{ ...discovery.versions[0]!, apiBaseUrl: "https://connect.example.test/v1#" }],
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeDiscovery({
+        ...discovery,
+        versions: [{ ...discovery.versions[0]!, apiBaseUrl: "https://connect.example.test//v1" }],
+      }),
+    ).toThrow();
+    expect(
+      isEndpoint({
+        httpBaseUrl: "https://connect.example.test/e/bnd_1%2fbnd_2",
+        wsBaseUrl: "wss://connect.example.test/e/bnd_1%2fbnd_2",
+      }),
+    ).toBe(false);
     const grant = vectorBundle.vectors.find(({ name }) => name === "mintReceipt")!.payload;
     expect(isMintGrant(grant)).toBe(true);
     expect(isMintGrant({ ...grant, grantNotAfter: "2026-02-30T00:00:00Z" })).toBe(false);

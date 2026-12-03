@@ -7,6 +7,8 @@ import {
   AuthRelayWriteScope,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { KodeConnectEndpoint } from "@t3tools/contracts/kode-connect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -19,6 +21,49 @@ import { serverEnvironment } from "../../state/server";
 import { SettingsSection } from "./components/SettingsSection";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+
+const isKodeConnectEndpoint = Schema.is(KodeConnectEndpoint);
+
+function normalizeHostEndpoint(raw: string) {
+  const trimmed = raw.trim().replace(/\/+$/u, "");
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return null;
+    }
+    const httpBaseUrl = parsed.href.replace(/\/+$/u, "");
+    const candidate = {
+      httpBaseUrl,
+      wsBaseUrl: `wss:${httpBaseUrl.slice("https:".length)}`,
+    };
+    return isKodeConnectEndpoint(candidate) ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+function connectHostErrorMessage(error: unknown, fallback: string) {
+  if (typeof error === "object" && error !== null) {
+    if ("detail" in error && typeof error.detail === "string" && error.detail.trim().length > 0) {
+      return error.detail;
+    }
+    if (
+      "message" in error &&
+      typeof error.message === "string" &&
+      error.message.trim().length > 0
+    ) {
+      return error.message;
+    }
+  }
+  return fallback;
+}
 
 export function ConnectHostSettings({
   environmentId,
@@ -51,22 +96,23 @@ export function ConnectHostSettings({
   const [busy, setBusy] = useState(false);
   const selected = instances.find((instance) => instance.id === instanceId);
   const usesServiceEndpoint = selected?.hostTunnelUrl !== undefined;
+  const normalizedEndpoint = usesServiceEndpoint ? null : normalizeHostEndpoint(endpoint);
   const link = state?.link;
   const confirmation = JSON.stringify([
     selected?.id,
     selected?.generation,
     state?.hostIdentity.keyId,
-    usesServiceEndpoint ? selected?.hostTunnelUrl : endpoint,
+    usesServiceEndpoint ? selected?.hostTunnelUrl : normalizedEndpoint?.httpBaseUrl,
   ]);
   const confirming = reviewed === confirmation;
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     try {
       await action();
-    } catch {
+    } catch (error) {
       Alert.alert(
         gt("Connect host operation failed"),
-        gt("Refresh the binding status and try again."),
+        connectHostErrorMessage(error, gt("Refresh the binding status and try again.")),
       );
     }
     setBusy(false);
@@ -209,16 +255,19 @@ export function ConnectHostSettings({
                           {state.hostIdentity.keyId}
                         </Text>
                         <Text selectable className="text-sm text-foreground-muted">
-                          {usesServiceEndpoint ? selected.hostTunnelUrl : endpoint}
+                          {usesServiceEndpoint
+                            ? selected.hostTunnelUrl
+                            : normalizedEndpoint?.httpBaseUrl}
                         </Text>
                       </View>
                     ) : null}
                     <Button
                       size="compact"
                       tone="primary"
-                      disabled={busy || (!usesServiceEndpoint && !endpoint.trim())}
+                      disabled={busy || (!usesServiceEndpoint && !normalizedEndpoint)}
                       label={confirming ? gt("Confirm binding") : gt("Review host binding")}
                       onPress={() => {
+                        if (!usesServiceEndpoint && !normalizedEndpoint) return;
                         if (!confirming) {
                           setReviewed(confirmation);
                           return;
@@ -226,21 +275,13 @@ export function ConnectHostSettings({
                         if (typeof selected.generation !== "string") return;
                         const generation = selected.generation;
                         void run(async () => {
-                          const origin = endpoint.trim().replace(/\/$/u, "");
                           await runConnectCommand(connectHost.link, {
                             environmentId,
                             input: {
                               instanceId,
                               generation,
                               hostKeyId: state.hostIdentity.keyId,
-                              ...(!usesServiceEndpoint
-                                ? {
-                                    endpoint: {
-                                      httpBaseUrl: origin,
-                                      wsBaseUrl: origin.replace(/^https:/u, "wss:"),
-                                    },
-                                  }
-                                : {}),
+                              ...(normalizedEndpoint ? { endpoint: normalizedEndpoint } : {}),
                               label,
                             },
                           });

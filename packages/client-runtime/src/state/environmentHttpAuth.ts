@@ -6,6 +6,7 @@ import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "@t3tools/contracts";
+import { matchesKodeConnectBaseUrl } from "@t3tools/contracts/kode-connect";
 import * as Result from "effect/Result";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -313,6 +314,12 @@ const executeEnvironmentRequestCore = Effect.fnUntraced(function* <A, E, R>(
       }
 
       const requestUrl = requestUrlFor(httpBaseUrl);
+      if (
+        (httpBaseUrl.startsWith("https://") || httpBaseUrl.startsWith("http://")) &&
+        !matchesKodeConnectBaseUrl(requestUrl, httpBaseUrl)
+      ) {
+        return yield* authFetchError("Request URL escaped the environment base path.");
+      }
       const headers =
         kodeTarget !== undefined && Option.isSome(kode) && authorization?._tag === "Dpop"
           ? {
