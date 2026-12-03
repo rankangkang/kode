@@ -61,6 +61,96 @@ const makeAuth = (
   };
 };
 
+it.effect("authenticates the desktop relay and closes it on session revocation", () =>
+  Effect.gen(function* () {
+    const invalidated = yield* Deferred.make<void>();
+    const commands = yield* Queue.bounded<import("@t3tools/contracts").DesktopBrowserCommand>(4);
+    const received = yield* Deferred.make<unknown>();
+    const released = yield* Deferred.make<void>();
+    const auth = makeAuth([AuthPreviewOperateScope], undefined, () => Deferred.await(invalidated));
+    const browserLayer = Layer.mock(ServerBrowser.ServerBrowser, {
+      desktopAccess: () => undefined,
+      connectDesktopRelay: (key, hostId) =>
+        Effect.gen(function* () {
+          expect(key).toEqual({ threadId: "thread", tabId: "tab" });
+          expect(hostId).toBe("desktop");
+          yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined));
+          yield* Queue.offer(commands, { type: "pointer", ...key, phase: "move", x: 10, y: 20 });
+          return Option.some({
+            commands,
+            receive: (event) => Deferred.succeed(received, event).pipe(Effect.asVoid),
+          });
+        }),
+    });
+    const services = yield* Layer.build(
+      HttpRouter.serve(routeLayer.pipe(Layer.provide(browserLayer), Layer.provide(platformLayer)), {
+        disableListenLog: true,
+      }).pipe(Layer.provideMerge(NodeHttpServer.layerTest), Layer.provide(auth.layer)),
+    );
+    const server = Context.get(services, HttpServer.HttpServer);
+    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+    const closed = Promise.withResolvers<void>();
+    const socket = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new WebSocket(
+            `${origin}/api/preview-stream/desktop?threadId=thread&tabId=tab&hostId=desktop&wsTicket=ticket`,
+          ),
+      ),
+      (socket) => Effect.sync(() => socket.close()),
+    );
+    socket.addEventListener("message", (event) => {
+      expect(JSON.parse(String(event.data))).toMatchObject({
+        type: "pointer",
+        threadId: "thread",
+        tabId: "tab",
+      });
+      socket.send(JSON.stringify({ type: "attached", threadId: "thread", tabId: "tab" }));
+    });
+    socket.addEventListener("close", () => closed.resolve());
+    expect(yield* Deferred.await(received)).toEqual({
+      type: "attached",
+      threadId: "thread",
+      tabId: "tab",
+    });
+    yield* Deferred.succeed(invalidated, undefined);
+    yield* Deferred.await(released);
+    yield* Effect.promise(() => closed.promise);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("rejects a read-only client's desktop relay before registering a host", () =>
+  Effect.gen(function* () {
+    const handler = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        HttpRouter.toWebHandler(
+          routeLayer.pipe(
+            Layer.provide(
+              Layer.mock(ServerBrowser.ServerBrowser, {
+                desktopAccess: () => undefined,
+                connectDesktopRelay: () => Effect.die("must not connect"),
+              }),
+            ),
+            Layer.provide(platformLayer),
+            Layer.provideMerge(makeAuth([AuthOrchestrationReadScope]).layer),
+          ),
+          { disableLogger: true },
+        ),
+      ),
+      ({ dispose }) => Effect.promise(dispose),
+    );
+    const response = yield* Effect.promise(() =>
+      handler.handler(
+        new Request(
+          "http://t3.test/api/preview-stream/desktop?threadId=thread&tabId=tab&hostId=desktop",
+          { headers: { upgrade: "websocket" } },
+        ),
+      ),
+    );
+    expect(response.status).toBe(403);
+  }).pipe(Effect.scoped),
+);
+
 const mutations = [
   { type: "resize", width: 390, height: 844 },
   { type: "mouse", action: "down", x: 10, y: 10, button: "left", buttons: 1 },
@@ -101,6 +191,8 @@ it.effect.each([
       ack: Effect.sync(() => acked.resolve()),
     });
     const browser = ServerBrowser.ServerBrowser.of({
+      desktopAccess: () => undefined,
+      connectDesktopRelay: () => Effect.succeedNone,
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
@@ -177,6 +269,8 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
       ack: Effect.sync(() => void released.push(id)),
     });
     const browser = ServerBrowser.ServerBrowser.of({
+      desktopAccess: () => undefined,
+      connectDesktopRelay: () => Effect.succeedNone,
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
@@ -257,6 +351,8 @@ it.effect.each([
     const auth = makeAuth(testCase.scopes, testCase.error);
     let attachments = 0;
     const browser = ServerBrowser.ServerBrowser.of({
+      desktopAccess: () => undefined,
+      connectDesktopRelay: () => Effect.succeedNone,
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
@@ -298,6 +394,8 @@ it.effect("serves a tab's download only to an authorized session", () =>
     yield* fs.writeFileString(path, "report contents");
     const requests: Array<unknown> = [];
     const browser = ServerBrowser.ServerBrowser.of({
+      desktopAccess: () => undefined,
+      connectDesktopRelay: () => Effect.succeedNone,
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: (input) =>
@@ -346,6 +444,8 @@ it.effect("passes uploaded files to the page's open picker and needs operate sco
   Effect.gen(function* () {
     const answers: Array<{ chooserId: string; files: Array<{ name: string; text: string }> }> = [];
     const browser = ServerBrowser.ServerBrowser.of({
+      desktopAccess: () => undefined,
+      connectDesktopRelay: () => Effect.succeedNone,
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
@@ -415,6 +515,8 @@ it.effect.each([
 ])("tells viewers the command that sets up the host ($need)", ({ error, need }) =>
   Effect.gen(function* () {
     const browser = ServerBrowser.ServerBrowser.of({
+      desktopAccess: () => undefined,
+      connectDesktopRelay: () => Effect.succeedNone,
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,

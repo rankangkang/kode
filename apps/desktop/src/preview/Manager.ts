@@ -5,6 +5,8 @@ import {
   DesktopPreviewAnnotationVoiceEventSchema,
   DesktopPreviewRecordingInputSchema,
   DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER,
+  type DesktopBrowserSharingInput,
+  type DesktopBrowserSharingState,
 } from "@t3tools/contracts";
 import type {
   DesktopPreviewAnnotationTheme,
@@ -71,7 +73,13 @@ import {
   PREVIEW_ANNOTATION_VOICE_EVENT_CHANNEL,
   PREVIEW_PICTURE_IN_PICTURE_FRAME_CHANNEL,
 } from "../ipc/channels.ts";
+import {
+  remoteBrowserTarget,
+  remoteBrowserSessionKey,
+  isRemoteBrowserRelayUrl,
+} from "./remoteBrowserTarget.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
+import { isInjectedGuestInput } from "./GuestInput.ts";
 import * as PreviewPasskeys from "./Passkeys.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 import {
@@ -120,6 +128,7 @@ export interface PreviewTabState {
   audible: boolean;
   controller: "human" | "agent" | "none";
   capturing: boolean;
+  agentSharing?: boolean;
   favicon?: DesktopPreviewFavicon;
   serverTab?: { readonly threadId: string; readonly tabId: string };
   updatedAt: string;
@@ -583,6 +592,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const mainWindowRef = yield* Ref.make<Option.Option<BrowserWindow>>(Option.none());
   const tabsRef = yield* SynchronizedRef.make<ReadonlyMap<string, PreviewTabState>>(new Map());
   const attachedRef = yield* Ref.make<ReadonlyMap<number, ManagedListeners>>(new Map());
+  const remoteGrants = new Set<string>();
+  const remoteFibers = new Map<string, Fiber.Fiber<void, never>>();
+  const remoteHostId = yield* random.uuidV4();
   const listenersRef = yield* Ref.make<ReadonlySet<Listener>>(new Set());
   const pointerEventListenersRef = yield* Ref.make<ReadonlySet<PointerEventListener>>(new Set());
   const openLinkListenersRef = yield* Ref.make<ReadonlySet<OpenLinkListener>>(new Set());
@@ -872,9 +884,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
 
   const emit = Effect.fn("PreviewManager.emit")(function* (tabId: string, state: PreviewTabState) {
     const listeners = yield* Ref.get(listenersRef);
+    const target = remoteBrowserTarget(tabId);
+    const reported = target
+      ? { ...state, agentSharing: remoteGrants.has(target.sessionKey) }
+      : state;
     yield* Effect.forEach(
       listeners,
-      (listener) => deliverEvent("state-change", tabId, () => listener(tabId, state)),
+      (listener) => deliverEvent("state-change", tabId, () => listener(tabId, reported)),
       { discard: true },
     );
   });
@@ -1456,6 +1472,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           if (!wc.isDestroyed()) wc.send(RECORDING_CONTROLLER_CHANNEL, controller, humanPoint);
         }).pipe(Effect.ignore);
       }
+      if (controller === "human") {
+        const target = remoteBrowserTarget(tabId);
+        if (target && remoteGrants.has(target.sessionKey))
+          yield* remoteSharing({ ...target, enabled: false });
+      }
       if (result.changed) yield* emitIfCurrent(tabId, result.state);
     });
     yield* Scope.addFinalizer(
@@ -1518,11 +1539,30 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         }),
       );
     };
+    const remoteTarget = remoteBrowserTarget(tabId);
+    const remotelyBound = () =>
+      remoteTarget !== null &&
+      SynchronizedRef.getUnsafe(tabsRef).get(tabId)?.serverTab?.threadId ===
+        remoteTarget.sessionKey;
+    const nativeHumanInput = (input: object, signal: unknown): void => {
+      if (!remotelyBound() || isInjectedGuestInput(wc, input)) return;
+      if (remoteTarget && remoteGrants.delete(remoteTarget.sessionKey))
+        runFork(remoteSharing({ ...remoteTarget, enabled: false }));
+      runFork(handleHumanInput(signal));
+    };
     const humanInput = (_event: unknown, rawSignal?: unknown): void => {
+      if (remotelyBound()) return;
       runFork(handleHumanInput(rawSignal));
     };
     // Chromium navigates the outermost WebContents (the host app) on thumb buttons, even from guest iframes.
     const beforeMouse = (event: Electron.Event, mouse: Electron.MouseInputEvent): void => {
+      if (mouse.type === "mouseDown")
+        nativeHumanInput(mouse, {
+          kind: "pointer",
+          x: mouse.x / wc.getZoomFactor(),
+          y: mouse.y / wc.getZoomFactor(),
+          button: mouse.button === "right" ? 2 : mouse.button === "middle" ? 1 : 0,
+        });
       // Electron reports thumb buttons as "back" and "forward", which its typings omit.
       const button: string | undefined = mouse.button;
       if (button !== "back" && button !== "forward") return;
@@ -1581,6 +1621,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         ),
       );
     const beforeInput = (event: Electron.Event, input: Electron.Input): void => {
+      if (input.type === "keyDown")
+        nativeHumanInput(input, { kind: "key", key: input.key, code: input.code });
       syncMenuShortcuts(wc, input);
       const host = wc.hostWebContents;
       const forwarded =
@@ -1811,6 +1853,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const closeTabUnlocked = Effect.fn("PreviewManager.closeTabUnlocked")(function* (tabId: string) {
+    const remote = remoteFibers.get(tabId);
+    if (remote) yield* Fiber.interrupt(remote);
     if (!(yield* SynchronizedRef.get(tabsRef)).has(tabId)) return;
     clearPendingRecording(tabId);
     annotationSendEnabled.delete(tabId);
@@ -2343,6 +2387,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     voice?: DesktopPreviewAnnotationVoiceConfig,
   ) {
     const wc = yield* requireWebContents(tabId);
+    const target = remoteBrowserTarget(tabId);
+    if (target && remoteGrants.has(target.sessionKey))
+      yield* remoteSharing({ ...target, enabled: false });
     yield* cancelPickElement(tabId);
     const annotationTheme = yield* Ref.get(annotationThemeRef);
     return yield* Effect.callback<PreviewAnnotationSubmissionResult | null, PreviewManagerError>(
@@ -2588,6 +2635,21 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           debugger: control.debugger,
           cookiesCleared: () => runPromise(browserSession.cookiesCleared(wc.session)),
           annotating: () => Ref.getUnsafe(pickSessionsRef).has(tabId),
+          ...(remoteBrowserTarget(tabId)?.sessionKey === afterAttach.serverTab.threadId
+            ? {
+                remoteAllowed: () => {
+                  const target = remoteBrowserTarget(tabId);
+                  return (
+                    target !== null &&
+                    remoteGrants.has(target.sessionKey) &&
+                    !wc.isDestroyed() &&
+                    SynchronizedRef.getUnsafe(tabsRef).get(tabId)?.webContentsId === wc.id &&
+                    SynchronizedRef.getUnsafe(tabsRef).get(tabId)?.controller !== "human" &&
+                    !Ref.getUnsafe(pickSessionsRef).has(tabId)
+                  );
+                },
+              }
+            : {}),
         });
         // CDP cannot recover a failure that happened before it attached.
         const { navStatus } = afterAttach;
@@ -2638,6 +2700,73 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     },
     (recover) => Effect.ignore(recover),
   );
+
+  const remoteSharing = Effect.fn("PreviewManager.remoteSharing")(function* (
+    input: typeof DesktopBrowserSharingInput.Type,
+  ) {
+    const key = remoteBrowserSessionKey(input.environmentId, input.threadId);
+    if (input.enabled !== undefined) {
+      if (input.enabled) remoteGrants.add(key);
+      else remoteGrants.delete(key);
+      for (const [tabId, tab] of yield* SynchronizedRef.get(tabsRef)) {
+        if (remoteBrowserTarget(tabId)?.sessionKey !== key) continue;
+        if (!input.enabled) {
+          yield* withTabLifecycleLock(
+            tabId,
+            Effect.suspend(() => {
+              const fiber = remoteFibers.get(tabId);
+              return fiber ? Fiber.interrupt(fiber) : Effect.void;
+            }),
+          );
+        }
+        yield* emit(tabId, tab);
+      }
+    }
+    return { enabled: remoteGrants.has(key), hostId: remoteHostId };
+  });
+
+  const connectRemoteBrowser = Effect.fn("PreviewManager.connectRemoteBrowser")(function* (
+    tabId: string,
+    url?: string,
+  ) {
+    const fiber = yield* withTabLifecycleLock(
+      tabId,
+      Effect.gen(function* () {
+        const running = remoteFibers.get(tabId);
+        if (url === undefined) {
+          if (running) yield* Fiber.interrupt(running);
+          return;
+        }
+        if (running) return running;
+        const target = remoteBrowserTarget(tabId);
+        if (!target || !remoteGrants.has(target.sessionKey) || !isRemoteBrowserRelayUrl(tabId, url))
+          return yield* new PreviewOperationError({
+            operation: "remoteBrowser.authorize",
+            tabId,
+            cause: "Desktop browser sharing is not authorized for this resource.",
+          });
+        const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+        if (!tab) return yield* new PreviewTabNotFoundError({ tabId });
+        const wc = yield* requireWebContents(tabId);
+        if (tab.controller === "human" || Ref.getUnsafe(pickSessionsRef).has(tabId)) return;
+        const key = { threadId: target.sessionKey, tabId };
+        yield* update(tabId, { serverTab: key });
+        yield* restoreControlSession(tabId, wc);
+        const fiber = yield* browserHost.connectRemote(key, url).pipe(
+          Effect.scoped,
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (remoteFibers.get(tabId) === fiber) remoteFibers.delete(tabId);
+            }),
+          ),
+          Effect.forkIn(parentScope),
+        );
+        remoteFibers.set(tabId, fiber);
+        return fiber;
+      }),
+    );
+    if (fiber) yield* Fiber.join(fiber);
+  });
 
   const setColorScheme = Effect.fn("PreviewManager.setColorScheme")(function* (
     tabId: string,
@@ -3749,6 +3878,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   yield* Effect.addFinalizer(() => destroy().pipe(Effect.ignore));
 
   return {
+    remoteSharing,
+    connectRemoteBrowser,
     cancelPickElement,
     captureScreenshot,
     closeTab,
@@ -3945,6 +4076,13 @@ export type PreviewManagerError = typeof PreviewManagerError.Type;
 export class PreviewManager extends Context.Service<
   PreviewManager,
   {
+    readonly remoteSharing: (
+      input: typeof DesktopBrowserSharingInput.Type,
+    ) => Effect.Effect<typeof DesktopBrowserSharingState.Type>;
+    readonly connectRemoteBrowser: (
+      tabId: string,
+      url?: string,
+    ) => Effect.Effect<void, PreviewManagerError>;
     readonly setMainWindow: (window: BrowserWindow) => Effect.Effect<void, PreviewManagerError>;
     readonly setForwardedShortcuts: (
       shortcuts: ReadonlyArray<PreviewForwardedShortcut>,
@@ -4120,6 +4258,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   );
 
   return PreviewManager.of({
+    remoteSharing: operations.remoteSharing,
+    connectRemoteBrowser: operations.connectRemoteBrowser,
     setMainWindow: operations.setMainWindow,
     setForwardedShortcuts: operations.setForwardedShortcuts,
     getBrowserSession: Effect.fn("PreviewManager.getBrowserSession")(

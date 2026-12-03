@@ -439,6 +439,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     },
   },
   preview: {
+    remoteSharing: (input) => ipcRenderer.invoke(IpcChannels.PREVIEW_REMOTE_SHARING_CHANNEL, input),
+    connectRemoteBrowser: (tabId, url) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_REMOTE_CONNECT_CHANNEL, { tabId, url }),
     setForwardedShortcuts: (shortcuts) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_FORWARDED_SHORTCUTS_CHANNEL, shortcuts),
     createTab: (tabId, defaults) =>

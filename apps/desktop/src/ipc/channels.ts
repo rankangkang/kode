@@ -172,3 +172,6 @@ export const SET_CONNECT_REQUEST_ACTIVE_CHANNEL = "desktop:set-connect-request-a
 export const RESERVE_CONNECT_AUTH_CHANNEL = "desktop:reserve-connect-auth";
 export const RECEIVE_CONNECT_AUTH_CHANNEL = "desktop:receive-connect-auth";
 export const CANCEL_CONNECT_AUTH_CHANNEL = "desktop:cancel-connect-auth";
+
+export const PREVIEW_REMOTE_SHARING_CHANNEL = "desktop:preview-remote-sharing";
+export const PREVIEW_REMOTE_CONNECT_CHANNEL = "desktop:preview-remote-connect";

@@ -68,6 +68,18 @@ through `/api/preview/tunnel` on the environment's own origin:
   on Linux, `lsof` on macOS), and a connection whose owner cannot be read is refused. On Windows
   the listeners do not check the owner.
 
+## Shared desktop browser tabs
+
+A remote thread can use a desktop-owned tab only while that desktop grants access to the thread.
+The desktop opens an authenticated outgoing WebSocket and adapts the existing tab-scoped CDP
+channel; the agent and its context remain on the server. Local grant checks must run at dispatch,
+including queued input. A closed connection ends its commands; reconnection never replays them or
+substitutes a server-rendered page. The desktop page survives revocation.
+
+This channel does not share a filesystem. Keep Playwright's local-file optimization disabled and
+leave downloads and popup windows with the desktop rather than applying server paths or silently
+extending a tab's grant to another window.
+
 ## Access and process ownership are separate
 
 - Tailscale supplies an endpoint for normal pairing; auth remains the environment's responsibility.

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { DesktopBrowserAccess } from "./desktopBrowser.ts";
 
 import { EnvironmentId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
@@ -128,6 +129,7 @@ export const PreviewAutomationStatus = Schema.Struct({
     Schema.Array(
       Schema.Struct({
         tabId: PreviewTabId,
+        automation: Schema.optional(DesktopBrowserAccess),
         url: Schema.NullOr(Schema.String),
         openerTabId: Schema.optional(PreviewTabId),
         owner: Schema.optional(PreviewAutomationTabOwner),

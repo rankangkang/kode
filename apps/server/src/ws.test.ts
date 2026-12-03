@@ -1017,6 +1017,7 @@ it.live.each([
       const services = Layer.mergeAll(
         layerUnusedConfigRpcServices,
         Layer.mock(ServerBrowser.ServerBrowser)({
+          desktopAccess: () => undefined,
           profileReporter: Effect.succeed(() => Effect.void),
         }),
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({
@@ -1348,7 +1349,7 @@ it.effect.each([
         Layer.mergeAll(
           Layer.fresh(layerConfigSources),
           Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-          Layer.mock(ServerBrowser.ServerBrowser)({}),
+          Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
         ),
       ),
     ),
@@ -1472,7 +1473,7 @@ it.effect("access changes made while the snapshot loads reach the client after i
       Layer.mergeAll(
         Layer.fresh(layerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
       ),
     ),
   ),
@@ -1826,7 +1827,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
       Layer.mergeAll(
         Layer.fresh(layerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
       ),
     ),
   ),
@@ -2021,7 +2022,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       Layer.mergeAll(
         Layer.fresh(layerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
       ),
     ),
   ),
@@ -2114,7 +2115,7 @@ it.effect(
         Layer.mergeAll(
           Layer.fresh(layerConfigSources),
           Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-          Layer.mock(ServerBrowser.ServerBrowser)({}),
+          Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
         ),
       ),
     ),
@@ -2199,7 +2200,7 @@ it.effect(
         Layer.mergeAll(
           Layer.fresh(layerConfigSources),
           Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-          Layer.mock(ServerBrowser.ServerBrowser)({}),
+          Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
         ),
       ),
     ),
@@ -2272,7 +2273,7 @@ it.effect("a git action that fails partway still refreshes the repository status
       Layer.mergeAll(
         Layer.fresh(layerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
       ),
     ),
   ),
@@ -2359,7 +2360,7 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
       Layer.mergeAll(
         Layer.fresh(layerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
       ),
     ),
   ),
@@ -3013,7 +3014,7 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
       Layer.mergeAll(
         EventSink.layer.pipe(Layer.provideMerge(acpStores)),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
       ),
     ),
   ),
@@ -3120,7 +3121,7 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
 const layerWorkflowRpcTest = Layer.mergeAll(
   Layer.fresh(layerConfigSources),
   Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-  Layer.mock(ServerBrowser.ServerBrowser)({}),
+  Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
 );
 
 /** A client for the ACP Registry RPCs; `calls` records what reached the agent or the catalog. */

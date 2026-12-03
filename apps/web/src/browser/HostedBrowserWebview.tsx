@@ -6,6 +6,7 @@ import type {
 import { useShallow } from "zustand/react/shallow";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useRemoteBrowserRelay } from "./remoteBrowserSharing";
 import { previewBridge } from "~/components/preview/previewBridge";
 import {
   preventThumbButtonFocus,
@@ -69,6 +70,7 @@ export function HostedBrowserWebview(props: {
   readonly profileId: string | undefined;
   readonly zoomFactor: number;
   readonly serverDriven?: boolean;
+  readonly remoteRelay?: boolean;
   readonly serverRendering?: {
     readonly colorScheme: DesktopPreviewColorScheme;
     readonly zoomFactor: number;
@@ -113,6 +115,7 @@ export function HostedBrowserWebview(props: {
   );
   const recordingActive = useActiveBrowserRecordingTabIds().has(runtimeTabId);
   usePreviewBridge({ threadRef, tabId, runtimeTabId, serverDriven });
+  useRemoteBrowserRelay(threadRef, runtimeTabId, props.remoteRelay === true, tabId);
 
   const serverColorScheme = serverRendering?.colorScheme;
   const serverZoomFactor = serverRendering?.zoomFactor;
@@ -149,7 +152,7 @@ export function HostedBrowserWebview(props: {
   const [recoverySrc, setRecoverySrc] = useState(initialSrc);
   const active = presentation.visible && presentation.rect !== null;
   const shown = active || pictureInPicture;
-  const reportedShown = useEffectEvent(() => serverDriven && shown);
+  const reportedShown = useEffectEvent(() => (serverDriven || props.remoteRelay === true) && shown);
   const remountCrashedWebview = useEffectEvent(() => {
     setRecoverySrc(initialUrl ?? initialSrc);
     setWebviewGeneration((generation) => generation + 1);
@@ -322,17 +325,23 @@ export function HostedBrowserWebview(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Report the mounted webview's visibility to the desktop host.
   useEffect(() => {
     const bridge = window.desktopBridge?.preview;
-    if (!clientSettingsHydrated || !bridge || !serverDriven) return;
+    if (!clientSettingsHydrated || !bridge || !(serverDriven || props.remoteRelay === true)) return;
     withDesktopTab(runtimeTabId, () => bridge.setShown(runtimeTabId, shown));
     return () => withDesktopTab(runtimeTabId, () => bridge.setShown(runtimeTabId, false));
-  }, [clientSettingsHydrated, runtimeTabId, serverDriven, shown]);
+  }, [clientSettingsHydrated, runtimeTabId, serverDriven, props.remoteRelay, shown]);
 
   // Captures copy the guest's raster, which a scaled guest only keeps at full detail on request.
   const fullDetail = backgroundActivity || pictureInPicture || recordingActive;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the desktop host once the guest is drawn at full detail, so its screenshot waits for that frame
   useEffect(() => {
     const bridge = window.desktopBridge?.preview;
-    if (!clientSettingsHydrated || !bridge || !serverDriven || !fullDetail) return;
+    if (
+      !clientSettingsHydrated ||
+      !bridge ||
+      !(serverDriven || props.remoteRelay === true) ||
+      !fullDetail
+    )
+      return;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() =>
         withDesktopTab(runtimeTabId, () => bridge.setCaptureDrawn(runtimeTabId, true)),
@@ -342,7 +351,7 @@ export function HostedBrowserWebview(props: {
       cancelAnimationFrame(frame);
       withDesktopTab(runtimeTabId, () => bridge.setCaptureDrawn(runtimeTabId, false));
     };
-  }, [clientSettingsHydrated, fullDetail, runtimeTabId, serverDriven]);
+  }, [clientSettingsHydrated, fullDetail, runtimeTabId, serverDriven, props.remoteRelay]);
 
   if (!clientSettingsHydrated || !config) return null;
 
