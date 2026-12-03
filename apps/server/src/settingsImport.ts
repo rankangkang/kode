@@ -28,7 +28,6 @@ import * as NodeSqlite from "node:sqlite";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
 import { fxClient } from "@t3tools/provider-fx/client";
-import { grokClient } from "@t3tools/provider-grok/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
@@ -65,7 +64,6 @@ const providerSchemas = new Map<
   ["antigravity", AntigravitySettings],
   ...[
     cursorClient,
-    grokClient,
     fxClient,
     openCodeClient,
     kiroClient,

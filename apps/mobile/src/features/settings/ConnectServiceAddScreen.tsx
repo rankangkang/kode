@@ -73,7 +73,7 @@ export function ConnectServiceAddScreen({
     setBusy(false);
     if (!navigation.isFocused()) return;
     if (!permission) {
-      Dialog.alert(gt("Camera access needed"));
+      Dialog.alert(gt`Camera access needed`);
       return;
     }
     if (permission.granted) {
@@ -81,11 +81,11 @@ export function ConnectServiceAddScreen({
       setScanning(true);
     } else if (!permission.canAskAgain) {
       Dialog.alert(
-        gt("Camera access needed"),
-        gt("Camera access was denied for this app. Open Settings to enable it."),
+        gt`Camera access needed`,
+        gt`Camera access was denied for this app. Open Settings to enable it.`,
         [
-          { text: gt("Cancel"), style: "cancel" },
-          { text: gt("Open Settings"), onPress: () => void Linking.openSettings() },
+          { text: gt`Cancel`, style: "cancel" },
+          { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
         ],
       );
     }
@@ -95,8 +95,8 @@ export function ConnectServiceAddScreen({
     stopScan();
     if (!parseKodeConnectReference(data)) {
       Dialog.alert(
-        gt("Invalid QR code"),
-        gt("Enter a valid HTTPS service address or Connect reference."),
+        gt`Invalid QR code`,
+        gt`Enter a valid HTTPS service address or Connect reference.`,
       );
       return;
     }
@@ -108,7 +108,7 @@ export function ConnectServiceAddScreen({
     try {
       updateAddress(await Clipboard.getStringAsync());
     } catch {
-      Dialog.alert(gt("Failed to read text from the clipboard."));
+      Dialog.alert(gt`Failed to read text from the clipboard.`);
     }
     setBusy(false);
   };
@@ -148,8 +148,8 @@ export function ConnectServiceAddScreen({
     } catch {
       if (navigation.isFocused()) {
         Dialog.alert(
-          gt("Connect service request failed"),
-          gt("Check the service address, network and registered OAuth client."),
+          gt`Connect service request failed`,
+          gt`Check the service address, network and registered OAuth client.`,
         );
       }
     }
@@ -158,7 +158,7 @@ export function ConnectServiceAddScreen({
   };
 
   return (
-    <SettingsScreen title={gt("Add Connect service")}>
+    <SettingsScreen title={gt`Add Connect service`}>
       <ScreenScrollView
         nestedScrollEnabled
         contentInsetAdjustmentBehavior="automatic"
@@ -170,53 +170,51 @@ export function ConnectServiceAddScreen({
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         {!available ? (
-          <Text className="text-foreground-muted">{gt("Secure Connect storage unavailable")}</Text>
+          <Text className="text-foreground-muted">{gt`Secure Connect storage unavailable`}</Text>
         ) : review ? (
           <SettingsSection
-            title={gt("Confirm service identity")}
-            footer={gt("Only continue if these details match the service you intend to trust.")}
+            title={gt`Confirm service identity`}
+            footer={gt`Only continue if these details match the service you intend to trust.`}
           >
             <ReviewField
-              label={gt("Name")}
+              label={gt`Name`}
               value={name.trim() || (reference ? new URL(reference.origin).hostname : "")}
             />
             <View className="ml-4 border-t border-border-subtle" />
-            <ReviewField label={gt("Service address")} value={review.discovery.serviceId} />
+            <ReviewField label={gt`Service address`} value={review.discovery.serviceId} />
             <View className="ml-4 border-t border-border-subtle" />
-            <ReviewField label={gt("Issuer")} value={review.version.authentication.issuer} />
+            <ReviewField label={gt`Issuer`} value={review.version.authentication.issuer} />
             <View className="ml-4 border-t border-border-subtle" />
-            <ReviewField label={gt("Signing key")} value={review.discovery.signingIdentity.keyId} />
+            <ReviewField label={gt`Signing key`} value={review.discovery.signingIdentity.keyId} />
             {redirectUri ? (
               <>
                 <View className="ml-4 border-t border-border-subtle" />
-                <ReviewField label={gt("Redirect URI")} value={redirectUri} />
+                <ReviewField label={gt`Redirect URI`} value={redirectUri} />
               </>
             ) : null}
           </SettingsSection>
         ) : (
           <>
             <ConnectionQrScanCard
-              description={gt("Scan a Connect service or host QR code")}
+              description={gt`Scan a Connect service or host QR code`}
               cameraActive={scanning && focused}
               onScan={onScan}
               onScanPress={() => void startScan()}
             />
             {scanning ? (
-              <Button fullWidth tone="secondary" label={gt("Stop scanning")} onPress={stopScan} />
+              <Button fullWidth tone="secondary" label={gt`Stop scanning`} onPress={stopScan} />
             ) : null}
             <SettingsSection
-              title={gt("Or enter it")}
-              footer={gt(
-                "Paste the address or reference from a trusted Connect service. Verify its identity before signing in. A host reference only finds environments you can already access.",
-              )}
+              title={gt`Or enter it`}
+              footer={gt`Paste the address or reference from a trusted Connect service. Verify its identity before signing in. A host reference only finds environments you can already access.`}
             >
               <View className="gap-1 px-4 py-3">
                 <Text textRole="footnote" className="text-foreground-muted">
-                  {gt("Service address or host reference")}
+                  {gt`Service address or host reference`}
                 </Text>
                 <View className="flex-row items-center gap-2">
                   <AppTextInput
-                    accessibilityLabel={gt("Service address or host reference")}
+                    accessibilityLabel={gt`Service address or host reference`}
                     placeholder="https://connect.example.com"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -229,7 +227,7 @@ export function ConnectServiceAddScreen({
                   <Button
                     size="compact"
                     tone="secondary"
-                    label={gt("Paste")}
+                    label={gt`Paste`}
                     disabled={busy}
                     onPress={() => void paste()}
                   />
@@ -240,7 +238,7 @@ export function ConnectServiceAddScreen({
                     textRole="footnote"
                     className="text-danger-foreground"
                   >
-                    {gt("Enter a valid HTTPS service address or Connect reference.")}
+                    {gt`Enter a valid HTTPS service address or Connect reference.`}
                   </Text>
                 ) : null}
               </View>
@@ -249,13 +247,11 @@ export function ConnectServiceAddScreen({
                   <View className="ml-4 border-t border-border-subtle" />
                   <View className="gap-1 px-4 py-3">
                     <Text textRole="footnote" className="text-foreground-muted">
-                      {gt("Name (optional)")}
+                      {gt`Name (optional)`}
                     </Text>
                     <AppTextInput
-                      accessibilityLabel={gt("Name (optional)")}
-                      placeholder={
-                        reference ? new URL(reference.origin).hostname : gt("My Connect")
-                      }
+                      accessibilityLabel={gt`Name (optional)`}
+                      placeholder={reference ? new URL(reference.origin).hostname : gt`My Connect`}
                       value={name}
                       editable={!busy && !scanning}
                       onChangeText={setName}
@@ -276,20 +272,15 @@ export function ConnectServiceAddScreen({
               disabled={!reference || scanning}
               label={
                 reference?.kind === "host"
-                  ? gt("Find host")
+                  ? gt`Find host`
                   : review
-                    ? gt("Confirm and add")
-                    : gt("Review service")
+                    ? gt`Confirm and add`
+                    : gt`Review service`
               }
               onPress={() => void submit()}
             />
             {review ? (
-              <Button
-                fullWidth
-                label={gt("Back")}
-                disabled={busy}
-                onPress={() => setReview(null)}
-              />
+              <Button fullWidth label={gt`Back`} disabled={busy} onPress={() => setReview(null)} />
             ) : null}
           </View>
         ) : null}

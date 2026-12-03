@@ -121,12 +121,7 @@ function CustomLanguageServerDialog({
             {initial ? <T>Edit language server</T> : <T>Add language server</T>}
           </DialogTitle>
           <DialogDescription>
-            {gt(
-              "Run a stdio language server on {environment}. It can replace a preset for the same file extensions.",
-              {
-                environment: environmentLabel,
-              },
-            )}
+            {gt`Run a stdio language server on ${{ environment: environmentLabel }}. It can replace a preset for the same file extensions.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -218,9 +213,7 @@ function CustomLanguageServerDialog({
             </div>
             {duplicate !== undefined ? (
               <p role="alert" className="text-xs text-destructive">
-                {gt("These extensions overlap with {name}. Disable or edit that server first.", {
-                  name: duplicate,
-                })}
+                {gt`These extensions overlap with ${{ name: duplicate }}. Disable or edit that server first.`}
               </p>
             ) : !valid &&
               name.trim() &&
@@ -285,12 +278,8 @@ function LanguageServerSetupDialog({
           <DialogTitle>{server.name}</DialogTitle>
           <DialogDescription>
             {managedInstall
-              ? gt("Install this language server on {environment}.", {
-                  environment: environmentLabel,
-                })
-              : gt("Set up this language server on {environment}.", {
-                  environment: environmentLabel,
-                })}
+              ? gt`Install this language server on ${{ environment: environmentLabel }}.`
+              : gt`Set up this language server on ${{ environment: environmentLabel }}.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -313,10 +302,7 @@ function LanguageServerSetupDialog({
             <>
               <p className="text-sm text-muted-foreground">
                 {server.executable
-                  ? gt(
-                      "Install the required runtime and add {executable} to the Kode server's PATH. Then refresh the list.",
-                      { executable: server.executable },
-                    )
+                  ? gt`Install the required runtime and add ${{ executable: server.executable }} to the Kode server's PATH. Then refresh the list.`
                   : server.setup}
               </p>
               {server.npmPackage && !npmAvailable && (
@@ -407,18 +393,18 @@ function LanguageServerRow({
   const configurable = editable || (server.kind === "preset" && (server.available || !enabled));
   const installable = npmAvailable && server.npmPackage !== undefined && canManage;
   const status = !enabled
-    ? gt("Disabled")
+    ? gt`Disabled`
     : overridden
-      ? gt("Overridden")
+      ? gt`Overridden`
       : !server.available
-        ? gt("Not found")
+        ? gt`Not found`
         : server.managed
-          ? gt("Installed by Kode")
+          ? gt`Installed by Kode`
           : server.source === "bundled"
-            ? gt("Bundled")
+            ? gt`Bundled`
             : server.source === "configured"
-              ? gt("Configured", { $context: "language server executable is detected" })
-              : gt("Detected", { $context: "language server executable is detected" });
+              ? gt({ context: "language server executable is detected" })`Configured`
+              : gt({ context: "language server executable is detected" })`Detected`;
   return (
     <SettingsRow
       title={server.name}
@@ -428,7 +414,7 @@ function LanguageServerRow({
             {server.extensions.join("  ")}
           </span>
           {server.kind === "host" ? (
-            <span className="block">{gt("Defined by a host environment variable.")}</span>
+            <span className="block">{gt`Defined by a host environment variable.`}</span>
           ) : server.kind === undefined && !server.available && server.setup ? (
             <span className="block">{server.setup}</span>
           ) : server.id === "php" ? (
@@ -467,7 +453,7 @@ function LanguageServerRow({
               checked={enabled}
               onCheckedChange={onToggle}
               disabled={!canManage || busy}
-              aria-label={gt("Enable {name}", { name: server.name })}
+              aria-label={gt`Enable ${{ name: server.name }}`}
             />
           )}
           {(editable || server.managed) && (
@@ -478,7 +464,7 @@ function LanguageServerRow({
                     variant="ghost"
                     size="icon-sm"
                     disabled={!canManage || busy}
-                    aria-label={gt("Manage {name}", { name: server.name })}
+                    aria-label={gt`Manage ${{ name: server.name }}`}
                   />
                 }
               >
@@ -627,14 +613,8 @@ function EnvironmentLanguageServers({
   const remove = async (server: ReaderLanguageServerStatus) => {
     const confirmed = await requestConfirmDialog(
       server.kind === "custom"
-        ? gt("Remove {name} from {environment}? The executable itself will not be deleted.", {
-            name: server.name,
-            environment: environmentLabel,
-          })
-        : gt(
-            "Uninstall Kode's copy of {name} from {environment}? Other installations will not be affected.",
-            { name: server.name, environment: environmentLabel },
-          ),
+        ? gt`Remove ${{ name: server.name }} from ${{ environment: environmentLabel }}? The executable itself will not be deleted.`
+        : gt`Uninstall Kode's copy of ${{ name: server.name }} from ${{ environment: environmentLabel }}? Other installations will not be affected.`,
       { variant: "destructive" },
     );
     if (!confirmed) return;
@@ -681,9 +661,7 @@ function EnvironmentLanguageServers({
     <>
       <SettingsRow
         title={environmentLabel}
-        description={gt(
-          "Language servers run on the machine that holds your files. Configure each environment independently.",
-        )}
+        description={gt`Language servers run on the machine that holds your files. Configure each environment independently.`}
         control={
           <div className="flex flex-wrap items-center gap-2">
             {environments.length > 1 && (
@@ -696,7 +674,7 @@ function EnvironmentLanguageServers({
                 }}
                 disabled={busy}
               >
-                <SelectTrigger size="sm" className="w-auto max-w-48" aria-label={gt("Environment")}>
+                <SelectTrigger size="sm" className="w-auto max-w-48" aria-label={gt`Environment`}>
                   <SelectValue>{environmentLabel}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
@@ -723,12 +701,12 @@ function EnvironmentLanguageServers({
       {!connected || !supported || !canRead || !status.data ? (
         <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4" role="status">
           {!connected
-            ? gt("Reconnect this environment to check its language servers.")
+            ? gt`Reconnect this environment to check its language servers.`
             : !supported
-              ? gt("Update the host to discover language servers.")
+              ? gt`Update the host to discover language servers.`
               : !canRead
-                ? gt("This connection cannot read language server status.")
-                : (status.error ?? gt("Checking language servers…"))}
+                ? gt`This connection cannot read language server status.`
+                : (status.error ?? gt`Checking language servers…`)}
         </p>
       ) : (
         <>

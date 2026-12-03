@@ -55,18 +55,18 @@ export function SelectionExcerptSheet(
         <ListSection>
           <ListActionRow
             icon="doc.on.doc"
-            label={gt("Copy quote")}
+            label={gt`Copy quote`}
             onPress={() => copyTextWithHaptic(text)}
           />
           <ListActionRow
             icon="doc.text"
-            label={gt("Copy context")}
+            label={gt`Copy context`}
             onPress={() => copyTextWithHaptic(`\n${props.source}\n`)}
           />
           {props.onRemove ? (
             <ListActionRow
               icon="trash"
-              label={gt("Remove from draft")}
+              label={gt`Remove from draft`}
               tone="danger"
               onPress={props.onRemove}
             />

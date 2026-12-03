@@ -4,7 +4,7 @@ import { reviewEnvironment } from "~/state/review";
 import { vcsEnvironment } from "~/state/vcs";
 import { useAtomValue } from "@effect/atom-react";
 import { workingTreeRevision, workspaceSaveCount } from "~/state/workspaceSaves";
-import { revisionedQuery } from "~/state/revisionedQuery";
+import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 
 export function useReaderChanges(
   environmentId: EnvironmentId,

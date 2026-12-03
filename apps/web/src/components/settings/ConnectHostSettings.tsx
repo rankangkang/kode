@@ -42,7 +42,7 @@ function HostReferenceCard({ reference }: { readonly reference: string }) {
             size={132}
             level="M"
             marginSize={4}
-            title={gt("Host reference QR code")}
+            title={gt`Host reference QR code`}
           />
           <div className="min-w-48 flex-1 space-y-2">
             <p className="text-xs text-muted-foreground">
@@ -54,7 +54,7 @@ function HostReferenceCard({ reference }: { readonly reference: string }) {
             <Input
               readOnly
               value={reference}
-              aria-label={gt("Host reference")}
+              aria-label={gt`Host reference`}
               onFocus={(event) => event.currentTarget.select()}
             />
             <Button
@@ -62,8 +62,8 @@ function HostReferenceCard({ reference }: { readonly reference: string }) {
               variant="outline"
               onClick={() =>
                 void writeTextToClipboard(reference).then(
-                  () => toastManager.add({ type: "success", title: gt("Link copied") }),
-                  () => toastManager.add({ type: "error", title: gt("Could not copy link") }),
+                  () => toastManager.add({ type: "success", title: gt`Link copied` }),
+                  () => toastManager.add({ type: "error", title: gt`Could not copy link` }),
                 )
               }
             >
@@ -177,11 +177,8 @@ export function ConnectHostSettings({
     } catch (error) {
       toastManager.add({
         type: "error",
-        title: gt("Connect host operation failed"),
-        description: connectHostErrorMessage(
-          error,
-          gt("Refresh the binding status and try again."),
-        ),
+        title: gt`Connect host operation failed`,
+        description: connectHostErrorMessage(error, gt`Refresh the binding status and try again.`),
       });
     }
     setBusy(false);
@@ -191,22 +188,22 @@ export function ConnectHostSettings({
   return (
     <>
       <SettingsRow
-        title={gt("Kode Connect V1 host binding")}
+        title={gt`Kode Connect V1 host binding`}
         description={
           state?.officialBound
-            ? gt("This host is linked to T3 Connect. Unlink it before choosing another service.")
+            ? gt`This host is linked to T3 Connect. Unlink it before choosing another service.`
             : state?.connectAllowed === false
-              ? gt("Connect is disabled by the host's administrator.")
+              ? gt`Connect is disabled by the host's administrator.`
               : link
-                ? gt("Current binding: {state}", {
+                ? gt`Current binding: ${{
                     state:
                       link.state === "active"
-                        ? gt("Active")
+                        ? gt`Active`
                         : link.state === "pending"
-                          ? gt("Pending")
-                          : gt("Revoked"),
-                  })
-                : gt("Share this host through a trusted Connect service.")
+                          ? gt`Pending`
+                          : gt`Revoked`,
+                  }}`
+                : gt`Share this host through a trusted Connect service.`
         }
         control={
           <Button size="xs" variant="outline" disabled={busy} onClick={() => refresh()}>
@@ -216,7 +213,7 @@ export function ConnectHostSettings({
       >
         {state === null ? (
           <p className="px-4 pb-3 text-xs text-muted-foreground">
-            {status._tag === "Failure" ? gt("Could not read the host binding.") : gt("Checking")}
+            {status._tag === "Failure" ? gt`Could not read the host binding.` : gt`Checking`}
           </p>
         ) : (
           <div className="space-y-3 px-4 pb-3">
@@ -382,11 +379,11 @@ export function ConnectHostSettings({
       </SettingsRow>
       {link?.state === "active" && config.settings.requireConnectDeviceApproval !== undefined ? (
         <SettingsRow
-          title={gt("Require approval for new devices")}
+          title={gt`Require approval for new devices`}
           description={
             link.binding.hostTunnelUrl
-              ? gt("A relayed host always requires local device approval.")
-              : gt("Approve new Connect devices on the host before they can connect.")
+              ? gt`A relayed host always requires local device approval.`
+              : gt`Approve new Connect devices on the host before they can connect.`
           }
           control={
             <Switch

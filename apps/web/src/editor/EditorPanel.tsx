@@ -85,7 +85,7 @@ export function EditorPanel(props: EditorPanelProps) {
   return (
     <div className="flex flex-1 items-center justify-center p-4 text-center text-sm text-muted-foreground">
       <p role="status">
-        {config === null ? gt("Loading Editor…") : gt("Update the host to use Editor.")}
+        {config === null ? gt`Loading Editor…` : gt`Update the host to use Editor.`}
       </p>
     </div>
   );
@@ -431,7 +431,7 @@ function EditorWorkspacePanel(
       ) {
         toastManager.add({
           type: "info",
-          title: gt("Save or discard the affected editor drafts first."),
+          title: gt`Save or discard the affected editor drafts first.`,
         });
         return false;
       }
@@ -451,7 +451,7 @@ function EditorWorkspacePanel(
     const copied = await writeTextToClipboard(location.path).catch(() => false);
     toastManager.add({
       type: copied ? "success" : "error",
-      title: copied ? gt("Copied relative path") : gt("Unable to copy path"),
+      title: copied ? gt`Copied relative path` : gt`Unable to copy path`,
     });
   };
   const navigatorMode = referencesVisible && symbolResults ? "references" : workspace.mode;
@@ -589,10 +589,7 @@ function EditorWorkspacePanel(
                 </div>
                 {currentCursor && (
                   <span className="shrink-0 tabular-nums">
-                    {gt("Ln {line}, Col {column}", {
-                      line: currentCursor.line,
-                      column: currentCursor.column,
-                    })}
+                    {gt`Ln ${{ line: currentCursor.line }}, Col ${{ column: currentCursor.column }}`}
                   </span>
                 )}
               </div>
@@ -616,12 +613,12 @@ function EditorWorkspacePanel(
                   } as CSSProperties)
                 : undefined
             }
-            aria-label={gt("Editor sidebar")}
+            aria-label={gt`Editor sidebar`}
           >
             {location && (
               <RightPanelResizeHandle
                 handlers={navigatorWidth.handlers}
-                label={gt("Editor sidebar")}
+                label={gt`Editor sidebar`}
                 tabIndex={0}
                 aria-valuenow={navigatorWidth.width}
                 aria-valuemin={180}
@@ -659,7 +656,7 @@ function EditorWorkspacePanel(
                     }}
                   >
                     <FolderTreeIcon aria-hidden="true" className="size-3 shrink-0" />
-                    <span className="truncate">{gt("Files")}</span>
+                    <span className="truncate">{gt`Files`}</span>
                   </button>
                   <button
                     type="button"
@@ -675,14 +672,14 @@ function EditorWorkspacePanel(
                     }}
                   >
                     <SearchIcon aria-hidden="true" className="size-3 shrink-0" />
-                    <span className="truncate">{gt("Search")}</span>
+                    <span className="truncate">{gt`Search`}</span>
                   </button>
                 </div>
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={gt("Close editor sidebar")}
-                  title={gt("Close editor sidebar")}
+                  aria-label={gt`Close editor sidebar`}
+                  title={gt`Close editor sidebar`}
                   onClick={dismissNavigator}
                 >
                   <XIcon />

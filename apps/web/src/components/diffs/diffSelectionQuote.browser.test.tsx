@@ -56,7 +56,7 @@ it.each(["split", "unified"] as const)(
           sectionId: "selection:unstaged",
           filePath: "notes.txt",
           selection: expect.objectContaining({ start: 2, end: 2, side: "deletions" }),
-          diff: "@@ -2,1 +0,0 @@\n-before",
+          diff: "@@ -2,1 +1,0 @@\n-before",
           text: "",
         }),
       }),

@@ -48,8 +48,8 @@ export function WorkspaceFileCloseDialogHost() {
         <AlertDialogHeader>
           <AlertDialogTitle>
             {targets.length === 1
-              ? gt("Save changes to {file}?", { file: targets[0]!.relativePath })
-              : gt("Save changes to the following files?")}
+              ? gt`Save changes to ${{ file: targets[0]!.relativePath }}?`
+              : gt`Save changes to the following files?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {targets.length > 1 && (

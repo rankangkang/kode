@@ -50,10 +50,10 @@ export function EditorBlame(props: {
   return (
     <SharedTooltipTrigger
       render={<span className="flex min-w-0 max-w-80 shrink items-center gap-1.5" />}
-      label={uncommitted ? gt("Uncommitted line") : description}
+      label={uncommitted ? gt`Uncommitted line` : description}
     >
       <GitCommitHorizontalIcon aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="truncate">{uncommitted ? gt("Uncommitted line") : description}</span>
+      <span className="truncate">{uncommitted ? gt`Uncommitted line` : description}</span>
     </SharedTooltipTrigger>
   );
 }

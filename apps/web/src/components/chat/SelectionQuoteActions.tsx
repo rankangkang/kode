@@ -57,14 +57,14 @@ export function SelectionQuoteButton({
       size="xs"
       variant="glass"
       data-selection-quote-action
-      aria-label={gt("Add to chat")}
+      aria-label={gt`Add to chat`}
       className="fixed z-50 max-w-[calc(100vw-1rem)]"
       style={{ left: position.x, top: position.y }}
       onPointerDown={(event) => event.preventDefault()}
       onClick={onAdd}
     >
       <QuoteIcon aria-hidden="true" className="size-3.5" />
-      {gt("Add to chat")}
+      {gt`Add to chat`}
       {shortcut ? <span className="text-2xs text-muted-foreground">{shortcut}</span> : null}
     </Button>,
     document.body,
@@ -155,11 +155,9 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
     const menuShortcut = shortcutLabelForCommand(keybindings, "composer.addSelection", {
       context: readShortcutContext(target),
     });
-    return menuShortcut
-      ? gt("Add to chat ({shortcut})", { shortcut: menuShortcut })
-      : gt("Add to chat");
+    return menuShortcut ? gt`Add to chat (${{ shortcut: menuShortcut }})` : gt`Add to chat`;
   });
-  const copyLabel = useStableCallback(() => gt("Copy"));
+  const copyLabel = useStableCallback(() => gt`Copy`);
 
   // A chat can have many mounted timeline rows. Observe gestures once, not once per row.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observe live selection and native menus in the owning workspace

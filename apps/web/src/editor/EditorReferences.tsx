@@ -1,5 +1,5 @@
 import type { EnvironmentId, ReaderLocation, ReaderQueryKind } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { n, plural, part, T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon";
@@ -51,17 +51,17 @@ export function EditorReferences(props: EditorReferencesProps) {
   }
   const kind =
     results.kind === "callers"
-      ? gt("Callers")
+      ? gt`Callers`
       : results.kind === "definition"
-        ? gt("Definitions")
+        ? gt`Definitions`
         : results.kind === "implementation"
-          ? gt("Implementations")
+          ? gt`Implementations`
           : results.kind === "typeDefinition"
-            ? gt("Type definitions")
-            : gt("References");
+            ? gt`Type definitions`
+            : gt`References`;
   const title =
     results.symbol && results.kind === "references"
-      ? gt("References to {symbol}", { symbol: results.symbol })
+      ? gt`References to ${{ symbol: results.symbol }}`
       : [kind, results.symbol].filter(Boolean).join(" ");
   const groups = [...grouped].sort(([a], [b]) => a.localeCompare(b));
   const counts = { count: seen.size, files: grouped.size };
@@ -82,8 +82,8 @@ export function EditorReferences(props: EditorReferencesProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Refresh results")}
-          title={gt("Refresh results")}
+          aria-label={gt`Refresh results`}
+          title={gt`Refresh results`}
           disabled={results.pending}
           onClick={props.onRefresh}
         >
@@ -92,8 +92,8 @@ export function EditorReferences(props: EditorReferencesProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Close editor sidebar")}
-          title={gt("Close editor sidebar")}
+          aria-label={gt`Close editor sidebar`}
+          title={gt`Close editor sidebar`}
           onClick={props.onClose}
         >
           <XIcon />
@@ -111,14 +111,8 @@ export function EditorReferences(props: EditorReferencesProps) {
         ) : (
           (results.error ??
           (results.kind === "references"
-            ? gt(
-                "{count, plural, one {{count} reference} other {{count} references}} in {files, plural, one {{files} file} other {{files} files}}",
-                counts,
-              )
-            : gt(
-                "{count, plural, one {# match} other {# matches}} in {files, plural, one {# file} other {# files}}",
-                counts,
-              )))
+            ? gt`${plural({ count: counts.count }, { one: part`${{ count: counts.count }} reference`, other: part`${{ count: counts.count }} references` })} in ${plural({ files: counts.files }, { one: part`${{ files: counts.files }} file`, other: part`${{ files: counts.files }} files` })}`
+            : gt`${plural({ count: counts.count }, { one: part`${n} match`, other: part`${n} matches` })} in ${plural({ files: counts.files }, { one: part`${n} file`, other: part`${n} files` })}`))
         )}
       </p>
       <div className="min-h-0 flex-1 overflow-auto px-1.5 pb-2">
@@ -223,14 +217,14 @@ function ReferenceGroup(props: {
                 key={locationKey(match)}
                 type="button"
                 aria-current={selected ? "location" : undefined}
-                aria-label={gt("Go to line {line}", { line: match.line })}
+                aria-label={gt`Go to line ${{ line: match.line }}`}
                 className="flex min-h-7 w-full min-w-0 cursor-pointer items-center rounded-md px-1.5 text-start font-mono text-xs hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=location]:bg-accent"
                 onClick={() => props.onOpen(match)}
               >
                 <span className="min-w-0 truncate whitespace-pre">
                   {line === undefined ? (
                     match.label === match.path ? (
-                      gt("Go to line {line}", { line: match.line })
+                      gt`Go to line ${{ line: match.line }}`
                     ) : (
                       match.label
                     )

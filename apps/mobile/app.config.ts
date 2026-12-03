@@ -248,7 +248,7 @@ const config: ExpoConfig = {
   description: "An unofficial fork of T3 Code, not affiliated with T3 Tools, Inc.",
   platforms: ["ios", "android"],
   scheme: [variant.scheme, connectScheme],
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.4.0",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.4.1",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,

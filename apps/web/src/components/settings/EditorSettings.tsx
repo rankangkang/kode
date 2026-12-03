@@ -26,22 +26,22 @@ export function EditorSettingsPanel() {
   const editing = [
     {
       key: "autoSave",
-      label: gt("Auto save"),
-      description: gt("Automatically save edits to the workspace."),
+      label: gt`Auto save`,
+      description: gt`Automatically save edits to the workspace.`,
     },
     {
       key: "formatOnSave",
-      label: gt("Format on save"),
-      description: gt("Format supported files before saving."),
+      label: gt`Format on save`,
+      description: gt`Format supported files before saving.`,
     },
-    { key: "lineNumbers", label: gt("Line numbers") },
-    { key: "wordWrap", label: gt("Word wrap") },
-    { key: "gitBlame", label: gt("Git blame") },
-    { key: "tabCompletion", label: gt("Tab completion") },
+    { key: "lineNumbers", label: gt`Line numbers` },
+    { key: "wordWrap", label: gt`Word wrap` },
+    { key: "gitBlame", label: gt`Git blame` },
+    { key: "tabCompletion", label: gt`Tab completion` },
     {
       key: "languageTools",
-      label: gt("Language tools"),
-      description: gt("Enable language intelligence in Editor."),
+      label: gt`Language tools`,
+      description: gt`Enable language intelligence in Editor.`,
     },
   ] as const;
 

@@ -30,6 +30,7 @@ git merge --no-ff --no-commit upstream/main
 
 Resolve conflicts on the sync branch and stage the resolved files. Check for remaining conflicts with `git diff --name-only --diff-filter=U`. To abandon an in-progress merge, run `git merge --abort` on the sync branch.
 
+- Keep migration IDs already shipped in Kode stable. If upstream reuses an ID, append the incoming migrations after Kode's last ID and update their importers and test fixtures.
 - Merge translation catalogs by key. Keep upstream additions, edits, and removals alongside Kode's brand strings. Follow the [i18n guide](../internals/14_i18n.md#regenerating-catalogs) to regenerate catalogs if source strings change during conflict resolution.
 - Review `git diff --cached upstream/main` for Kode's app name, icons, application IDs, local macOS signing, release configuration, SSH runtime home and product marker, and fork attribution.
 - Follow the [client verification guidance](../../AGENTS.md#verifying) for user-visible changes.
@@ -40,7 +41,7 @@ git commit -m "chore: sync T3 Code upstream into Kode" &&
 vp run check:changed
 ```
 
-If browser tests report a missing Chromium executable, install it with `node apps/web/node_modules/playwright/cli.js install --only-shell chromium`. On macOS, run tests with `TMPDIR` on a case-sensitive volume if the Linux icon tests collapse filenames that differ only by case.
+If browser tests report a missing Chromium executable, install it with `node apps/web/node_modules/playwright/cli.js install --only-shell chromium`. On macOS, run tests with `TMPDIR` on a case-sensitive APFS volume if the Linux icon tests collapse filenames that differ only by case. APFS also preserves sparse files and subsecond timestamps used by server tests.
 
 ## Publish
 

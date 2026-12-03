@@ -24,7 +24,7 @@ function VersionTitle({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not copy version"),
+          title: gt`Could not copy version`,
           description: error.message,
         }),
       );
@@ -39,7 +39,7 @@ function VersionTitle({
           render={
             <InlineButton
               tone="muted"
-              aria-label={gt("Copy version {version}", { version })}
+              aria-label={gt`Copy version ${{ version }}`}
               onClick={() => copyToClipboard(version, undefined)}
             >
               {version}

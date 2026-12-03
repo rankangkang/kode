@@ -25,13 +25,11 @@ export function KodeChatPanelLayoutSettings({
     <>
       <SettingsRow
         {...searchableSetting("chat-panel-position")}
-        description={gt(
-          "Dock browser, files, diffs, and other chat panel tabs beside or above/below the conversation.",
-        )}
+        description={gt`Dock browser, files, diffs, and other chat panel tabs beside or above/below the conversation.`}
         resetAction={
           settings.chatPanelPosition !== DEFAULT_UNIFIED_SETTINGS.chatPanelPosition ? (
             <SettingResetButton
-              ariaLabel={gt("Reset chat panel position to default")}
+              ariaLabel={gt`Reset chat panel position to default`}
               onClick={() =>
                 updateSettings({ chatPanelPosition: DEFAULT_UNIFIED_SETTINGS.chatPanelPosition })
               }
@@ -50,7 +48,7 @@ export function KodeChatPanelLayoutSettings({
               <SelectTrigger
                 size="sm"
                 className="w-full min-w-0"
-                aria-label={gt("Chat panel position")}
+                aria-label={gt`Chat panel position`}
               >
                 <SelectValue>
                   {m(CHAT_PANEL_POSITION_LABELS[settings.chatPanelPosition])}
@@ -69,14 +67,12 @@ export function KodeChatPanelLayoutSettings({
       />
       <SettingsRow
         {...searchableSetting("stacked-thread-sidebar-chat-only")}
-        description={gt(
-          "In a top or bottom split, keep the thread sidebar beside the chat and give the panel the full window width.",
-        )}
+        description={gt`In a top or bottom split, keep the thread sidebar beside the chat and give the panel the full window width.`}
         resetAction={
           settings.stackedThreadSidebarChatOnly !==
           DEFAULT_UNIFIED_SETTINGS.stackedThreadSidebarChatOnly ? (
             <SettingResetButton
-              ariaLabel={gt("Reset thread sidebar scope to default")}
+              ariaLabel={gt`Reset thread sidebar scope to default`}
               onClick={() =>
                 updateSettings({
                   stackedThreadSidebarChatOnly:
@@ -89,7 +85,7 @@ export function KodeChatPanelLayoutSettings({
         control={
           <Switch
             checked={settings.stackedThreadSidebarChatOnly}
-            aria-label={gt("Thread sidebar in chat only")}
+            aria-label={gt`Thread sidebar in chat only`}
             onCheckedChange={(checked) =>
               updateSettings({ stackedThreadSidebarChatOnly: Boolean(checked) })
             }

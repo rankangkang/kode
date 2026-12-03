@@ -111,8 +111,8 @@ export function ConnectHostSettings({
       await action();
     } catch (error) {
       Alert.alert(
-        gt("Connect host operation failed"),
-        connectHostErrorMessage(error, gt("Refresh the binding status and try again.")),
+        gt`Connect host operation failed`,
+        connectHostErrorMessage(error, gt`Refresh the binding status and try again.`),
       );
     }
     setBusy(false);
@@ -120,28 +120,28 @@ export function ConnectHostSettings({
     refresh();
   };
   return (
-    <SettingsSection title={gt("Kode Connect V1 host binding")}>
+    <SettingsSection title={gt`Kode Connect V1 host binding`}>
       <View className="gap-3 px-4 py-3">
         <Text className="text-sm text-foreground-muted">
           {state?.officialBound
-            ? gt("This host is linked to T3 Connect. Unlink it before choosing another service.")
+            ? gt`This host is linked to T3 Connect. Unlink it before choosing another service.`
             : state?.connectAllowed === false
-              ? gt("Connect is disabled by the host's administrator.")
+              ? gt`Connect is disabled by the host's administrator.`
               : link
-                ? gt("Current binding: {state}", {
+                ? gt`Current binding: ${{
                     state:
                       link.state === "active"
-                        ? gt("Active")
+                        ? gt`Active`
                         : link.state === "pending"
-                          ? gt("Pending")
-                          : gt("Revoked"),
-                  })
-                : gt("Share this host through a trusted Connect service.")}
+                          ? gt`Pending`
+                          : gt`Revoked`,
+                  }}`
+                : gt`Share this host through a trusted Connect service.`}
         </Text>
-        <Button size="compact" label={gt("Refresh")} disabled={busy} onPress={() => refresh()} />
+        <Button size="compact" label={gt`Refresh`} disabled={busy} onPress={() => refresh()} />
         {state === null ? (
           <Text className="text-sm text-foreground-muted">
-            {status._tag === "Failure" ? gt("Could not read the host binding.") : gt("Checking")}
+            {status._tag === "Failure" ? gt`Could not read the host binding.` : gt`Checking`}
           </Text>
         ) : (
           <>
@@ -160,7 +160,7 @@ export function ConnectHostSettings({
                   <Button
                     size="compact"
                     disabled={busy}
-                    label={link.state === "revoked" ? gt("Retry remote unlink") : gt("Unlink host")}
+                    label={link.state === "revoked" ? gt`Retry remote unlink` : gt`Unlink host`}
                     onPress={() =>
                       void run(async () => {
                         const result = await runConnectCommand(connectHost.unlink, {
@@ -169,9 +169,7 @@ export function ConnectHostSettings({
                         });
                         if (!result.remoteConfirmed)
                           Alert.alert(
-                            gt(
-                              "Local access is revoked. Remote confirmation may still be pending; retry while signed in to the owning service.",
-                            ),
+                            gt`Local access is revoked. Remote confirmation may still be pending; retry while signed in to the owning service.`,
                           );
                       })
                     }
@@ -179,9 +177,7 @@ export function ConnectHostSettings({
                 ) : null}
                 {link.state === "revoked" ? (
                   <Text className="text-sm text-foreground-muted">
-                    {gt(
-                      "Local access is revoked. Remote confirmation may still be pending; retry while signed in to the owning service.",
-                    )}
+                    {gt`Local access is revoked. Remote confirmation may still be pending; retry while signed in to the owning service.`}
                   </Text>
                 ) : null}
               </View>
@@ -195,8 +191,8 @@ export function ConnectHostSettings({
                 {instances.length === 0 ? (
                   <Text className="text-sm text-foreground-muted">
                     {signedIn.length > 0
-                      ? gt("None of your signed-in services can share hosts.")
-                      : gt("Sign in to a Connect service in Environments first.")}
+                      ? gt`None of your signed-in services can share hosts.`
+                      : gt`Sign in to a Connect service in Environments first.`}
                   </Text>
                 ) : (
                   <View className="flex-row flex-wrap gap-2">
@@ -219,18 +215,16 @@ export function ConnectHostSettings({
                   <>
                     {usesServiceEndpoint ? (
                       <Text className="text-sm text-foreground-muted">
-                        {gt(
-                          "The Connect service will assign an endpoint for this host. New devices must be approved on this host.",
-                        )}
+                        {gt`The Connect service will assign an endpoint for this host. New devices must be approved on this host.`}
                       </Text>
                     ) : (
                       <>
                         <Text className="text-sm text-foreground-muted">
-                          {gt("Approved host HTTPS origin")}
+                          {gt`Approved host HTTPS origin`}
                         </Text>
                         <AppTextInput
                           className="rounded-xl bg-subtle px-3 py-2 text-foreground"
-                          accessibilityLabel={gt("Approved host HTTPS origin")}
+                          accessibilityLabel={gt`Approved host HTTPS origin`}
                           placeholder="https://host.example.com"
                           value={endpoint}
                           autoCapitalize="none"
@@ -246,7 +240,7 @@ export function ConnectHostSettings({
                     {confirming ? (
                       <View className="gap-1">
                         <Text className="font-t3-medium text-foreground">
-                          {gt("Confirm host binding")}
+                          {gt`Confirm host binding`}
                         </Text>
                         <Text selectable className="text-sm text-foreground-muted">
                           {selected.serviceId} · {selected.account?.subject}
@@ -265,7 +259,7 @@ export function ConnectHostSettings({
                       size="compact"
                       tone="primary"
                       disabled={busy || (!usesServiceEndpoint && !normalizedEndpoint)}
-                      label={confirming ? gt("Confirm binding") : gt("Review host binding")}
+                      label={confirming ? gt`Confirm binding` : gt`Review host binding`}
                       onPress={() => {
                         if (!usesServiceEndpoint && !normalizedEndpoint) return;
                         if (!confirming) {
@@ -298,11 +292,11 @@ export function ConnectHostSettings({
       {link?.state === "active" && config.settings.requireConnectDeviceApproval !== undefined ? (
         <SettingsSwitchRow
           icon="exclamationmark.shield"
-          label={gt("Require approval for new devices")}
+          label={gt`Require approval for new devices`}
           subtitle={
             link.binding.hostTunnelUrl
-              ? gt("A relayed host always requires local device approval.")
-              : gt("Approve new Connect devices on the host before they can connect.")
+              ? gt`A relayed host always requires local device approval.`
+              : gt`Approve new Connect devices on the host before they can connect.`
           }
           value={!!link.binding.hostTunnelUrl || config.settings.requireConnectDeviceApproval}
           disabled={

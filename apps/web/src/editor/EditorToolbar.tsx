@@ -75,12 +75,12 @@ export function EditorToolbar(props: EditorToolbarProps) {
   const sidebarOpen = props.filesVisible || props.searchVisible || props.referencesVisible;
   const SidebarIcon = sidebarOpen ? PanelRightCloseIcon : PanelRightOpenIcon;
   const menuOptions = [
-    { key: "lineNumbers", label: gt("Line numbers"), disabled: !props.canConfigureEditor },
-    { key: "wordWrap", label: gt("Word wrap"), disabled: !props.canConfigureEditor },
-    { key: "gitBlame", label: gt("Git blame"), disabled: false },
-    { key: "autoSave", label: gt("Auto save"), disabled: false },
-    { key: "formatOnSave", label: gt("Format on save"), disabled: !props.canFormat },
-    { key: "tabCompletion", label: gt("Tab completion"), disabled: !props.canConfigureEditor },
+    { key: "lineNumbers", label: gt`Line numbers`, disabled: !props.canConfigureEditor },
+    { key: "wordWrap", label: gt`Word wrap`, disabled: !props.canConfigureEditor },
+    { key: "gitBlame", label: gt`Git blame`, disabled: false },
+    { key: "autoSave", label: gt`Auto save`, disabled: false },
+    { key: "formatOnSave", label: gt`Format on save`, disabled: !props.canFormat },
+    { key: "tabCompletion", label: gt`Tab completion`, disabled: !props.canConfigureEditor },
   ] as const;
 
   return (
@@ -89,8 +89,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Go back")}
-          title={gt("Go back")}
+          aria-label={gt`Go back`}
+          title={gt`Go back`}
           disabled={!props.canGoBack}
           onClick={() => props.onHistory("back")}
         >
@@ -99,8 +99,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Go forward")}
-          title={gt("Go forward")}
+          aria-label={gt`Go forward`}
+          title={gt`Go forward`}
           disabled={!props.canGoForward}
           onClick={() => props.onHistory("forward")}
         >
@@ -110,7 +110,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
       {props.tabs.length > 0 ? (
         <div
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          aria-label={gt("Open files")}
+          aria-label={gt`Open files`}
         >
           {props.tabs.map((tab) => {
             const key = editorTabKey(tab);
@@ -154,12 +154,12 @@ export function EditorToolbar(props: EditorToolbarProps) {
                   )}
                 >
                   <PanelTabCloseButton
-                    label={gt("Close {file}", { file: name })}
+                    label={gt`Close ${{ file: name }}`}
                     onClick={() => props.onCloseTab(tab)}
                   >
                     {pending ? (
                       <span
-                        aria-label={gt("Unsaved changes")}
+                        aria-label={gt`Unsaved changes`}
                         className="size-1.5 rounded-full bg-primary"
                       />
                     ) : (
@@ -181,8 +181,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Diff view")}
-            title={gt("Diff view")}
+            aria-label={gt`Diff view`}
+            title={gt`Diff view`}
             aria-pressed={props.comparing}
             onClick={props.onCompare}
           >
@@ -192,8 +192,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Search project contents")}
-          title={gt("Search project contents")}
+          aria-label={gt`Search project contents`}
+          title={gt`Search project contents`}
           aria-pressed={props.searchVisible}
           onClick={props.onSearch}
         >
@@ -205,8 +205,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Editor actions and preferences")}
-                title={gt("Editor actions and preferences")}
+                aria-label={gt`Editor actions and preferences`}
+                title={gt`Editor actions and preferences`}
               />
             }
           >
@@ -278,8 +278,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={sidebarOpen ? gt("Close editor sidebar") : gt("Open editor sidebar")}
-          title={sidebarOpen ? gt("Close editor sidebar") : gt("Open editor sidebar")}
+          aria-label={sidebarOpen ? gt`Close editor sidebar` : gt`Open editor sidebar`}
+          title={sidebarOpen ? gt`Close editor sidebar` : gt`Open editor sidebar`}
           aria-pressed={sidebarOpen}
           onClick={props.onToggleSidebar}
         >
@@ -306,7 +306,7 @@ export function EditorBreadcrumbBar(props: EditorBreadcrumbBarProps) {
   return (
     <div className="flex h-7 min-w-0 shrink-0 items-center gap-2 border-b border-border/30 bg-background px-3 text-2xs text-muted-foreground">
       <nav
-        aria-label={gt("File path")}
+        aria-label={gt`File path`}
         className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden whitespace-nowrap"
       >
         {segments.slice(0, -1).map((segment, index, folders) => {

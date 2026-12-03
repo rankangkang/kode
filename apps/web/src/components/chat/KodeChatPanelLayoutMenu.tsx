@@ -27,7 +27,7 @@ export function ChatPanelPositionMenu({ position }: { position: ChatPanelPositio
   const gt = useGT();
   const messages = useMessages();
   const chatOnlySidebar = useClientSettings((settings) => settings.stackedThreadSidebarChatOnly);
-  const label = gt("Chat panel position");
+  const label = gt`Chat panel position`;
   return (
     <Menu>
       <SharedTooltipTrigger
@@ -72,7 +72,7 @@ export function ChatPanelPositionMenu({ position }: { position: ChatPanelPositio
                 void updateClientSettings({ stackedThreadSidebarChatOnly: checked })
               }
             >
-              {gt("Thread sidebar in chat only")}
+              {gt`Thread sidebar in chat only`}
             </MenuCheckboxItem>
           </>
         ) : null}

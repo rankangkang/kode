@@ -165,11 +165,11 @@ function RefreshFilesButton(props: { isPending: boolean; onRefresh: () => void }
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label={gt("Refresh workspace files")}
+          aria-label={gt`Refresh workspace files`}
           onClick={props.onRefresh}
         />
       }
-      label={props.isPending ? gt("Refreshing…") : gt("Refresh files")}
+      label={props.isPending ? gt`Refreshing…` : gt`Refresh files`}
     >
       <RefreshIcon refreshing={props.isPending} />
     </SharedTooltipTrigger>
@@ -199,7 +199,7 @@ function FileSearchField({
         size="sm"
         value={props.value}
         aria-label={props.ariaLabel}
-        placeholder={gt("Search files")}
+        placeholder={gt`Search files`}
         data-workspace-focus-default
         spellCheck={false}
         onChange={(event) => props.onValueChange(event.target.value)}
@@ -334,8 +334,8 @@ export default function FileBrowserPanel({
   const showMutationError = (cause: unknown) => {
     toastManager.add({
       type: "error",
-      title: gt("An error occurred."),
-      description: thrownErrorMessage(cause, m) ?? gt("An error occurred."),
+      title: gt`An error occurred.`,
+      description: thrownErrorMessage(cause, m) ?? gt`An error occurred.`,
     });
   };
 
@@ -415,7 +415,7 @@ export default function FileBrowserPanel({
 
   const deleteEntry = async (relativePath: string, kind: ProjectEntry["kind"]) => {
     if (canChangeEntry?.(relativePath) === false) return;
-    const message = gt("Delete {name}?", { name: relativePath });
+    const message = gt`Delete ${{ name: relativePath }}?`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -503,38 +503,38 @@ export default function FileBrowserPanel({
           ? [
               {
                 id: "new-file" as const,
-                label: gt("New file"),
+                label: gt`New file`,
                 separatorBefore: fileMenuItems.length === 0,
               },
-              { id: "new-folder" as const, label: gt("Add folder") },
+              { id: "new-folder" as const, label: gt`Add folder` },
             ]
           : [];
       const pathMenuItems = cursorContextMenu
         ? [
-            { id: "copy-path" as const, label: gt("Copy path"), separatorBefore: true },
-            { id: "copy-relative-path" as const, label: gt("Copy relative path") },
+            { id: "copy-path" as const, label: gt`Copy path`, separatorBefore: true },
+            { id: "copy-relative-path" as const, label: gt`Copy relative path` },
           ]
         : [];
       const entryMenuItems = entryActionsEnabled
         ? cursorContextMenu
           ? [
-              { id: "cut-entry" as const, label: gt("Cut"), separatorBefore: true },
-              { id: "copy-entry" as const, label: gt("Copy") },
+              { id: "cut-entry" as const, label: gt`Cut`, separatorBefore: true },
+              { id: "copy-entry" as const, label: gt`Copy` },
               ...(canPaste
-                ? [{ id: "paste-entry" as const, label: gt("Paste") }]
-                : [{ id: "paste-entry" as const, label: gt("Paste"), disabled: true }]),
-              { id: "rename-entry" as const, label: gt("Rename") },
-              { id: "delete-entry" as const, label: gt("Delete") },
+                ? [{ id: "paste-entry" as const, label: gt`Paste` }]
+                : [{ id: "paste-entry" as const, label: gt`Paste`, disabled: true }]),
+              { id: "rename-entry" as const, label: gt`Rename` },
+              { id: "delete-entry" as const, label: gt`Delete` },
             ]
           : [
-              { id: "new-file" as const, label: gt("New file") },
-              { id: "new-folder" as const, label: gt("Add folder") },
-              { id: "rename-entry" as const, label: gt("Rename") },
-              { id: "delete-entry" as const, label: gt("Delete") },
-              { id: "copy-entry" as const, label: gt("Copy") },
-              { id: "cut-entry" as const, label: gt("Cut") },
-              { id: "copy-relative-path" as const, label: gt("Copy relative path") },
-              ...(canPaste ? [{ id: "paste-entry" as const, label: gt("Paste") }] : []),
+              { id: "new-file" as const, label: gt`New file` },
+              { id: "new-folder" as const, label: gt`Add folder` },
+              { id: "rename-entry" as const, label: gt`Rename` },
+              { id: "delete-entry" as const, label: gt`Delete` },
+              { id: "copy-entry" as const, label: gt`Copy` },
+              { id: "cut-entry" as const, label: gt`Cut` },
+              { id: "copy-relative-path" as const, label: gt`Copy relative path` },
+              ...(canPaste ? [{ id: "paste-entry" as const, label: gt`Paste` }] : []),
             ]
         : [];
       const canOpenPreview =
@@ -547,22 +547,22 @@ export default function FileBrowserPanel({
         const clicked = await api.contextMenu.show(
           cursorContextMenu
             ? [
-                { id: "add-to-chat", label: gt("Add to chat") },
+                { id: "add-to-chat", label: gt`Add to chat` },
                 ...fileMenuItems,
                 ...createMenuItems,
                 ...pathMenuItems,
                 ...entryMenuItems,
               ]
             : [
-                ...(canOpenPreview ? [{ id: "open-preview", label: gt("Open preview") }] : []),
+                ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
                 ...fileMenuItems,
                 ...entryMenuItems,
                 ...(downloadFile && item.kind !== "directory"
-                  ? [{ id: "download", label: gt("Download", { $context: "verb, saves a file" }) }]
+                  ? [{ id: "download", label: gt({ context: "verb, saves a file" })`Download` }]
                   : []),
-                { id: "copy-path", label: gt("Copy path") },
-                { id: "copy-mention", label: gt("Copy mention") },
-                { id: "add-to-chat", label: gt("Add to chat") },
+                { id: "copy-path", label: gt`Copy path` },
+                { id: "copy-mention", label: gt`Copy mention` },
+                { id: "add-to-chat", label: gt`Add to chat` },
               ],
           position,
           pointerIsFresh ? pointer.source : undefined,
@@ -611,8 +611,8 @@ export default function FileBrowserPanel({
           } catch (error) {
             toastManager.add({
               type: "error",
-              title: gt("Failed to copy path"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+              title: gt`Failed to copy path`,
+              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
             });
           }
           return;
@@ -631,8 +631,8 @@ export default function FileBrowserPanel({
           } catch (error) {
             toastManager.add({
               type: "error",
-              title: gt("Failed to copy path"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+              title: gt`Failed to copy path`,
+              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
             });
           }
           return;
@@ -643,8 +643,8 @@ export default function FileBrowserPanel({
           } catch (error) {
             toastManager.add({
               type: "error",
-              title: gt("Failed to copy mention"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+              title: gt`Failed to copy mention`,
+              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
             });
           }
           return;
@@ -654,8 +654,8 @@ export default function FileBrowserPanel({
           if (!composer) {
             toastManager.add({
               type: "error",
-              title: gt("Unable to add to chat"),
-              description: gt("Open a chat for this project and try again."),
+              title: gt`Unable to add to chat`,
+              description: gt`Open a chat for this project and try again.`,
             });
             return;
           }
@@ -663,8 +663,8 @@ export default function FileBrowserPanel({
           if (!inserted) {
             toastManager.add({
               type: "error",
-              title: gt("Unable to add to chat"),
-              description: gt("The chat isn't ready to accept input right now."),
+              title: gt`Unable to add to chat`,
+              description: gt`The chat isn't ready to accept input right now.`,
             });
           }
         }
@@ -714,7 +714,7 @@ export default function FileBrowserPanel({
       // Pierre calls this for the rows it renders, which is the only sign of what is on screen.
       revalidateDirectory(open ? path : path.slice(0, Math.max(0, path.lastIndexOf("/"))));
       return open && loadingDirectoriesRef.current.has(path)
-        ? { icon: "t3-tree-icon-loading", title: gt("Loading…") }
+        ? { icon: "t3-tree-icon-loading", title: gt`Loading…` }
         : null;
     },
     search: false,
@@ -992,6 +992,7 @@ export default function FileBrowserPanel({
           : "group/files-tree relative flex min-h-0 flex-1 flex-col bg-background"
       }
       data-file-browser-panel={`${environmentId}:${cwd}`}
+      data-panel-find-responder={answersPanelFind ? "" : undefined}
       // Capture runs before the tree's shadow-internal row handler opens the menu.
       onContextMenuCapture={(event) => {
         contextMenuPointerRef.current = {
@@ -1045,8 +1046,8 @@ export default function FileBrowserPanel({
             type="button"
             variant="outline"
             size="icon-xs"
-            aria-label={gt("Search files")}
-            title={gt("Search files")}
+            aria-label={gt`Search files`}
+            title={gt`Search files`}
             data-editor-tree-tools-trigger
             onClick={() => {
               setEditorControlsOpen(true);
@@ -1078,11 +1079,11 @@ export default function FileBrowserPanel({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={gt("New file")}
+                  aria-label={gt`New file`}
                   onClick={() => void createEntry("", "file")}
                 />
               }
-              label={gt("New file")}
+              label={gt`New file`}
             >
               <FilePlusIcon className="size-3.5" />
             </SharedTooltipTrigger>
@@ -1092,11 +1093,11 @@ export default function FileBrowserPanel({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={gt("Add folder")}
+                  aria-label={gt`Add folder`}
                   onClick={() => void createEntry("", "directory")}
                 />
               }
-              label={gt("Add folder")}
+              label={gt`Add folder`}
             >
               <FolderPlusIcon className="size-3.5" />
             </SharedTooltipTrigger>
@@ -1109,11 +1110,11 @@ export default function FileBrowserPanel({
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    aria-label={gt("Paste")}
+                    aria-label={gt`Paste`}
                     onClick={() => void pasteEntry("")}
                   />
                 }
-                label={gt("Paste")}
+                label={gt`Paste`}
               >
                 <ClipboardPasteIcon className="size-3.5" />
               </SharedTooltipTrigger>
@@ -1123,7 +1124,7 @@ export default function FileBrowserPanel({
         <FileSearchField
           ref={searchInputRef}
           name="project-files-search"
-          ariaLabel={gt("Search {projectName} files", { projectName })}
+          ariaLabel={gt`Search ${{ projectName }} files`}
           value={search.value}
           onValueChange={handleSearchValueChange}
           onClose={closeSearch}
@@ -1137,16 +1138,16 @@ export default function FileBrowserPanel({
                 variant="ghost"
                 aria-label={
                   expandAll || allDirectoriesExpanded
-                    ? gt("Collapse all folders")
-                    : gt("Expand all folders")
+                    ? gt`Collapse all folders`
+                    : gt`Expand all folders`
                 }
                 onClick={toggleAllDirectories}
               />
             }
             label={
               expandAll || allDirectoriesExpanded
-                ? gt("Collapse all folders")
-                : gt("Expand all folders")
+                ? gt`Collapse all folders`
+                : gt`Expand all folders`
             }
           >
             {allDirectoriesExpanded ? (
@@ -1163,7 +1164,7 @@ export default function FileBrowserPanel({
           onClick={handleRefresh}
           className="p-4 text-left text-xs leading-relaxed text-destructive"
         >
-          {gt("{error} Click to retry.", { error: error ?? pathSearch.error })}
+          {gt`${{ error: error ?? pathSearch.error }} Click to retry.`}
         </button>
       ) : null}
       {query.trim() && pathSearch.truncated && !pathSearch.isPending ? (
@@ -1192,7 +1193,7 @@ export default function FileBrowserPanel({
       ) : (
         <FileTree
           model={model}
-          aria-label={gt("{projectName} files", { projectName })}
+          aria-label={gt`${{ projectName }} files`}
           className="min-h-0 flex-1 overflow-hidden"
           onClickCapture={(event) => {
             if (
@@ -1241,15 +1242,15 @@ export default function FileBrowserPanel({
             <DialogHeader>
               <DialogTitle>
                 {entryNameDialog?.operation === "rename"
-                  ? gt("Rename")
+                  ? gt`Rename`
                   : entryNameDialog?.kind === "file"
-                    ? gt("New file")
-                    : gt("Add folder")}
+                    ? gt`New file`
+                    : gt`Add folder`}
               </DialogTitle>
             </DialogHeader>
             <DialogPanel>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="workspace-entry-name">{gt("Name")}</Label>
+                <Label htmlFor="workspace-entry-name">{gt`Name`}</Label>
                 <Input
                   id="workspace-entry-name"
                   autoFocus

@@ -50,7 +50,7 @@ export function SettingsConnectServicesScreen() {
     cloudEnvironments: null,
   });
   return (
-    <SettingsPage title={gt("Connect services")}>
+    <SettingsPage title={gt`Connect services`}>
       <ConnectManagement />
       {officialEnabled && !hostReference ? (
         <CloudEnvironmentRows
@@ -72,7 +72,7 @@ export function SettingsConnectServicesScreen() {
 export function SettingsPullRequestRoutingScreen() {
   const gt = useGT();
   return (
-    <SettingsPage title={gt("Pull request routing")}>
+    <SettingsPage title={gt`Pull request routing`}>
       <PullRequestRoutingSettings standalone />
     </SettingsPage>
   );

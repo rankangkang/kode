@@ -1,11 +1,11 @@
 import type { ChatPanelPosition } from "@t3tools/contracts/settings";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 
-export const CHAT_PANEL_POSITION_LABELS: Record<ChatPanelPosition, string> = {
-  right: msg("Right", { $context: "chat panel position" }),
-  bottom: msg("Bottom", { $context: "chat panel position" }),
-  top: msg("Top", { $context: "chat panel position" }),
+export const CHAT_PANEL_POSITION_LABELS: Record<ChatPanelPosition, string | Msg> = {
+  right: msg({ context: "chat panel position" })`Right`,
+  bottom: msg({ context: "chat panel position" })`Bottom`,
+  top: msg({ context: "chat panel position" })`Top`,
 };
 
 export function chatPanelSheetMediaQuery(position: ChatPanelPosition): string {

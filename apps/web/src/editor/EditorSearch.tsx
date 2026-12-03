@@ -1,5 +1,5 @@
 import type { EnvironmentId, ProjectContentMatch } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { plural, part, T, useGT, useMessages } from "gt-react";
 import {
   CaseSensitiveIcon,
   ChevronRightIcon,
@@ -93,7 +93,7 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
     if (canOpen) props.onOpen(match);
   };
   return (
-    <section aria-label={gt("Search project contents")} className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={gt`Search project contents`} className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-0.5 border-b px-2 py-1.5">
         <Input
           ref={inputRef}
@@ -102,8 +102,8 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
           role="searchbox"
           size="compact"
           spellCheck={false}
-          aria-label={gt("Search project contents")}
-          placeholder={gt("Search project contents…")}
+          aria-label={gt`Search project contents`}
+          placeholder={gt`Search project contents…`}
           disabled={!search.canReadFiles}
           value={workspace.search}
           onChange={(event) => update({ search: event.currentTarget.value })}
@@ -129,8 +129,8 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Match case")}
-          title={gt("Match case")}
+          aria-label={gt`Match case`}
+          title={gt`Match case`}
           aria-pressed={workspace.caseSensitive}
           onClick={() => update({ caseSensitive: !workspace.caseSensitive })}
         >
@@ -139,8 +139,8 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Match whole word")}
-          title={gt("Match whole word")}
+          aria-label={gt`Match whole word`}
+          title={gt`Match whole word`}
           aria-pressed={workspace.wholeWord}
           onClick={() => update({ wholeWord: !workspace.wholeWord })}
         >
@@ -149,8 +149,8 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Use regular expression")}
-          title={gt("Use regular expression")}
+          aria-label={gt`Use regular expression`}
+          title={gt`Use regular expression`}
           aria-pressed={workspace.useRegex}
           onClick={() => update({ useRegex: !workspace.useRegex })}
         >
@@ -161,19 +161,13 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
         <div className="flex min-h-8 items-center gap-1 px-1">
           <p className="min-w-0 flex-1 text-xs text-muted-foreground" role="status">
             {search.isPending
-              ? gt("Searching…")
+              ? gt`Searching…`
               : (search.error ??
                 (search.invalidRegex
-                  ? gt("Invalid regular expression")
+                  ? gt`Invalid regular expression`
                   : !search.hasQuery
-                    ? gt("Type to search across your project.")
-                    : gt(
-                        "{count, plural, one {{count} result} other {{count} results}} in {files, plural, one {{files} file} other {{files} files}}",
-                        {
-                          count: results.length,
-                          files: counts.size,
-                        },
-                      )))}
+                    ? gt`Type to search across your project.`
+                    : gt`${plural({ count: results.length }, { one: part`${{ count: results.length }} result`, other: part`${{ count: results.length }} results` })} in ${plural({ files: counts.size }, { one: part`${{ files: counts.size }} file`, other: part`${{ files: counts.size }} files` })}`))}
           </p>
           {canOpen && grouped.size > 0 && (
             <SharedTooltipTrigger
@@ -181,11 +175,11 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={allCollapsed ? gt("Expand all files") : gt("Collapse all files")}
+                  aria-label={allCollapsed ? gt`Expand all files` : gt`Collapse all files`}
                   onClick={() => updateView({ collapsed: allCollapsed ? [] : [...counts.keys()] })}
                 />
               }
-              label={allCollapsed ? gt("Expand all files") : gt("Collapse all files")}
+              label={allCollapsed ? gt`Expand all files` : gt`Collapse all files`}
             >
               {allCollapsed ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
             </SharedTooltipTrigger>
@@ -194,8 +188,8 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Clear search")}
-              title={gt("Clear search")}
+              aria-label={gt`Clear search`}
+              title={gt`Clear search`}
               onClick={() => {
                 update({ search: "" });
                 inputRef.current?.focus();
@@ -241,9 +235,7 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
                     {group.map((match) => {
                       const index = keyboardIndex.get(match);
                       const current = props.pathname === path && props.line === match.lineNumber;
-                      const dismissLabel = gt("Dismiss result on line {line}", {
-                        line: match.lineNumber,
-                      });
+                      const dismissLabel = gt`Dismiss result on line ${{ line: match.lineNumber }}`;
                       return (
                         <div className="group/result flex items-center" key={match.lineNumber}>
                           <SharedTooltipTrigger
@@ -260,7 +252,7 @@ export function EditorSearch({ inputRef, ...props }: EditorSearchProps) {
                                 }}
                               />
                             }
-                            label={gt("Go to line {line}", { line: match.lineNumber })}
+                            label={gt`Go to line ${{ line: match.lineNumber }}`}
                           >
                             <span className="min-w-0 truncate whitespace-pre">
                               <SearchMatchText match={match} />
