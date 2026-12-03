@@ -97,11 +97,11 @@ export function SettingsEnvironmentsRouteScreen() {
 
   return (
     <SettingsScreen
-      title={gt("Environments")}
+      title={gt`Environments`}
       refresh={
         relaySession
           ? {
-              accessibilityLabel: gt("Refresh cloud environments"),
+              accessibilityLabel: gt`Refresh cloud environments`,
               disabled: isRefreshingCloud,
               onPress: () => void refreshCloudEnvironments(),
             }
@@ -109,7 +109,7 @@ export function SettingsEnvironmentsRouteScreen() {
       }
       actions={[
         {
-          accessibilityLabel: gt("Add environment"),
+          accessibilityLabel: gt`Add environment`,
           icon: "plus",
           tintColor: headerIconColor,
           onPress: () => navigation.navigate("SettingsEnvironmentNew"),
@@ -135,7 +135,7 @@ export function SettingsEnvironmentsRouteScreen() {
         }
       >
         <LocalEnvironmentList
-          title={gt("My environments")}
+          title={gt`My environments`}
           environments={saved}
           expandedId={null}
           onToggle={openEnvironment}
@@ -145,19 +145,19 @@ export function SettingsEnvironmentsRouteScreen() {
           onSetEnabled={onSetEnvironmentEnabled}
           onUpdate={handleUpdateEnvironment}
         />
-        <SettingsSection title={gt("Connections")}>
+        <SettingsSection title={gt`Connections`}>
           <SettingsRow
             icon="cloud"
-            label={gt("Connect services")}
+            label={gt`Connect services`}
             value={String(services.length)}
             valuePosition="trailing"
             onPress={() => navigation.navigate("SettingsConnectServices")}
           />
         </SettingsSection>
-        <SettingsSection title={gt("Advanced")}>
+        <SettingsSection title={gt`Advanced`}>
           <SettingsRow
             icon="arrow.triangle.branch"
-            label={gt("Pull request routing")}
+            label={gt`Pull request routing`}
             disabled={connectedEnvironments.length === 0}
             onPress={() => navigation.navigate("SettingsPullRequestRouting")}
           />

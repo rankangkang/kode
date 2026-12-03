@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { DownloadIcon, FolderOpenIcon } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { plural, part, T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -71,7 +71,7 @@ function useImportEnvironments() {
     const label = settingsScopeEnvironmentLabel(environment, supported);
     return {
       environmentId: environment.environmentId,
-      label: primary ? gt("{environment} (primary)", { environment: label }) : label,
+      label: primary ? gt`${{ environment: label }} (primary)` : label,
       primary,
       canImport: (primary ? settingsAllowed[index] : projectsAllowed[index]) === true,
       canImportProjects: projectsAllowed[index] === true,
@@ -145,7 +145,7 @@ export function T3FirstRunImportPrompt() {
       onClick={() => setOpenEnvironmentId(environmentId)}
     >
       <DownloadIcon />
-      {gt("Import")}
+      {gt`Import`}
     </Button>
   );
   return (
@@ -153,7 +153,7 @@ export function T3FirstRunImportPrompt() {
       <section className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 py-4">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-sm text-foreground">
-            {detected === null ? gt("Import from T3 Code") : gt("T3 Code data found")}
+            {detected === null ? gt`Import from T3 Code` : gt`T3 Code data found`}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             <T>
@@ -241,13 +241,8 @@ export function T3RemoteSettingsImportPrompt({
     <>
       {ready && count !== null && count > 0 ? (
         <SettingsRow
-          title={gt("T3 Code data found on {environment}", { environment: environment.label })}
-          description={gt(
-            "{count, plural, one {{count} project} other {{count} projects}} available to import.",
-            {
-              count,
-            },
-          )}
+          title={gt`T3 Code data found on ${{ environment: environment.label }}`}
+          description={gt`${plural({ count }, { one: part`${{ count }} project`, other: part`${{ count }} projects` })} available to import.`}
           control={
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="sm" onClick={onDismiss}>
@@ -320,12 +315,12 @@ function T3SettingsImportSession({
   const scanned = useRef(false);
   const activeScan = useRef<AbortController | null>(null);
   const labels: Record<T3SettingsImportCategory, string> = {
-    projects: gt("Projects"),
-    providers: gt("Providers and models"),
-    preferences: gt("General and worktree preferences"),
-    client: gt("Interface and chat preferences"),
-    keybindings: gt("Keyboard shortcuts"),
-    themes: gt("Appearance and themes"),
+    projects: gt`Projects`,
+    providers: gt`Providers and models`,
+    preferences: gt`General and worktree preferences`,
+    client: gt`Interface and chat preferences`,
+    keybindings: gt`Keyboard shortcuts`,
+    themes: gt`Appearance and themes`,
   };
 
   async function scan(requested?: string) {
@@ -394,9 +389,9 @@ function T3SettingsImportSession({
     if (localAppearance.value) available.add("themes");
     setSelected(available);
     if (response._tag === "Failure")
-      setError(gt("The settings directory could not be read or is already used by Kode."));
+      setError(gt`The settings directory could not be read or is already used by Kode.`);
     else if (found === null && localAppearance.value === null)
-      setError(gt("No T3 Code data found. Choose a different directory."));
+      setError(gt`No T3 Code data found. Choose a different directory.`);
   }
 
   const scanDefault = useStableCallback(() => scan());
@@ -469,7 +464,7 @@ function T3SettingsImportSession({
           })
         : null;
     if (response?._tag === "Failure") {
-      setError(gt("Import failed. Check the source and try again."));
+      setError(gt`Import failed. Check the source and try again.`);
       setBusy(null);
       return;
     }
@@ -520,19 +515,19 @@ function T3SettingsImportSession({
         disabled={busy !== null || chosen.length === 0 || !canImport}
         onClick={() => void runImport()}
       >
-        {busy === "import" ? gt("Importing…") : gt("Import selected items")}
+        {busy === "import" ? gt`Importing…` : gt`Import selected items`}
       </Button>
     ) : (
       <Button
         variant="outline"
         render={<Link to="/welcome" hash={`projects:${environmentId}`} onClick={onClose} />}
       >
-        {gt("Import agent sessions")}
+        {gt`Import agent sessions`}
       </Button>
     );
   const fields = (
     <div className="space-y-6">
-      <SettingsSection title={gt("Import source")}>
+      <SettingsSection title={gt`Import source`}>
         <SettingsRow
           title={
             <label htmlFor="t3-import-environment">
@@ -556,7 +551,7 @@ function T3SettingsImportSession({
               disabled={busy === "import"}
             >
               <SelectTrigger size="sm" id="t3-import-environment">
-                <SelectValue>{environment?.label ?? gt("Unavailable environment")}</SelectValue>
+                <SelectValue>{environment?.label ?? gt`Unavailable environment`}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 {environments.map((target) => (
@@ -614,7 +609,7 @@ function T3SettingsImportSession({
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label={gt("Choose source directory")}
+                aria-label={gt`Choose source directory`}
                 disabled={busy !== null || !canImport}
                 onClick={() => void browse()}
               >
@@ -627,7 +622,7 @@ function T3SettingsImportSession({
               disabled={busy !== null || !canImport}
               onClick={() => void scan(directory.trim() || undefined)}
             >
-              {busy === "scan" ? gt("Scanning…") : gt("Scan")}
+              {busy === "scan" ? gt`Scanning…` : gt`Scan`}
             </Button>
           </div>
         </SettingsRow>
@@ -643,7 +638,7 @@ function T3SettingsImportSession({
         </p>
       ) : null}
       {preview !== null || desktopAppearance !== null ? (
-        <SettingsSection title={gt("Import")}>
+        <SettingsSection title={gt`Import`}>
           {categories.map(({ category, count, skipped }) => {
             const projectList = category === "projects" ? projectCandidates : undefined;
             const availableProjects = projectList?.filter(
@@ -699,27 +694,25 @@ function T3SettingsImportSession({
                           return row
                             ? [
                                 ...(row.count > 0 || !row.failed
-                                  ? [gt("{count} imported", { count: row.count })]
+                                  ? [gt`${{ count: row.count }} imported`]
                                   : []),
-                                ...(row.skipped > 0
-                                  ? [gt("{count} skipped", { count: row.skipped })]
-                                  : []),
-                                ...(row.failed ? [gt("Could not import")] : []),
+                                ...(row.skipped > 0 ? [gt`${{ count: row.skipped }} skipped`] : []),
+                                ...(row.failed ? [gt`Could not import`] : []),
                               ].join(" · ")
-                            : gt("Not selected");
+                            : gt`Not selected`;
                         })()
                       : projectList !== undefined
                         ? [
-                            gt("{count} available", { count }),
+                            gt`${{ count }} available`,
                             ...(selectedCount !== count
-                              ? [gt("{count} selected", { count: selectedCount })]
+                              ? [gt`${{ count: selectedCount }} selected`]
                               : []),
                           ].join(" · ")
                         : count > 0
-                          ? gt("{count} found", { count })
+                          ? gt`${{ count }} found`
                           : skipped > 0
-                            ? gt("Not compatible")
-                            : gt("Not found")}
+                            ? gt`Not compatible`
+                            : gt`Not found`}
                   </span>
                 </label>
                 {projectList !== undefined && projectList.length > 0 && result === null ? (
@@ -727,15 +720,15 @@ function T3SettingsImportSession({
                     {[...projectList]
                       .sort((left, right) => Number(right.isScratch) - Number(left.isScratch))
                       .map((project) => {
-                        const title = project.isScratch ? gt("No project") : project.title;
+                        const title = project.isScratch ? gt`No project` : project.title;
                         const unavailable = project.unavailableReason;
                         const unavailableLabel =
                           unavailable === "already-added"
-                            ? gt("Already added")
+                            ? gt`Already added`
                             : unavailable === "folder-unavailable"
-                              ? gt("Folder not available on this environment")
+                              ? gt`Folder not available on this environment`
                               : unavailable === "scratch-unavailable"
-                                ? gt("No project is unavailable on this environment")
+                                ? gt`No project is unavailable on this environment`
                                 : null;
                         return (
                           <label
@@ -765,7 +758,7 @@ function T3SettingsImportSession({
                               <span className="block wrap-anywhere text-sm">{title}</span>
                               <span className="block wrap-anywhere text-xs text-muted-foreground">
                                 {project.isScratch
-                                  ? gt("Use Kode's own workspace; files and chats are not copied.")
+                                  ? gt`Use Kode's own workspace; files and chats are not copied.`
                                   : project.workspaceRoot}
                               </span>
                               {unavailableLabel !== null ? (
@@ -789,8 +782,8 @@ function T3SettingsImportSession({
           {result ? (
             <p role="status" className="me-auto text-sm font-medium">
               {result.some(({ failed, skipped }) => failed || skipped > 0)
-                ? gt("Import finished with some items skipped.")
-                : gt("Import completed successfully.")}
+                ? gt`Import finished with some items skipped.`
+                : gt`Import completed successfully.`}
             </p>
           ) : null}
           {onClose ? null : action}
@@ -821,7 +814,7 @@ function T3SettingsImportSession({
     </div>
   );
   if (!onClose) {
-    return <section aria-label={gt("Import from T3 Code")}>{fields}</section>;
+    return <section aria-label={gt`Import from T3 Code`}>{fields}</section>;
   }
   return (
     <Dialog
@@ -832,13 +825,13 @@ function T3SettingsImportSession({
     >
       <DialogPopup className="sm:max-w-2xl" showCloseButton={busy !== "import"}>
         <DialogHeader>
-          <DialogTitle>{gt("Import from T3 Code")}</DialogTitle>
+          <DialogTitle>{gt`Import from T3 Code`}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogPanel>{fields}</DialogPanel>
         <DialogFooter>
           <Button variant="outline" disabled={busy === "import"} onClick={onClose}>
-            {result ? gt("Done") : gt("Cancel")}
+            {result ? gt`Done` : gt`Cancel`}
           </Button>
           {action}
         </DialogFooter>

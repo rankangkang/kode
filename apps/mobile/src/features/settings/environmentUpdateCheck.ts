@@ -84,7 +84,7 @@ export const environmentReleaseCheckAtom = Atom.family((environmentId: Environme
             signal,
           );
           if (release === null || cliReleaseChannelOf(release.version) !== channel) {
-            throw new Error(m(msg("No {channel} release was found.", { channel })));
+            throw new Error(m(msg`No ${{ channel }} release was found.`));
           }
           return compareSemverVersions(release.version, fromVersion) > 0 ? release.version : null;
         },

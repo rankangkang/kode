@@ -27,3 +27,12 @@ export function isBrowserSurfaceFocused(): boolean {
 export function previewShortcutFocusContext() {
   return { previewFocus: isPreviewFocused(), browserFocus: isBrowserSurfaceFocused() };
 }
+
+export function isPanelFindAvailable(): boolean {
+  if (isBrowserSurfaceFocused()) return true;
+  const panel = document.activeElement?.closest("[data-preview-panel-mode]");
+  if (!panel) return false;
+  return Array.from(panel.querySelectorAll("[data-panel-find-responder]")).some(
+    (responder) => responder.getClientRects().length > 0,
+  );
+}

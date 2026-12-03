@@ -99,6 +99,7 @@ const downloadHref = localizedHref(locale, "/download");
                 </ul>
               </details>
             )}
+            <a class="nav-link" href="/docs">{t.docs}</a>
             <a class="nav-link" href={downloadHref}>{t.download}</a>
             <a
               class="nav-stars"
@@ -149,6 +150,7 @@ const downloadHref = localizedHref(locale, "/download");
           <div class="footer-links">
             <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href="https://discord.gg/jn4EGJjrvv" target="_blank" rel="noopener noreferrer">Discord</a>
+            <a href="/docs">{t.docs}</a>
             <a href={downloadHref}>{t.download}</a>
             <a href={IOS_APP_STORE_URL} target="_blank" rel="noopener noreferrer">{t.iosApp}</a>
             <a href={ANDROID_PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">{t.androidApp}</a>
@@ -653,12 +655,12 @@ const downloadHref = localizedHref(locale, "/download");
       height: 34px;
       padding: 0 8px;
     }
+  }
 
+  /* No room beside Docs and Download; the footer still links GitHub. */
+  @media (max-width: 600px) {
     .nav-stars {
-      height: 34px;
-      gap: 6px;
-      padding: 0 12px;
-      font-size: 12px;
+      display: none;
     }
   }
 </style>

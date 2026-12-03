@@ -37,17 +37,13 @@ export function WorkspaceFileSaveConflictDialog(props: WorkspaceFileSaveConflict
     >
       <AlertDialogPopup initialFocus={cancelRef}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{gt("Could not save {file}", { file: props.path })}</AlertDialogTitle>
+          <AlertDialogTitle>{gt`Could not save ${{ file: props.path }}`}</AlertDialogTitle>
           <AlertDialogDescription>
             {props.checking
-              ? gt("Checking the current version on disk…")
+              ? gt`Checking the current version on disk…`
               : props.hasDiskVersion
-                ? gt(
-                    "The file has a newer version on disk. Overwriting replaces it with your edits.",
-                  )
-                : gt(
-                    "The current disk version is unavailable. Your edits are still in the editor.",
-                  )}
+                ? gt`The file has a newer version on disk. Overwriting replaces it with your edits.`
+                : gt`The current disk version is unavailable. Your edits are still in the editor.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

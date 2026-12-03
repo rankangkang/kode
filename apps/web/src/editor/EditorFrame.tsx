@@ -38,7 +38,7 @@ import { useWorkspaceMutationRefresh } from "~/hooks/useWorkspaceMutationRefresh
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
-import { revisionedQuery } from "~/state/revisionedQuery";
+import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { serverEnvironment } from "~/state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { projectEnvironment } from "~/state/projects";
@@ -149,9 +149,9 @@ function EditorRuleCreateDialog(props: EditorRuleCreateDialogProps) {
     >
       <DialogPopup className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{gt("Create project rule")}</DialogTitle>
+          <DialogTitle>{gt`Create project rule`}</DialogTitle>
           <DialogDescription className="break-all">
-            {props.path ? gt("Create {path} as a manual rule.", { path: props.path }) : null}
+            {props.path ? gt`Create ${{ path: props.path }} as a manual rule.` : null}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="max-h-[min(60dvh,32rem)] min-h-0 overflow-y-auto">
@@ -471,7 +471,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       props.onResults({
         ...previous,
         pending: false,
-        error: error instanceof Error ? error.message : gt("The environment request failed."),
+        error: error instanceof Error ? error.message : gt`The environment request failed.`,
       });
     }
   });
@@ -479,7 +479,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
     const before = lastDocument.current;
     if (!before || !editable) return;
     const confirmed = await requestConfirmDialog(
-      gt("Discard unsaved changes to {file}?", { file: before.path }),
+      gt`Discard unsaved changes to ${{ file: before.path }}?`,
       {
         variant: "destructive",
         initialFocus: "cancel",
@@ -497,7 +497,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   });
   const ruleErrorMessage = (result: Parameters<typeof squashAtomCommandFailure>[0]) => {
     const error = squashAtomCommandFailure(result);
-    return error instanceof Error ? error.message : gt("The environment request failed.");
+    return error instanceof Error ? error.message : gt`The environment request failed.`;
   };
   const askRuleConfirmation = useStableCallback(
     (path: string, contents: string) =>
@@ -550,7 +550,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       if (contents.length > 64_000) {
         toastManager.add({
           type: "info",
-          title: gt("Select a smaller block to create a project rule."),
+          title: gt`Select a smaller block to create a project rule.`,
         });
         return;
       }
@@ -587,14 +587,14 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
             error !== null &&
             "failure" in error &&
             error.failure === "already_exists"
-              ? gt("The rule path already exists. Try again to choose a new name.")
+              ? gt`The rule path already exists. Try again to choose a new name.`
               : ruleErrorMessage(created),
         });
         return;
       }
       toastManager.add({
         type: "success",
-        title: gt("Created project rule {path}", { path: requestedPath }),
+        title: gt`Created project rule ${{ path: requestedPath }}`,
       });
       props.onJump(document.location, { path: requestedPath, viewport: { line: 1, column: 1 } });
     },
@@ -783,7 +783,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       ) {
         toastManager.add({
           type: "info",
-          title: gt("Select workspace code to create a project rule."),
+          title: gt`Select workspace code to create a project rule.`,
         });
         return;
       }
@@ -807,8 +807,8 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       ) {
         toastManager.add({
           type: "info",
-          title: gt("Selection is too long to cite"),
-          description: gt("Shorten selection"),
+          title: gt`Selection is too long to cite`,
+          description: gt`Shorten selection`,
         });
         return;
       }
@@ -820,7 +820,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         !isEditorPath(sourcePath) ||
         (viewport.diffSide === "original" && !sourceRevision)
       ) {
-        toastManager.add({ type: "info", title: gt("Select code to add to chat.") });
+        toastManager.add({ type: "info", title: gt`Select code to add to chat.` });
         return;
       }
       const location = {
@@ -832,15 +832,15 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         const selection = formatEditorSelection(location, payload.value);
         const prompt =
           destination === "rule"
-            ? `${gt("Draft a project rule based on this code.")}\n\n${selection}`
+            ? `${gt`Draft a project rule based on this code.`}\n\n${selection}`
             : selection;
         if (!(await props.onQuoteNew(prompt))) {
-          toastManager.add({ type: "error", title: gt("Unable to add to chat") });
+          toastManager.add({ type: "error", title: gt`Unable to add to chat` });
         }
         return;
       }
       if (!selectionContext?.composer.current) {
-        toastManager.add({ type: "error", title: gt("Unable to add to chat") });
+        toastManager.add({ type: "error", title: gt`Unable to add to chat` });
         return;
       }
       selectionContext.composer.current.addSelectionQuote(selectionContext.owner, {
@@ -913,8 +913,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
       port.postMessage({ type: "results", queryId, locations: result.value });
     } else {
       const error = squashAtomCommandFailure(result);
-      const message =
-        error instanceof Error ? error.message : gt("The environment request failed.");
+      const message = error instanceof Error ? error.message : gt`The environment request failed.`;
       if (showResults) props.onResults({ ...presentation, pending: false, error: message });
       port.postMessage({
         type: "results",
@@ -1136,7 +1135,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
   }, [props.active, focus]);
 
   const error = failed
-    ? gt("Editor could not start.")
+    ? gt`Editor could not start.`
     : revision
       ? historical.error
       : draft !== null
@@ -1144,7 +1143,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         : outsideWorkspace
           ? messages(msg("The path resolves to a location outside the workspace."))
           : file.data?.exists === false
-            ? messages(msg("''{path}'' does not exist.", { path: path ?? "" }))
+            ? messages(msg`'${{ path: path ?? "" }}' does not exist.`)
             : (file.error ?? access.error);
   const ready = engineReady && validPath && contents !== undefined && !error;
   const reviewed = saveState?.reviewed ?? null;
@@ -1202,7 +1201,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
         <iframe
           ref={frame}
           sandbox="allow-scripts"
-          title={gt("Editor", { $context: "noun, workspace code editor" })}
+          title={gt({ context: "noun, workspace code editor" })`Editor`}
           className="min-h-0 w-full flex-1 border-0"
           aria-hidden={!ready}
           tabIndex={ready ? 0 : -1}
@@ -1219,9 +1218,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
                 <div className="flex size-10 items-center justify-center rounded-xl border border-border/60 bg-muted/40 text-muted-foreground/80">
                   <FileCode2Icon aria-hidden="true" className="size-5" />
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {gt("Open a file to start editing.")}
-                </p>
+                <p className="text-xs text-muted-foreground">{gt`Open a file to start editing.`}</p>
                 <Button
                   size="xs"
                   variant="outline"
@@ -1231,7 +1228,7 @@ export function EditorFrame({ ref, ...props }: EditorFrameProps) {
                 </Button>
               </>
             ) : (
-              <span className="text-xs">{gt("Loading file…")}</span>
+              <span className="text-xs">{gt`Loading file…`}</span>
             )}
           </div>
         )}

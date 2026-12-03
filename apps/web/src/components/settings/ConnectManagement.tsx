@@ -122,7 +122,7 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
     <>
       <SettingsSection
         {...searchable("connect-services")}
-        title={standalone ? gt("Services") : gt("Connect services")}
+        title={standalone ? gt`Services` : gt`Connect services`}
         headerAction={
           available ? (
             <Button size="sm" variant="outline" onClick={() => setAddAddress("")}>
@@ -134,10 +134,8 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
       >
         {hostReference ? (
           <SettingsRow
-            title={gt("Host reference")}
-            description={gt(
-              "Sign in to this service to find the host. Scanning a reference does not grant access.",
-            )}
+            title={gt`Host reference`}
+            description={gt`Sign in to this service to find the host. Scanning a reference does not grant access.`}
             control={
               <Button size="xs" variant="outline" onClick={() => setHostReference(null)}>
                 <T>Show all services</T>
@@ -169,18 +167,14 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
         ))}
         {!available ? (
           <SettingsRow
-            title={gt("Secure Connect storage unavailable")}
-            description={gt(
-              "Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.",
-            )}
+            title={gt`Secure Connect storage unavailable`}
+            description={gt`Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.`}
           />
         ) : null}
         {instances.length === 0 && available && !hostReference ? (
           <SettingsRow
-            title={gt("No Connect services")}
-            description={gt(
-              "Add a Connect service to discover and use your own environments. Independent pairing does not require Connect.",
-            )}
+            title={gt`No Connect services`}
+            description={gt`Add a Connect service to discover and use your own environments. Independent pairing does not require Connect.`}
           />
         ) : null}
       </SettingsSection>
@@ -229,10 +223,10 @@ function AddConnectServiceDialog({
     } catch (error) {
       toastManager.add({
         type: "error",
-        title: gt("Connect service request failed"),
+        title: gt`Connect service request failed`,
         description: instanceError(
           error,
-          gt("Check the service address, network and registered OAuth client."),
+          gt`Check the service address, network and registered OAuth client.`,
         ),
       });
     }
@@ -285,27 +279,25 @@ function AddConnectServiceDialog({
             </DialogTitle>
             <DialogDescription>
               {review
-                ? gt("Only continue if these details match the service you intend to trust.")
-                : gt(
-                    "Paste the address or reference from a trusted Connect service. Verify its identity before signing in. A host reference only finds environments you can already access.",
-                  )}
+                ? gt`Only continue if these details match the service you intend to trust.`
+                : gt`Paste the address or reference from a trusted Connect service. Verify its identity before signing in. A host reference only finds environments you can already access.`}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             {review ? (
               <dl className="space-y-3 rounded-lg border p-4">
                 <DetailField
-                  label={gt("Name")}
+                  label={gt`Name`}
                   value={name.trim() || (reference ? new URL(reference.origin).hostname : "")}
                 />
-                <DetailField label={gt("Service address")} value={review.discovery.serviceId} />
-                <DetailField label={gt("Issuer")} value={review.version.authentication.issuer} />
+                <DetailField label={gt`Service address`} value={review.discovery.serviceId} />
+                <DetailField label={gt`Issuer`} value={review.version.authentication.issuer} />
                 <DetailField
-                  label={gt("Signing key")}
+                  label={gt`Signing key`}
                   value={review.discovery.signingIdentity.keyId}
                 />
                 {platform === "web" ? (
-                  <DetailField label={gt("Redirect URI")} value={connectRedirectUri()} />
+                  <DetailField label={gt`Redirect URI`} value={connectRedirectUri()} />
                 ) : null}
               </dl>
             ) : (
@@ -350,9 +342,7 @@ function AddConnectServiceDialog({
                       id={nameId}
                       value={name}
                       onChange={(event) => setName(event.target.value)}
-                      placeholder={
-                        reference ? new URL(reference.origin).hostname : gt("My Connect")
-                      }
+                      placeholder={reference ? new URL(reference.origin).hostname : gt`My Connect`}
                       disabled={busy}
                     />
                   </div>
@@ -413,8 +403,8 @@ function ConnectInstanceRow({
     } catch (error) {
       toastManager.add({
         type: "error",
-        title: gt("Connect service request failed"),
-        description: instanceError(error, gt("Check the service and sign in again.")),
+        title: gt`Connect service request failed`,
+        description: instanceError(error, gt`Check the service and sign in again.`),
       });
     }
     setBusyCount((count) => Math.max(0, count - 1));
@@ -424,18 +414,18 @@ function ConnectInstanceRow({
     ? instance.environments.filter((record) => record.environmentId === environmentId)
     : instance.environments;
   const status = !instance.enabled
-    ? { text: gt("Disabled"), dot: "bg-muted-foreground/40" }
+    ? { text: gt`Disabled`, dot: "bg-muted-foreground/40" }
     : instance.loginPending
-      ? { text: gt("Sign-in pending"), dot: "bg-warning" }
+      ? { text: gt`Sign-in pending`, dot: "bg-warning" }
       : instance.error
-        ? { text: gt("Connection failed"), dot: "bg-destructive" }
+        ? { text: gt`Connection failed`, dot: "bg-destructive" }
         : !instance.account
-          ? { text: gt("Signed out"), dot: "bg-muted-foreground/40" }
+          ? { text: gt`Signed out`, dot: "bg-muted-foreground/40" }
           : instance.refreshing
-            ? { text: gt("Refreshing"), dot: "bg-warning" }
+            ? { text: gt`Refreshing`, dot: "bg-warning" }
             : instance.listed
-              ? { text: gt("Signed in"), dot: "bg-success" }
-              : { text: gt("Connecting"), dot: "bg-warning" };
+              ? { text: gt`Signed in`, dot: "bg-success" }
+              : { text: gt`Connecting`, dot: "bg-warning" };
 
   function select(record: ConnectDirectoryView) {
     return run(() =>
@@ -496,8 +486,8 @@ function ConnectInstanceRow({
           disabled={busy}
           aria-label={
             instance.enabled
-              ? gt("Switch off {label}", { label: instance.name })
-              : gt("Switch on {label}", { label: instance.name })
+              ? gt`Switch off ${{ label: instance.name }}`
+              : gt`Switch on ${{ label: instance.name }}`
           }
           onCheckedChange={(enabled) =>
             void run(() =>
@@ -513,7 +503,7 @@ function ConnectInstanceRow({
                 variant="ghost-muted"
                 size="icon-xs"
                 disabled={busy}
-                aria-label={gt("More actions for {label}", { label: instance.name })}
+                aria-label={gt`More actions for ${{ label: instance.name }}`}
               />
             }
           >
@@ -580,12 +570,8 @@ function ConnectInstanceRow({
       environments.length === 0 ? (
         <p className="px-4 pb-3 text-xs text-muted-foreground">
           {instance.scopes?.includes("environments:connect")
-            ? gt(
-                "No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.",
-              )
-            : gt(
-                "This account is signed in, but this service does not provide environment access.",
-              )}
+            ? gt`No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.`
+            : gt`This account is signed in, but this service does not provide environment access.`}
         </p>
       ) : null}
       {!official && environments.length > 0 ? (
@@ -593,19 +579,19 @@ function ConnectInstanceRow({
           {environments.map((record) => {
             const availability =
               record.availability === "online"
-                ? gt("Online")
+                ? gt`Online`
                 : record.availability === "checking"
-                  ? gt("Checking")
-                  : gt("Unavailable");
+                  ? gt`Checking`
+                  : gt`Unavailable`;
             const label =
               record.conflict === "unverified-legacy-identity"
-                ? gt("Saved connection identity is not verified")
+                ? gt`Saved connection identity is not verified`
                 : record.conflict
-                  ? gt("Host identity conflict")
+                  ? gt`Host identity conflict`
                   : record.local
-                    ? `${gt("This device")} · ${availability}`
+                    ? `${gt`This device`} · ${availability}`
                     : record.selected
-                      ? `${gt("Selected connection")} · ${availability}`
+                      ? `${gt`Selected connection`} · ${availability}`
                       : availability;
             return (
               <EnvironmentRow
@@ -658,16 +644,16 @@ function ConnectInstanceRow({
           </DialogHeader>
           <DialogPanel>
             <dl className="space-y-3">
-              <DetailField label={gt("Service address")} value={instance.serviceId} />
-              <DetailField label={gt("Status")} value={status.text} />
+              <DetailField label={gt`Service address`} value={instance.serviceId} />
+              <DetailField label={gt`Status`} value={status.text} />
               {instance.account ? (
-                <DetailField label={gt("Account")} value={instance.account.subject} />
+                <DetailField label={gt`Account`} value={instance.account.subject} />
               ) : null}
               {!official && instance.issuer ? (
-                <DetailField label={gt("Issuer")} value={instance.issuer} />
+                <DetailField label={gt`Issuer`} value={instance.issuer} />
               ) : null}
               {!official && instance.signingKeyId ? (
-                <DetailField label={gt("Signing key")} value={instance.signingKeyId} />
+                <DetailField label={gt`Signing key`} value={instance.signingKeyId} />
               ) : null}
             </dl>
           </DialogPanel>

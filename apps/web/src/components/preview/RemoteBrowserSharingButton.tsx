@@ -29,16 +29,14 @@ export function RemoteBrowserSharingButton({
       size="xs"
       variant={sharing.enabled ? "secondary" : "outline"}
       aria-pressed={sharing.enabled}
-      title={gt(
-        "Allow agents in this thread to read and operate its browser tabs on this device. Interacting with a page pauses sharing.",
-      )}
+      title={gt`Allow agents in this thread to read and operate its browser tabs on this device. Interacting with a page pauses sharing.`}
       onClick={() => {
         void setRemoteBrowserSharing(threadRef, !sharing.enabled).catch(() => {
-          toastManager.add({ type: "error", title: gt("Could not change browser sharing") });
+          toastManager.add({ type: "error", title: gt`Could not change browser sharing` });
         });
       }}
     >
-      {sharing.enabled ? gt("Pause agent access") : gt("Share with agent")}
+      {sharing.enabled ? gt`Pause agent access` : gt`Share with agent`}
     </Button>
   );
 }

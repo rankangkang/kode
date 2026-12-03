@@ -43,7 +43,7 @@ export function environmentTransportLabel(
           );
     return active === undefined
       ? connectionRouteLabelText(routes[0]!, resolve)
-      : resolve(msg("via {route}", { route: connectionRouteLabelText(active, resolve) }));
+      : resolve(msg`via ${{ route: connectionRouteLabelText(active, resolve) }}`);
   }
   if (entry.target._tag === "KodeConnectConnectionTarget") return KODE_CONNECT_NAME;
   if (environment.relayManaged) return T3_CONNECT_NAME;

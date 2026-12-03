@@ -101,6 +101,12 @@ describe("V2 preview upgrade", () => {
         [119, "WorkflowRunSubject"],
         [120, "PeerLinkReachabilityErrors"],
         [121, "KodeConnectGrantSource"],
+        [122, "AgentFeedbackErrorCode"],
+        [123, "WorkflowOpenedRunReceipts"],
+        [124, "WorkflowRunTagIndex"],
+        [125, "PullRequestThreadIndex"],
+        [126, "WorkflowRunReferenceLookup"],
+        [127, "ScheduledTaskPendingOutcome"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -245,6 +251,12 @@ describe("V2 preview upgrade", () => {
         [119, "WorkflowRunSubject"],
         [120, "PeerLinkReachabilityErrors"],
         [121, "KodeConnectGrantSource"],
+        [122, "AgentFeedbackErrorCode"],
+        [123, "WorkflowOpenedRunReceipts"],
+        [124, "WorkflowRunTagIndex"],
+        [125, "PullRequestThreadIndex"],
+        [126, "WorkflowRunReferenceLookup"],
+        [127, "ScheduledTaskPendingOutcome"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
@@ -263,3 +275,29 @@ describe("V2 preview upgrade", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });
+
+it.effect("upgrades an existing Kode Connect database without replaying migration 121", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 121 });
+    yield* sql`
+      INSERT INTO auth_connect_devices (proof_key_thumbprint, approved_at, subject)
+      VALUES ('kode-device', '2026-12-01', 'kode-connect:test-service')
+    `;
+    const devices = yield* sql`SELECT * FROM auth_connect_devices`;
+    assert.deepStrictEqual(yield* runMigrations(), [
+      [122, "AgentFeedbackErrorCode"],
+      [123, "WorkflowOpenedRunReceipts"],
+      [124, "WorkflowRunTagIndex"],
+      [125, "PullRequestThreadIndex"],
+      [126, "WorkflowRunReferenceLookup"],
+      [127, "ScheduledTaskPendingOutcome"],
+    ]);
+    assert.deepStrictEqual(yield* sql`SELECT * FROM auth_connect_devices`, devices);
+    assert.deepStrictEqual(yield* runMigrations(), []);
+    assert.deepStrictEqual(
+      yield* sql`SELECT name FROM effect_sql_migrations WHERE migration_id = 121`,
+      [{ name: "KodeConnectGrantSource" }],
+    );
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);

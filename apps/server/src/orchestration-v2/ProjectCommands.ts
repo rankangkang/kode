@@ -27,6 +27,7 @@ export interface ProjectCreateCommand {
   readonly projectIcon?: ProjectIconOverride | null;
   readonly pinned?: boolean;
   readonly archived?: boolean;
+  readonly defaultModelSelection?: ModelSelection | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
 }
@@ -173,7 +174,7 @@ export function planProjectCommand(input: {
           title: command.title,
           ...(command.hasCustomTitle ? { hasCustomTitle: true } : {}),
           workspaceRoot: command.workspaceRoot,
-          defaultModelSelection: null,
+          defaultModelSelection: command.defaultModelSelection ?? null,
           faviconPath: null,
           projectIcon: command.projectIcon ?? null,
           ...(command.pinned ? { pinnedAt: occurredAt } : {}),

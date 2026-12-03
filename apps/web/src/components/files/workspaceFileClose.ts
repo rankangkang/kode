@@ -60,9 +60,7 @@ export async function confirmWorkspaceFileClose(targets: readonly FileSaveTarget
       toastManager.add({
         type: "error",
         title: m(
-          msg("Could not close {file}. Your edits are still available.", {
-            file: target.relativePath,
-          }),
+          msg`Could not close ${{ file: target.relativePath }}. Your edits are still available.`,
         ),
       });
       return false;

@@ -6,7 +6,9 @@ import {
 } from "@t3tools/contracts";
 import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@t3tools/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
-import { decodeMsg } from "gt-react";
+import { mFallback, type Msg } from "gt-react";
+
+import ja from "../../i18n/translations/ja.json";
 
 import {
   filterAvailableSettingsSearchItems,
@@ -73,7 +75,8 @@ describe("searchSettings", () => {
     expect(searchSettings("sharing", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
     expect(searchSettings("claude", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     expect(searchSettings("long lines", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
-    const spanish = (message: string) => (message === "Word wrap" ? "Ajuste de línea" : message);
+    const spanish = (message: string | Msg) =>
+      message === "Word wrap" ? "Ajuste de línea" : mFallback(message);
     expect(searchSettings("ajuste", ITEMS, spanish).map((item) => item.id)).toEqual(["word-wrap"]);
     const sourceControlItems: ReadonlyArray<SettingsSearchItem> = [
       { id: "commit-style", title: "Commit style", to: "/settings/source-control" },
@@ -82,12 +85,12 @@ describe("searchSettings", () => {
       ["Versionshantering och ärenden", "Versioner och ärenden"],
       ["Page title", "Navigation: localized suffix"],
     ] as const) {
-      const translate = (message: string) =>
+      const translate = (message: string | Msg) =>
         message === SETTINGS_NAV_LABELS["/settings/source-control"]
           ? nav
           : message === SETTINGS_SECTION_LABELS["/settings/source-control"]
             ? section
-            : message;
+            : mFallback(message);
       for (const query of [section, nav]) {
         expect(
           searchSettings(query, sourceControlItems, translate).map((item) => item.id),
@@ -121,7 +124,11 @@ describe("searchSettings", () => {
       Language: "Sprache",
     };
     const ids = (query: string) =>
-      searchSettings(query, items, (message) => german[message] ?? message).map((item) => item.id);
+      searchSettings(
+        query,
+        items,
+        (message) => german[mFallback(message)] ?? mFallback(message),
+      ).map((item) => item.id);
 
     expect(ids("Sprache")).toEqual(["language", "speech-language", "dictation"]);
     expect(ids("Language")).toEqual(["language", "speech-language", "dictation"]);
@@ -348,6 +355,22 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds the shared dictionary by its displayed Japanese heading", () => {
+    const japanese: Record<string, string> = {
+      "Shared dictionary": ja["4cc78a4b83d91915"],
+      "speech voice transcription vocabulary shared dictionary team environment glossary":
+        ja["85ee6e84044167f7"],
+    };
+
+    expect(
+      searchSettings(
+        "共有辞書",
+        SETTINGS_SEARCH_ITEMS,
+        (message) => japanese[mFallback(message)] ?? mFallback(message),
+      ).map((item) => item.id),
+    ).toContain("speech-project-dictionary");
+  });
+
   it("finds the project page for its Pin switch", () => {
     for (const query of ["pin", "pin project", "pinned projects"]) {
       expect(
@@ -484,7 +507,7 @@ describe("source control host search items", () => {
 
   it("lists a host by its label, its keywords, and its settings fields", () => {
     const items = sourceControlHostSearchItems([UNKNOWN_SOURCE_CONTROL_CLIENT, definition]);
-    expect(items.map((item) => decodeMsg(item.title))).toEqual(["Example credentials"]);
+    expect(items.map((item) => mFallback(item.title))).toEqual(["Example credentials"]);
     expect(searchSettings("sample apitoken", items).map((item) => item.id)).toEqual([
       sourceControlHostSettingsSearchId("example"),
     ]);
@@ -504,7 +527,7 @@ describe("source control host search items", () => {
         },
       },
     ]);
-    expect(items.map((item) => decodeMsg(item.title))).toEqual(["Example accounts and token"]);
+    expect(items.map((item) => mFallback(item.title))).toEqual(["Example accounts and token"]);
     expect(searchSettings("ex switch accounts", items)).toHaveLength(1);
   });
 
@@ -533,6 +556,7 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/storage", "")).toBe("/settings/maintenance");
     expect(movedSettingsPath("/settings/integrations", "devices")).toBe("/settings/devices");
     expect(movedSettingsPath("/settings/beta", "")).toBe("/settings/labs");
+    expect(movedSettingsPath("/settings/beta", "toString")).toBe("/settings/labs");
   });
 
   it("leaves current pages alone", () => {
@@ -540,6 +564,9 @@ describe("movedSettingsPath", () => {
       "/settings/import-t3-code",
     );
     expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
+    expect(movedSettingsPath("/settings/general", "toString")).toBeNull();
+    expect(movedSettingsPath("/settings/general", "constructor")).toBeNull();
+    expect(movedSettingsPath("/settings/general", "__proto__")).toBeNull();
     expect(movedSettingsPath("/settings/projects", "project-defaults")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "language-servers")).toBe("/settings/editor");

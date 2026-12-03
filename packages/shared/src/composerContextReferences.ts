@@ -11,8 +11,10 @@ import {
 } from "@t3tools/contracts";
 
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
-import { promptLiteralRanges } from "./promptLiteralRanges.ts";
+import { promptLiteralRanges, isInsideMarkdownCode } from "./promptLiteralRanges.ts";
 import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
+
+export { isInsideMarkdownCode };
 
 const CONTEXT_PROTOCOL = "t3-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
@@ -113,7 +115,7 @@ export function threadLinkContextReferences(
   const rewritten = replaceThreadLinks(text, (link, label) => {
     if (link.environmentId === null) return undefined;
     const candidates = threadLinkCandidates(link, link.environmentId);
-    const record =
+    const found =
       copied.find(
         (candidate): candidate is ThreadContextRecord =>
           candidate.kind === "thread" &&
@@ -128,6 +130,15 @@ export function threadLinkContextReferences(
         return known === undefined ? [] : [threadContextRecord(ref, known)];
       })[0] ??
       threadContextRecord(candidates[0]!, label?.trim() || "Thread");
+    // Threads on two machines can share an id, as an imported provider session does.
+    const owner = `${found.environmentId}/${found.threadId}`;
+    let chipId = found.contextId;
+    for (let attempt = 0; ; attempt += 1) {
+      const taken = records.get(chipId);
+      if (taken === undefined || `${taken.environmentId}/${taken.threadId}` === owner) break;
+      chipId = toKindScopedComposerContextId("thread", `${owner}/${attempt}`);
+    }
+    const record = chipId === found.contextId ? found : { ...found, contextId: chipId };
     const contextId = accept(record);
     if (contextId === undefined) return undefined;
     records.set(record.contextId, record);
@@ -408,19 +419,25 @@ export function projectComposerContextForProvider(input: {
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
   }
+  // Drafts keep a chip the user wrapped in backticks; only an unbound link there is an example.
+  const inline = promptLiteralRanges(input.text, true);
+  const isExample = ({ contextId, start, end }: ComposerContextReferenceOccurrence) =>
+    !recordsById.has(contextId) && inline.some((code) => code.start <= start && end <= code.end);
   const body = expandAssistantCitationsForProvider(
     replaceComposerContextReferences(input.text, (occurrence) =>
-      formatComposerContextProviderMarker(
-        recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
-        occurrence.label,
-        occurrence.contextId,
-      ),
+      isExample(occurrence)
+        ? occurrence.source
+        : formatComposerContextProviderMarker(
+            recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,
+            occurrence.label,
+            occurrence.contextId,
+          ),
     ),
   );
   const seen = new Set<ComposerContextId>();
   const entries: string[] = [];
   for (const occurrence of occurrences) {
-    if (seen.has(occurrence.contextId)) continue;
+    if (seen.has(occurrence.contextId) || isExample(occurrence)) continue;
     seen.add(occurrence.contextId);
     const record = recordsById.get(occurrence.contextId);
     const entry = formatEnvelopeEntry(

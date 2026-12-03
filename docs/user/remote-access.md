@@ -28,7 +28,7 @@ Kode can also use a compatible private or company Connect service alongside T3 C
 - A host has one active managed binding. Unlink it from its previous service before binding it to a different one. Device approval and access revocation still belong to the host. Signing out, disabling or removing a V1 instance removes only that instance's access on this client; enabling it again requires signing in again.
 - Unlinking a host revokes access locally even if its service is offline. Retry remote unlink while signed in to that service's owner account to reconcile its directory. A locally revoked binding never authorizes a connection simply because the remote directory still lists it.
 
-The service administrator must register each platform's public OAuth client and callback. Web requires HTTPS (or a registered trusted loopback development origin), correct CORS and DPoP response headers. Desktop and CLI use a local loopback callback, and mobile uses a registered native app callback in the system browser. See the [experimental V1 contract](../connect/experimental-v1.md) for interoperability details. Push notifications, T3 Chat and official tunnels remain T3 Connect capabilities; V1 does not provide them.
+The service administrator must register each platform's public OAuth client and callback. Web requires HTTPS (or a registered trusted loopback development origin), correct CORS and DPoP response headers. Desktop and CLI use a local loopback callback, and mobile uses a registered native app callback in the system browser. See the [experimental V1 contract](https://github.com/rankangkang/kode/blob/main/docs/connect/experimental-v1.md) for interoperability details. Push notifications, T3 Chat and official tunnels remain T3 Connect capabilities; V1 does not provide them.
 
 For a running CLI host:
 
@@ -51,7 +51,7 @@ Confirm the expected account when signing in. For headless use, supply `--headle
 
 ### Reach one machine several ways
 
-A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, T3 Connect). T3 Code automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Environments** (**Add route**).
+A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, T3 Connect). T3 Code automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. On Android, connections follow the saved order. For example, placing LAN and Tailscale above T3 Connect gives both direct routes time to respond before the app tries the relay. Reorder or add routes in **Settings → Environments** (**Add route**).
 
 ### Tailscale HTTPS
 
