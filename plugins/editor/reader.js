@@ -1,4 +1,5 @@
 import * as monaco from "./editor.js";
+import { applyEditorPalette, editorPresentation } from "./theme.js";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindingMatching";
 import { PasteAction } from "monaco-editor/editor/contrib/clipboard/browser/clipboard.js";
 import { workspaceModels } from "./previewModels.js";
@@ -63,65 +64,32 @@ let quoteShortcuts = [
   { key: "l", modKey: true, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false },
 ];
 let saveInProgress = false;
-let palette;
+let presentationOptions = editorPresentation;
 let enabledLanguageTools = true;
 const readerContextMenu = new MenuId("KodeReaderEditorContext");
 let languageToolsKey;
 let createRuleKey;
+let navigationAllowed = true;
+let extendedNavigation = false;
+let navigationExtensions = [];
+const navigationContexts = [];
 
-function applyPalette(appearance, colors) {
-  palette = { appearance, colors };
-  const mode = appearance === "dark" ? "dark" : "light";
-  document.documentElement.style.colorScheme = mode;
-  for (const [token, color] of Object.entries(colors)) {
-    document.documentElement.style.setProperty("--kode-" + token, color);
-  }
-  monaco.editor.defineTheme("kode-" + mode, {
-    base: mode === "dark" ? "vs-dark" : "vs",
-    inherit: true,
-    rules: [
-      { token: "comment", foreground: mode === "dark" ? "989898" : "686B70", fontStyle: "italic" },
-      { token: "keyword", foreground: mode === "dark" ? "F29B91" : "A63D50" },
-      { token: "string", foreground: mode === "dark" ? "B39DF3" : "6B48A1" },
-      { token: "number", foreground: mode === "dark" ? "DFB384" : "89521E" },
-      { token: "type.identifier", foreground: mode === "dark" ? "B6CDF4" : "325C85" },
-      ...["class", "enum", "interface", "typeParameter", "type", "property", "enumMember"].map(
-        (token) => ({
-          token,
-          foreground: mode === "dark" ? "B6CDF4" : "325C85",
-        }),
-      ),
-      ...["function", "method"].map((token) => ({
-        token,
-        foreground: mode === "dark" ? "F3A261" : "965018",
-      })),
-      { token: "namespace", foreground: mode === "dark" ? "78C7BD" : "226F6A" },
-      { token: "variable", foreground: colors.foreground.slice(1) },
-      { token: "parameter", foreground: colors.foreground.slice(1), fontStyle: "italic" },
-    ],
-    colors: {
-      "editor.background": colors.background,
-      "editor.foreground": colors.foreground,
-      "editorGutter.background": colors.background,
-      "editorLineNumber.foreground": colors["muted-foreground"],
-      "editorLineNumber.activeForeground": colors.foreground,
-      "editor.lineHighlightBackground": colors.accent,
-      "editor.lineHighlightBorder": "#00000000",
-      "editor.selectionBackground": colors.primary + "50",
-      "editorBracketHighlight.foreground1": mode === "dark" ? "#BACDE4" : "#3A5673",
-      "editorBracketHighlight.foreground2": mode === "dark" ? "#A2B6D2" : "#5B6384",
-      "editorBracketHighlight.foreground3": mode === "dark" ? "#DEA5BD" : "#925773",
-      "editorWidget.background": colors.popover,
-      "editorWidget.border": colors.border,
-      "menu.background": colors.popover,
-      "menu.foreground": colors.foreground,
-      "menu.selectionForeground": colors.foreground,
-      "menu.selectionBackground": colors.accent,
-      "menu.separatorBackground": colors.border,
-      "menu.border": colors.border,
-    },
-  });
-  monaco.editor.setTheme("kode-" + mode);
+function applyPalette(data) {
+  const next = applyEditorPalette(data);
+  const fontChanged =
+    presentationOptions.fontFamily !== next.fontFamily ||
+    presentationOptions.fontSize !== next.fontSize;
+  const editor = activeEditor();
+  const view = fontChanged ? editor?.saveViewState() : null;
+  const position = editor?.getPosition();
+  const cursorVisible =
+    view && position && editor.getVisibleRanges().some((range) => range.containsPosition(position));
+  presentationOptions = next;
+  code?.updateOptions(presentationOptions);
+  comparisonEditor?.updateOptions(presentationOptions);
+  if (view) editor.restoreViewState(view);
+  if (cursorVisible)
+    editor.revealPositionInCenterIfOutsideViewport(position, monaco.editor.ScrollType.Immediate);
 }
 let formatSequence = 0;
 
@@ -137,9 +105,37 @@ function languageForPath(path) {
     return "javascript";
   if (lower.endsWith(".json") || lower.endsWith(".jsonc") || lower.endsWith(".code-workspace"))
     return "json";
-  if (lower.endsWith(".css") || lower.endsWith(".scss") || lower.endsWith(".less")) return "css";
+  if (lower.endsWith(".css")) return "css";
+  if (lower.endsWith(".scss")) return "scss";
+  if (lower.endsWith(".less")) return "less";
   if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
   return undefined;
+}
+
+function isTypeScriptModel(model) {
+  return /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(model.uri.path);
+}
+
+function isHistoricalModel(model) {
+  return model.uri.scheme === "kode-base" || model.uri.query.startsWith("revision=");
+}
+
+function supportsNavigation(model) {
+  return (
+    navigationAllowed &&
+    model &&
+    (isTypeScriptModel(model) ||
+      (extendedNavigation &&
+        !isHistoricalModel(model) &&
+        navigationExtensions.some((extension) => model.uri.path.toLowerCase().endsWith(extension))))
+  );
+}
+
+function applyLanguageNavigation(data) {
+  navigationAllowed = data.allowed === true;
+  extendedNavigation = data.extended === true;
+  navigationExtensions = data.extensions;
+  for (const update of navigationContexts) update();
 }
 
 function configureLanguageDefaults() {
@@ -511,6 +507,26 @@ async function locations(
   includeDeclaration = true,
 ) {
   if (!preferences.languageTools) return [];
+  const model = editor?.getModel();
+  if (!model || !position) return [];
+  if (
+    !navigationAllowed ||
+    (!isTypeScriptModel(model) && (!extendedNavigation || isHistoricalModel(model)))
+  ) {
+    if (kind === "references" && cancel) failedReferenceQueries.add(cancel);
+    showNotice(
+      !isTypeScriptModel(model) && isHistoricalModel(model)
+        ? text(
+            "Language navigation in Git revisions is only available for TypeScript and JavaScript.",
+            "Git 历史版本的语言导航目前仅支持 TypeScript 和 JavaScript。",
+          )
+        : text(
+            "Language navigation is unavailable for this file in the current environment.",
+            "当前环境不支持此文件的语言导航。",
+          ),
+    );
+    return [];
+  }
   const epoch = documentEpoch;
   const source = viewport(editor);
   const symbol = symbolAt(editor, position);
@@ -589,6 +605,7 @@ function showCallers(editor = activeEditor()) {
 
 function createComparisonEditor() {
   const instance = monaco.editor.createDiffEditor(document.querySelector("#diff"), {
+    ...presentationOptions,
     automaticLayout: true,
     readOnly: true,
     originalEditable: false,
@@ -695,6 +712,11 @@ async function openChanges(
     current.getLanguageId(),
     monaco.Uri.from({ scheme: "kode-base", path: "/" + doc.path }),
   );
+  const cursorVisible =
+    !view.diffSide &&
+    code
+      .getVisibleRanges()
+      .some((range) => range.containsPosition({ lineNumber: view.line, column: view.column ?? 1 }));
   // Blur before hiding so Monaco dispatches shortcuts to the focused comparison pane.
   if (surface.contains(document.activeElement)) document.activeElement.blur();
   comparison.hidden = false;
@@ -708,6 +730,11 @@ async function openChanges(
   if (focus) target.focus();
   restore(view, target);
   if (line !== undefined && !view.diffSide) target.revealLineInCenter(line);
+  else if (cursorVisible)
+    target.revealPositionInCenterIfOutsideViewport(
+      target.getPosition(),
+      monaco.editor.ScrollType.Immediate,
+    );
   port.postMessage({ type: "comparison", comparing: true, path: doc.path, diffSide: lastDiffSide });
   postView("view");
 }
@@ -754,6 +781,7 @@ function registerCallers(editor) {
   editor.addAction({
     id: "kode.incomingCalls",
     label: text("Show Incoming Calls", "查看调用方"),
+    precondition: "kodeLanguageTools && kodeNavigationSupported",
     run: () => showCallers(editor),
   });
 }
@@ -850,11 +878,19 @@ function registerReaderMenu() {
   languageToolsKey = contextKeys.createKey("kodeLanguageTools", preferences.languageTools);
   createRuleKey = contextKeys.createKey("kodeSupportsCreateRule", false);
   const language = ContextKeyExpr.regex("editorLangId", /^(typescript|javascript)$/);
-  const semantic = ContextKeyExpr.and(ContextKeyExpr.has("kodeLanguageTools"), language);
-  const atSymbol = ContextKeyExpr.and(language, ContextKeyExpr.has("kodeSymbolAtCursor"));
+  const navigation = ContextKeyExpr.has("kodeNavigationSupported");
+  const semantic = ContextKeyExpr.and(ContextKeyExpr.has("kodeLanguageTools"), navigation);
+  const atSymbol = ContextKeyExpr.and(
+    ContextKeyExpr.or(language, navigation),
+    ContextKeyExpr.has("kodeSymbolAtCursor"),
+  );
   const symbol = ContextKeyExpr.and(semantic, atSymbol);
   const hasSelection = ContextKeyExpr.has("editorHasSelection");
-  const writable = ContextKeyExpr.and(semantic, ContextKeyExpr.not("editorReadonly"));
+  const writable = ContextKeyExpr.and(
+    ContextKeyExpr.has("kodeLanguageTools"),
+    language,
+    ContextKeyExpr.not("editorReadonly"),
+  );
   monaco.editor.addKeybindingRules([
     {
       keybinding: monaco.KeyCode.F12,
@@ -1044,6 +1080,11 @@ function useReaderContextMenu(editor) {
   // Monaco's native controller reads this ID, including for keyboard-opened menus.
   Object.defineProperty(editor, "contextMenuId", { value: readerContextMenu });
   const atSymbol = editor.createContextKey("kodeSymbolAtCursor", false);
+  const navigation = editor.createContextKey("kodeNavigationSupported", false);
+  const updateNavigation = () => navigation.set(Boolean(supportsNavigation(editor.getModel())));
+  navigationContexts.push(updateNavigation);
+  editor.onDidChangeModel(updateNavigation);
+  updateNavigation();
   const updateSymbol = () => atSymbol.set(Boolean(symbolAt(editor)));
   editor.onDidChangeCursorPosition(updateSymbol);
   editor.onDidChangeModel(updateSymbol);
@@ -1131,6 +1172,7 @@ function initialize() {
   code = monaco.editor.create(
     surface,
     {
+      ...presentationOptions,
       model: null,
       automaticLayout: false,
       readOnly: true,
@@ -1144,16 +1186,11 @@ function initialize() {
       editContext: false,
       glyphMargin: false,
       folding: true,
-      lineNumbersMinChars: 3,
       lineNumbers: "on",
       stickyScroll: { enabled: true },
       quickSuggestions: true,
       suggestOnTriggerCharacters: true,
       tabCompletion: "on",
-      fontSize: 13,
-      lineHeight: 20,
-      padding: { top: 8, bottom: 8 },
-      renderLineHighlight: "line",
       gotoLocation: { multipleDefinitions: "peek" },
     },
     { textModelService: workspaceModels(read) },
@@ -1193,15 +1230,10 @@ function initialize() {
   monaco.languages.registerDefinitionProvider(primary, {
     provideDefinition: (model, pos, token) => locations("definition", pos, token, forModel(model)),
   });
-  monaco.languages.registerReferenceProvider(
-    primary.flatMap(({ scheme }) =>
-      ["typescript", "javascript"].map((language) => ({ scheme, language })),
-    ),
-    {
-      provideReferences: (model, pos, context, token) =>
-        locations("references", pos, token, forModel(model), "peek", context.includeDeclaration),
-    },
-  );
+  monaco.languages.registerReferenceProvider(primary, {
+    provideReferences: (model, pos, context, token) =>
+      locations("references", pos, token, forModel(model), "peek", context.includeDeclaration),
+  });
   monaco.languages.registerTypeDefinitionProvider(primary, {
     provideTypeDefinition: (model, pos, token) =>
       locations("typeDefinition", pos, token, forModel(model)),
@@ -1300,13 +1332,6 @@ function showDocument(data) {
   documentEpoch++;
   searches.clear();
   for (const finish of callbacks.values()) finish(null);
-  monaco.editor.setTheme(
-    palette?.appearance === data.appearance
-      ? "kode-" + data.appearance
-      : data.appearance === "dark"
-        ? "vs-dark"
-        : "vs",
-  );
   let model = documentModels.get(key);
   if (!model) {
     model = monaco.editor.createModel(data.contents, languageForPath(data.path), documentUri(data));
@@ -1502,7 +1527,8 @@ port.onmessage = ({ data }) => {
     if (data.diffLayout === "stacked" || data.diffLayout === "split") {
       applyComparisonLayout(data.diffLayout);
     }
-  } else if (data.type === "palette") applyPalette(data.appearance, data.colors);
+  } else if (data.type === "languageNavigation") applyLanguageNavigation(data);
+  else if (data.type === "palette") applyPalette(data);
   else if (data.type === "document") showDocument(data);
   else if (data.type === "editorAction") editorAction(data.action, data.focus !== false);
   else if (data.type === "openPaths") {

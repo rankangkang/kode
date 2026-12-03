@@ -24,6 +24,8 @@ NodeTest.test(
         const files = {
           "entry.ts": "\n".repeat(35) + "export function run() { return 3; }",
           "caller.ts": 'import { run } from "./entry";\nexport const output = run();',
+          "entry.py": "from helper import run\nresult = run()",
+          "helper.py": "def run():\n    return 3",
         };
         let requestId = 0;
         let path = "entry.ts";
@@ -64,18 +66,52 @@ NodeTest.test(
                 formatOnSave: false,
                 quoteShortcuts,
               });
-            window.setPalette = (appearance) =>
+            window.setLanguageNavigation = (extended, allowed = true) =>
+              port.postMessage({
+                type: "languageNavigation",
+                allowed,
+                extended,
+                extensions: [".py"],
+              });
+            window.setPalette = (appearance, codeSize = 13) =>
               port.postMessage({
                 type: "palette",
                 appearance,
+                glass: { opacity: "80%", blur: "12px", saturation: "1.14" },
                 colors: {
                   background: "#191919",
                   foreground: "#eeeeee",
+                  "code-background": "#272727",
+                  "code-foreground": "#eeeeee",
                   popover: "#202020",
+                  "popover-foreground": "#eeeeee",
                   accent: "#303030",
+                  "accent-foreground": "#eeeeee",
                   border: "#404040",
+                  input: "#505050",
                   "muted-foreground": "#aaaaaa",
                   primary: "#4b81cf",
+                  "primary-foreground": "#ffffff",
+                  ring: "#4b81cf",
+                  "info-foreground": "#90b8e7",
+                  "warning-foreground": "#dcb579",
+                  "destructive-foreground": "#df9696",
+                  "diff-addition": "#71bf8a",
+                  "diff-deletion": "#dc9290",
+                  "diff-modified": "#90b8e7",
+                  scrollbar: "#666666",
+                  "scrollbar-hover": "#888888",
+                  "search-match": "#8c6c1f",
+                  "search-active": "#eea52b",
+                  "search-active-foreground": "#21180a",
+                },
+                typography: {
+                  sans: "system-ui, sans-serif",
+                  mono: "monospace",
+                  codeSize,
+                  interfaceSize: 16,
+                  radius: "8px",
+                  smoothing: "antialiased",
                 },
               });
             window.requestFormatForSave = () =>
@@ -85,7 +121,7 @@ NodeTest.test(
                 path: "entry.ts",
                 contents: "export const value={answer:42}",
               });
-            window.switchTab = (name) => {
+            window.switchTab = (name, viewport) => {
               path = name;
               const activeRequest = name === "entry.ts" ? requestId : 100;
               port.postMessage({
@@ -96,7 +132,7 @@ NodeTest.test(
                 editable: true,
                 contents: files[name],
                 openPaths: Object.keys(files),
-                line: 1,
+                ...(viewport ? { viewport } : { line: 1 }),
               });
             };
             window.openPlain = () =>
@@ -173,6 +209,7 @@ NodeTest.test(
               if (data.type === "formatForSaveResult") window.lastFormat = data;
               if (data.type === "save") window.lastSave = data;
               if (data.type === "query") {
+                window.lastQuery = { ...data, path };
                 if (data.kind === "references") {
                   window.referenceRequests.push(data);
                   if (window.referenceFailure || window.emptyReferences) {
@@ -189,8 +226,9 @@ NodeTest.test(
                 port.postMessage({
                   type: "results",
                   queryId: data.queryId,
-                  locations:
-                    data.kind === "definition"
+                  locations: path.endsWith(".py")
+                    ? [{ path: "helper.py", line: 1, column: 5, label: "helper.py" }]
+                    : data.kind === "definition"
                       ? [{ path: "caller.ts", line: 2, column: 23, label: "caller.ts" }]
                       : [
                           { path: "entry.ts", line: 36, column: 17, label: "run" },
@@ -211,8 +249,9 @@ NodeTest.test(
               }
               if (data.type === "open") {
                 origin = data.viewport;
-                path = "caller.ts";
-                send({ line: 2, column: 23 });
+                const python = path.endsWith(".py");
+                path = python ? "helper.py" : "caller.ts";
+                send(python ? { line: 1, column: 5 } : { line: 2, column: 23 });
               }
               if (data.type === "back") {
                 path = "entry.ts";
@@ -272,10 +311,27 @@ NodeTest.test(
       await frame.getByRole("button", { name: "Show split diff" }).click();
       await page.waitForFunction(() => window.lastDiffLayout === "split");
       const original = frame.locator('#diff [data-uri="kode-base:/entry.ts"]');
-      await original
+      const originalSymbolLine = original
         .locator(".view-line")
-        .filter({ hasText: /export.function.run/ })
-        .click();
+        .filter({ hasText: /export.function.run/ });
+      await originalSymbolLine.waitFor();
+      await page.evaluate(() => window.setPalette("dark", 15));
+      await page.frames()[1].waitForFunction(() => {
+        const lines = [...document.querySelectorAll("#diff .view-lines")];
+        const surfaces = [...document.querySelectorAll("#diff .monaco-editor[data-uri]")].map(
+          (editor) => editor.querySelector(".monaco-editor-background"),
+        );
+        return (
+          lines.length === 2 &&
+          lines.every((line) => getComputedStyle(line).fontSize === "15px") &&
+          surfaces.length === 2 &&
+          surfaces.every(
+            (surface) => surface && getComputedStyle(surface).backgroundColor === "rgb(25, 25, 25)",
+          )
+        );
+      });
+      NodeAssert.equal(await page.evaluate(() => window.requestQuote()), "ru");
+      await originalSymbolLine.getByText("run", { exact: true }).click();
       await page.keyboard.press("Alt+Shift+F12");
       await page.waitForFunction(
         () =>
@@ -313,7 +369,7 @@ NodeTest.test(
         .waitForFunction(() =>
           [...document.querySelectorAll("#editor .view-line span")].some(
             (span) =>
-              span.textContent === "run" && getComputedStyle(span).color === "rgb(243, 162, 97)",
+              span.textContent === "run" && getComputedStyle(span).color === "rgb(229, 199, 135)",
           ),
         );
       await runSymbol.click();
@@ -479,7 +535,33 @@ NodeTest.test(
       );
       await page.keyboard.press("Escape");
       await page.evaluate(() => {
-        window.switchTab("entry.ts");
+        window.switchTab("entry.py", { line: 2, column: 11 });
+        window.setLanguageNavigation(true);
+      });
+      await frame.locator('[data-uri="kode-workspace:/entry.py"] .view-lines').waitFor();
+      await page.keyboard.press("Shift+F10");
+      await findReferences.waitFor();
+      NodeAssert.equal(
+        await menu.getByRole("menuitem", { name: /Rename Symbol|Refactor|Source Action/ }).count(),
+        0,
+      );
+      await findReferences.click();
+      await page.waitForFunction(
+        () =>
+          window.lastQuery?.path === "entry.py" &&
+          window.lastQuery.kind === "references" &&
+          window.lastQuery.presentation === "results",
+      );
+      await page.keyboard.press("F12");
+      await frame.locator('[data-uri="kode-workspace:/helper.py"] .view-lines').waitFor();
+      await page.evaluate(() => window.setLanguageNavigation(true, false));
+      await page.keyboard.press("Shift+F10");
+      await menu.getByRole("menuitem", { name: "Copy", exact: true }).waitFor();
+      NodeAssert.equal(await findReferences.count(), 0);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => {
+        window.setLanguageNavigation(false);
+        window.switchTab("entry.ts", { line: 36, column: 19 });
         window.referenceFailure = "TypeScript service unavailable";
       });
       await runSymbol.click();

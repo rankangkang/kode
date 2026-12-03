@@ -17,6 +17,7 @@ import {
   idleCompactionPatch,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -24,6 +25,7 @@ import {
   ServerSettingsPatch,
   withIdleCompaction,
 } from "./settings.ts";
+import { AuthSettingsWriteScope, AuthTerminalOperateScope } from "./auth.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
@@ -42,6 +44,62 @@ const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSet
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+
+it("validates host language server settings and requires terminal authority to save them", () => {
+  const custom = {
+    kind: "custom",
+    enabled: true,
+    name: "Lua",
+    languageId: "lua",
+    extensions: [".lua"],
+    command: "/usr/local/bin/lua-language-server",
+    args: [],
+  };
+  expect(decodeServerSettings({}).editorLanguageServers).toEqual({});
+  const patch = decodeClientServerSettingsPatch({
+    editorLanguageServers: { "custom-lua": custom, python: { kind: "preset", enabled: false } },
+  });
+  expect(requiredScopesForServerSettingsPatch(patch)).toEqual([
+    AuthSettingsWriteScope,
+    AuthTerminalOperateScope,
+  ]);
+  expect(
+    decodeServerSettings({ editorLanguageServers: patch.editorLanguageServers }),
+  ).toMatchObject(patch);
+  const futurePreset = { kind: "preset", enabled: false };
+  expect(
+    decodeServerSettings({ editorLanguageServers: { "future-lsp": futurePreset } })
+      .editorLanguageServers,
+  ).toEqual({ "future-lsp": futurePreset });
+  for (const invalid of [
+    { "custom-lua": { ...custom, command: "./server" } },
+    { "custom-lua": { ...custom, extensions: [".TSX"] } },
+    { "custom-lua": { ...custom, extensions: [".lua", ".LUA"] } },
+    { "custom-lua": { ...custom, args: ["bad\0argument"] } },
+    { python: custom },
+    { typescript: { kind: "preset", enabled: false } },
+    { "../python": { kind: "preset", enabled: false } },
+    { "host-0": { kind: "preset", enabled: false } },
+  ]) {
+    expect(() => decodeClientServerSettingsPatch({ editorLanguageServers: invalid })).toThrow();
+  }
+  expect(() =>
+    decodeServerSettings({
+      editorLanguageServers: {
+        "custom-lua": custom,
+        "custom-other": { ...custom, extensions: [".LUA"] },
+      },
+    }),
+  ).toThrow();
+  expect(() =>
+    decodeServerSettings({
+      editorLanguageServers: {
+        "custom-lua": custom,
+        "custom-other": { ...custom, enabled: false, extensions: [".LUA"] },
+      },
+    }),
+  ).not.toThrow();
+});
 
 it("drops theme defaults from a client's settings patch", () => {
   expect(

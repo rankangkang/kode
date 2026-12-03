@@ -380,8 +380,28 @@ describe("settings search targets", () => {
     for (const scope of ["all", "environment", "project"] as const) {
       expect(isSettingsSearchScopeAvailable("project-defaults", scope)).toBe(true);
     }
-    for (const id of ["tool-call-visibility", "boring-sidebar"]) {
+    for (const id of [
+      "tool-call-visibility",
+      "boring-sidebar",
+      "editor-editing",
+      "language-servers",
+    ]) {
       expect(getSettingsSearchTargetScope(id)!.scope).toBeNull();
+    }
+  });
+
+  it("groups editing and language servers under the Editor page in Code", () => {
+    const code = settingsNavGroups(false).find((group) =>
+      group.paths.includes("/settings/projects"),
+    );
+    expect(code?.paths).toEqual([
+      "/settings/editor",
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/worktrees",
+    ]);
+    for (const id of ["editor-editing", "language-servers"]) {
+      expect(SETTINGS_SEARCH_ITEMS.find((item) => item.id === id)?.to).toBe("/settings/editor");
     }
   });
 });
@@ -511,6 +531,8 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/general", "time-format")).toBeNull();
     expect(movedSettingsPath("/settings/projects", "project-defaults")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
+    expect(movedSettingsPath("/settings/connections", "language-servers")).toBe("/settings/editor");
+    expect(movedSettingsPath("/settings/editor", "language-servers")).toBeNull();
     expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
   });
 });

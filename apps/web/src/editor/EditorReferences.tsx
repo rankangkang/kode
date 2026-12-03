@@ -67,7 +67,7 @@ export function EditorReferences(props: EditorReferencesProps) {
   const counts = { count: seen.size, files: grouped.size };
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-label={kind}>
-      <div className="flex min-h-9 items-center gap-1.5 border-b border-border/60 bg-muted/16 px-2.5 py-1">
+      <div className="flex min-h-9 items-center gap-1.5 px-3 py-1">
         <SharedTooltipTrigger
           render={
             <span

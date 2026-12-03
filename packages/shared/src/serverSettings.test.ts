@@ -29,9 +29,40 @@ import {
 } from "./serverSettings.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
+const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 
 const FOLDED_SERVER_SETTINGS = { ...DEFAULT_SERVER_SETTINGS, projectSettingsFolded: true };
+
+it("replaces or removes one language server without overwriting other host settings", () => {
+  const custom = {
+    kind: "custom" as const,
+    enabled: true,
+    name: "Phpactor",
+    languageId: "php",
+    extensions: [".php"],
+    command: "/opt/phpactor",
+    args: ["language-server"],
+  };
+  const initial = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    editorLanguageServers: {
+      "custom-a": custom,
+      python: { kind: "preset", enabled: false },
+    },
+  });
+  const withAnother = applyServerSettingsPatch(initial, {
+    editorLanguageServers: {
+      "custom-b": { ...custom, name: "Lua", extensions: [".lua"], languageId: "lua" },
+    },
+  });
+  const changed = applyServerSettingsPatch(withAnother, {
+    editorLanguageServers: { "custom-a": { ...custom, enabled: false, args: [] }, python: null },
+  });
+  expect(decodeServerSettings(encodeServerSettings(changed)).editorLanguageServers).toEqual({
+    "custom-a": { ...custom, enabled: false, args: [] },
+    "custom-b": { ...custom, name: "Lua", extensions: [".lua"], languageId: "lua" },
+  });
+});
 
 describe("fallbackTextGenerationModelSelection", () => {
   it("uses Big Pickle when only OpenCode is enabled", () => {

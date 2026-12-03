@@ -19,6 +19,7 @@ import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
   | "/settings/projects"
+  | "/settings/editor"
   | "/settings/import-t3-code"
   | "/settings/general"
   | "/settings/diagnostics"
@@ -100,6 +101,7 @@ export interface SettingsSearchAvailability {
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Projects"),
+  "/settings/editor": msg("Editor", { $context: "noun, workspace code editor" }),
   "/settings/import-t3-code": msg("Import from T3 Code"),
   "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
@@ -166,7 +168,12 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+    paths: [
+      "/settings/editor",
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/worktrees",
+    ],
   },
   {
     heading: msg("Connections"),
@@ -1554,6 +1561,28 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "editor-editing",
+    title: msg("Editing"),
+    to: "/settings/editor",
+    searchTerms: [
+      msg(
+        "editor preferences auto save format on save line numbers word wrap git blame language tools tab completion",
+      ),
+    ],
+  },
+  {
+    id: "language-servers",
+    title: msg("Language servers"),
+    to: "/settings/editor",
+    environmentOnly: true,
+    searchTerms: [
+      msg(
+        "editor lsp language navigation definition references TypeScript JavaScript Python Go Rust C C++ Swift Pyright clangd gopls",
+      ),
+      "PHP Intelephense Phpactor Java JDT LS Kotlin Ruby C# csharp Lua LuaLS",
+    ],
+  },
+  {
     id: "pull-request-routing",
     title: msg("Pull request sharing"),
     to: "/settings/connections",
@@ -1591,6 +1620,7 @@ const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id,
 const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScope | null>> = {
   "/settings/diagnostics": "environment",
   "/settings/projects": "project",
+  "/settings/editor": null,
   "/settings/import-t3-code": null,
   "/settings/general": null,
   "/settings/voice": null,

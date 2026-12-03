@@ -186,6 +186,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsListEntries]: AuthFilesystemReadScope,
   [WS_METHODS.editorReadRevision]: AuthFilesystemReadScope,
   [WS_METHODS.editorBlame]: AuthFilesystemReadScope,
+  [WS_METHODS.editorLanguageServers]: AuthFilesystemReadScope,
+  [WS_METHODS.editorManageLanguageServerInstallation]: AuthSettingsWriteScope,
   [WS_METHODS.projectsListIgnoredFiles]: AuthFilesystemReadScope,
   [WS_METHODS.projectsReadFile]: AuthFilesystemReadScope,
   [WS_METHODS.projectsWatchFile]: AuthFilesystemReadScope,
