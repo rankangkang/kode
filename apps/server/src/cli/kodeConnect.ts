@@ -321,11 +321,39 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
   const proof = yield* admin
     .request("POST", decodeProof, { body: challenge })
     .pipe(Effect.tapError(() => client.unlinkHost(challenge.binding).pipe(Effect.ignore)));
+  const readActiveBinding = () =>
+    admin.request("GET", decodeHostState).pipe(
+      Effect.map((state) =>
+        state.link?.binding.bindingId === challenge.binding.bindingId &&
+        state.link.state === "active"
+          ? state.link.binding
+          : null,
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+  const rollbackIfPending = Effect.gen(function* () {
+    const state = yield* admin
+      .request("GET", decodeHostState)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (
+      state?.link?.binding.bindingId === challenge.binding.bindingId &&
+      state.link.state === "active"
+    ) {
+      return;
+    }
+    yield* admin
+      .request("DELETE", decodeHostState, { bindingId: challenge.binding.bindingId })
+      .pipe(Effect.ignore);
+    yield* client.unlinkHost(challenge.binding).pipe(Effect.ignore);
+  });
   const completeWithTunnelRetry = Effect.gen(function* () {
     const maxAttempts = challenge.binding.hostTunnelUrl ? 4 : 1;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const outcome = yield* client.completeLink(challenge, proof).pipe(Effect.result);
       if (outcome._tag === "Success") return outcome.success;
+      // An earlier POST may have timed out on the client after activating on the service.
+      const alreadyActive = yield* readActiveBinding();
+      if (alreadyActive) return { binding: alreadyActive };
       const retryable =
         attempt < maxAttempts &&
         typeof outcome.failure === "object" &&
@@ -338,21 +366,14 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
         return yield* outcome.failure;
       }
       yield* Effect.sleep(`${attempt * 500} millis`);
+      const activeAfterWait = yield* readActiveBinding();
+      if (activeAfterWait) return { binding: activeAfterWait };
     }
     return yield* failure("Failed to complete Kode Connect link.");
   });
   const linked = yield* completeWithTunnelRetry.pipe(
-    Effect.tapError(() =>
-      Effect.all(
-        [
-          admin
-            .request("DELETE", decodeHostState, { bindingId: challenge.binding.bindingId })
-            .pipe(Effect.ignore),
-          client.unlinkHost(challenge.binding).pipe(Effect.ignore),
-        ],
-        { concurrency: "unbounded" },
-      ),
-    ),
+    Effect.tapError(() => rollbackIfPending),
+    Effect.onInterrupt(() => rollbackIfPending),
   );
   yield* Console.log(
     "Linked " +

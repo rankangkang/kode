@@ -163,18 +163,19 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     return !saved.instances.some((value) => value.account?.keyId === expected.account?.keyId);
   });
 
-  const closeSaved = Effect.fn("PersistentConnectSessions.closeSaved")(function* (
+  const revokeSavedTokens = Effect.fn("PersistentConnectSessions.revokeSavedTokens")(function* (
     instance: StoredConnectInstance,
     currentAccount: StoredConnectAccount,
     accessToken?: string,
   ) {
-    if (!(yield* clearAccount(instance))) return;
-    // Delete the key only after the catalog no longer references this login.
-    yield* keys.remove(currentAccount.keyId);
     const service = serviceFor(instance);
     if (!service) return;
-    const profile = yield* provide(discoverConnectOAuthProfile(service)).pipe(Effect.option);
-    if (Option.isNone(profile) || !same(profile.value, currentAccount.oauth)) return;
+    const profile = yield* provide(discoverConnectOAuthProfile(service)).pipe(
+      Effect.timeoutOption("5 seconds"),
+      Effect.option,
+    );
+    const resolvedProfile = Option.getOrUndefined(Option.flatten(profile));
+    if (!resolvedProfile || !same(resolvedProfile, currentAccount.oauth)) return;
     yield* Effect.forEach(
       [
         { token: currentAccount.refreshToken, hint: "refresh_token" as const },
@@ -186,11 +187,22 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
             ...token,
             service,
             platform: instance.platform,
-            profile: profile.value,
+            profile: resolvedProfile,
           }),
-        ).pipe(Effect.ignore),
-      { discard: true },
+        ).pipe(Effect.timeoutOption("5 seconds"), Effect.ignore),
+      { concurrency: "unbounded", discard: true },
     );
+  });
+
+  const closeSaved = Effect.fn("PersistentConnectSessions.closeSaved")(function* (
+    instance: StoredConnectInstance,
+    currentAccount: StoredConnectAccount,
+    accessToken?: string,
+  ) {
+    if (!(yield* clearAccount(instance))) return;
+    // Delete the key only after the catalog no longer references this login.
+    yield* keys.remove(currentAccount.keyId);
+    yield* revokeSavedTokens(instance, currentAccount, accessToken);
   });
 
   const makeLogin = Effect.fn("PersistentConnectSessions.makeLogin")(function* (
@@ -489,12 +501,26 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
   const end = Effect.fn("PersistentConnectSessions.end")(function* (
     expected: StoredConnectInstance | undefined,
     action: "sign-out" | "disable" | "remove" | "enable",
+    options?: { readonly revokeFallback?: boolean },
   ) {
     if (!expected) return;
     const id = expected.instanceId;
     const existing = (yield* catalog.read).instances.find((value) => value.instanceId === id);
-    if (action !== "enable" && existing?.account && matching(existing, expected))
+    if (action !== "enable" && existing?.account && matching(existing, expected)) {
       yield* closeSaved(existing, existing.account);
+    } else if (
+      action !== "enable" &&
+      options?.revokeFallback &&
+      expected.account &&
+      existing &&
+      !existing.account &&
+      same(existing.discovery, expected.discovery) &&
+      existing.platform === expected.platform
+    ) {
+      // If sign-out was interrupted after clearAccount committed, still best-effort revoke the captured refresh token.
+      yield* keys.remove(expected.account.keyId).pipe(Effect.ignore);
+      yield* revokeSavedTokens(expected, expected.account);
+    }
     yield* catalog.update((document) => {
       const latest = document.instances.find((value) => value.instanceId === id);
       if (

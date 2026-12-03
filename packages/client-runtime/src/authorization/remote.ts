@@ -359,7 +359,7 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
     url,
     input.clientMetadata,
     input.connectionMethod,
-    yield* readClientOwnerParams,
+    input.includeClientOwner === false ? undefined : yield* readClientOwnerParams,
   );
   return url.toString();
 });

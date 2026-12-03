@@ -12,6 +12,16 @@ import { appAtomRegistry } from "../../state/atom-registry";
 const ownerId = "mobile";
 const callbacks = new Map<string, Promise<void>>();
 const activeSignInStates = new Set<string>();
+const settledSignInStates = new Set<string>();
+const pendingIntentResolvers = new Map<string, (url: string) => void>();
+
+function markStateSettled(state: string) {
+  settledSignInStates.add(state);
+  if (settledSignInStates.size > 64) {
+    const oldest = settledSignInStates.values().next().value;
+    if (oldest !== undefined) settledSignInStates.delete(oldest);
+  }
+}
 
 export function mobileConnectRedirectUri() {
   const scheme = Constants.expoConfig?.extra?.connectScheme;
@@ -45,8 +55,8 @@ function parseCallbackState(callbackUrl: string): string | null {
   }
 }
 
-function completeLogin(callbackUrl: string) {
-  const state = parseCallbackState(callbackUrl);
+function completeLogin(callbackUrl: string, fallbackState?: string) {
+  const state = parseCallbackState(callbackUrl) ?? fallbackState ?? null;
   if (state === null) {
     return runConnectCommand(connectManagement.finishLogin, { ownerId, callbackUrl });
   }
@@ -63,10 +73,24 @@ function completeLogin(callbackUrl: string) {
 
 export function deliverMobileConnectCallback(url: string) {
   if (!isMobileConnectCallback(url)) return false;
-  const state = parseCallbackState(url);
-  if (state !== null && activeSignInStates.has(state)) {
+  const parsedState = parseCallbackState(url);
+  const ownedState =
+    parsedState !== null && activeSignInStates.has(parsedState)
+      ? parsedState
+      : parsedState === null && activeSignInStates.size === 1
+        ? (activeSignInStates.values().next().value ?? null)
+        : null;
+  if (ownedState !== null) {
     // Let the active signInConnect() caller own completion UI instead of double-alerting on Android.
-    void completeLogin(url).catch(() => undefined);
+    const resolveIntent = pendingIntentResolvers.get(ownedState);
+    if (resolveIntent) {
+      pendingIntentResolvers.delete(ownedState);
+      resolveIntent(url);
+    }
+    void completeLogin(url, ownedState).catch(() => undefined);
+    return true;
+  }
+  if (parsedState !== null && settledSignInStates.has(parsedState)) {
     return true;
   }
   void completeLogin(url).then(
@@ -86,18 +110,28 @@ export async function signInConnect(instance: ConnectInstanceView) {
     redirectUri,
   });
   activeSignInStates.add(login.state);
+  const intentDelivered = new Promise<string>((resolve) => {
+    pendingIntentResolvers.set(login.state, resolve);
+  });
   let completed = false;
   try {
     const result = await WebBrowser.openAuthSessionAsync(login.authorizationUrl, redirectUri);
     if (result.type === "success" && isMobileConnectCallback(result.url)) {
-      await completeLogin(result.url);
+      await completeLogin(result.url, login.state);
       completed = true;
     } else {
       let delivered = callbacks.get(login.state);
       if (!delivered) {
-        // On Android Custom Tabs, Linking's "url" event can arrive right after openAuthSessionAsync resolves.
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        delivered = callbacks.get(login.state);
+        // On Android Custom Tabs, Linking's "url" intent can arrive after openAuthSessionAsync resolves with dismiss.
+        const lateUrl = await Promise.race([
+          intentDelivered,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_000)),
+        ]);
+        if (lateUrl !== null) {
+          delivered = completeLogin(lateUrl, login.state);
+        } else {
+          delivered = callbacks.get(login.state);
+        }
       }
       if (delivered) {
         await delivered;
@@ -105,7 +139,8 @@ export async function signInConnect(instance: ConnectInstanceView) {
       }
     }
   } finally {
-    activeSignInStates.delete(login.state);
+    pendingIntentResolvers.delete(login.state);
+    markStateSettled(login.state);
     if (!completed) {
       await runConnectCommand(connectManagement.cancelLogin, {
         id: instance.id,
@@ -113,6 +148,7 @@ export async function signInConnect(instance: ConnectInstanceView) {
         state: login.state,
       }).catch(() => undefined);
     }
+    activeSignInStates.delete(login.state);
   }
 }
 

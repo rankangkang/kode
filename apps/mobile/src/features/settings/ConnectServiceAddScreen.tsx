@@ -140,8 +140,10 @@ export function ConnectServiceAddScreen({
           service: review,
           platform: "mobile",
         });
-        if (clearReference) setHostReference(null);
-        finish();
+        if (navigation.isFocused()) {
+          if (clearReference) setHostReference(null);
+          finish();
+        }
       }
     } catch {
       if (navigation.isFocused()) {

@@ -1126,7 +1126,6 @@ export const make = Effect.gen(function* () {
         isConnectRequest: (url) => {
           if (webContents.isDestroyed()) return false;
           const frame = webContents.mainFrame;
-          lastMainFrame = frame;
           return frame !== null && hasActiveConnectRequest(frame, url);
         },
         mainWebContentsId: webContents.id,

@@ -526,7 +526,10 @@ export const make = Effect.gen(function* () {
           }
         }).pipe(Effect.result);
         // Persist catalog change even if remote logout timed out so removed/disabled instances do not resurrect on reload.
-        if (persistent) yield* persistent.end(expected, action);
+        if (persistent)
+          yield* persistent.end(expected, action, {
+            revokeFallback: endOutcome._tag === "Failure",
+          });
         if (endOutcome._tag === "Failure") {
           return yield* endOutcome.failure;
         }

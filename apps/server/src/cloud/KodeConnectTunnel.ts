@@ -52,6 +52,7 @@ const FLAG_WS_BINARY = KODE_CONNECT_TUNNEL_FLAGS.WS_BINARY;
 
 const HANDSHAKE_TIMEOUT_MS = 15_000;
 const ERROR_CLOSE_GRACE_MS = 1_000;
+const HEARTBEAT_CLOSE_GRACE_MS = 5_000;
 const DRAIN_GRACE_MS = 2_000;
 const HEARTBEAT_INTERVAL_MS = 25_000;
 const HEARTBEAT_MAX_MISSED = 2;
@@ -60,6 +61,11 @@ const RECONNECT_MAX_MS = 30_000;
 const STABLE_UPTIME_MS = 30_000;
 const MAX_CONCURRENT_HTTP_STREAMS = 128;
 const MAX_CONCURRENT_WS_STREAMS = 64;
+const MAX_INBOUND_CONTROL_BYTES = 1_024 * 1_024;
+const MAX_INBOUND_BINARY_BYTES = 16 * 1_024 * 1_024;
+const MAX_HTTP_REQ_BUFFER_BYTES = 4 * 1_024 * 1_024;
+const MAX_WS_PREOPEN_FRAMES = 64;
+const MAX_WS_PREOPEN_BYTES = 256 * 1_024;
 const BACKPRESSURE_HIGH_WATER_BYTES = 1_024 * 1_024;
 const BACKPRESSURE_LOW_WATER_BYTES = 256 * 1_024;
 const BACKPRESSURE_POLL_MS = 10;
@@ -251,6 +257,20 @@ interface TrackedHttpStream {
   resumeTimer: ReturnType<typeof setInterval> | null;
 }
 
+interface TrackedWsStream {
+  readonly ws: Undici.WebSocket;
+  readonly pending: Array<{ readonly flags: number; readonly payload: Buffer }>;
+  pendingBytes: number;
+}
+
+function normalizeWsCloseCode(code: unknown): number {
+  return typeof code === "number" &&
+    Number.isInteger(code) &&
+    (code === 1000 || (code >= 3000 && code <= 4999))
+    ? code
+    : 1000;
+}
+
 interface TunnelDrainControl {
   drain: (timeoutMs: number) => Promise<void>;
 }
@@ -279,11 +299,12 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   ws.binaryType = "arraybuffer";
 
   const httpStreams = new Map<number, TrackedHttpStream>();
-  const wsStreams = new Map<number, Undici.WebSocket>();
+  const wsStreams = new Map<number, TrackedWsStream>();
   let opened = false;
   let draining = false;
   let missedPongs = 0;
   let drainResolvers: Array<() => void> = [];
+  let onHeartbeatTimeout: (() => void) | null = null;
 
   const notifyDrainIfIdle = () => {
     if (!draining || httpStreams.size > 0) return;
@@ -342,8 +363,10 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
     httpStreams.clear();
     notifyDrainIfIdle();
     for (const child of wsStreams.values()) {
+      child.pending.length = 0;
+      child.pendingBytes = 0;
       try {
-        child.close(1001, "tunnel closed");
+        child.ws.close(1001, "tunnel closed");
       } catch {
         // Ignore close errors on already-closing sockets.
       }
@@ -364,7 +387,7 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
       yield* Effect.sleep(Duration.millis(HEARTBEAT_INTERVAL_MS));
       if (!opened || ws.readyState !== UndiciWebSocket.OPEN) continue;
       if (missedPongs >= HEARTBEAT_MAX_MISSED) {
-        closeTunnelSocket(4000, "heartbeat timeout");
+        onHeartbeatTimeout?.();
         return;
       }
       missedPongs += 1;
@@ -375,6 +398,7 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   return yield* Effect.callback<TunnelSessionResult>((resume) => {
     let settled = false;
     let errorCloseTimer: ReturnType<typeof setTimeout> | null = null;
+    let heartbeatCloseTimer: ReturnType<typeof setTimeout> | null = null;
     const handshakeTimer = setTimeout(() => {
       if (opened || settled) return;
       try {
@@ -391,6 +415,22 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
       if (errorCloseTimer !== null) {
         clearTimeout(errorCloseTimer);
         errorCloseTimer = null;
+      }
+      if (heartbeatCloseTimer !== null) {
+        clearTimeout(heartbeatCloseTimer);
+        heartbeatCloseTimer = null;
+      }
+    };
+
+    onHeartbeatTimeout = () => {
+      if (settled) return;
+      closeTunnelSocket(4000, "heartbeat timeout");
+      // A half-open NAT blackhole never replies with a Close frame; force-finish so maintainTunnel reconnects.
+      if (heartbeatCloseTimer === null) {
+        heartbeatCloseTimer = setTimeout(() => {
+          finish({ stopReconnect: false, opened });
+        }, HEARTBEAT_CLOSE_GRACE_MS);
+        heartbeatCloseTimer.unref();
       }
     };
 
@@ -514,6 +554,16 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
                   clearInterval(entry.resumeTimer);
                   entry.resumeTimer = null;
                 }
+                if (!entry.resetSent && ws.readyState !== UndiciWebSocket.OPEN) {
+                  entry.resetSent = true;
+                  deleteHttpStream(streamId, entry);
+                  try {
+                    res.destroy();
+                    req.destroy();
+                  } catch {
+                    // Ignore destroy errors.
+                  }
+                }
                 return;
               }
               if (ws.bufferedAmount <= BACKPRESSURE_LOW_WATER_BYTES) {
@@ -614,11 +664,12 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
         return;
       }
       localWs.binaryType = "arraybuffer";
-      wsStreams.set(streamId, localWs);
+      const wsEntry: TrackedWsStream = { ws: localWs, pending: [], pendingBytes: 0 };
+      wsStreams.set(streamId, wsEntry);
 
       let childQueue: Promise<void> = Promise.resolve();
       const deliverChildMessage = (data: unknown) => {
-        if (wsStreams.get(streamId) !== localWs) return;
+        if (wsStreams.get(streamId) !== wsEntry) return;
         if (typeof data === "string") {
           sendData(streamId, FLAG_WS_TEXT, Buffer.from(data, "utf8"));
           return;
@@ -631,7 +682,7 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
         childQueue = childQueue
           .then(() => toBufferAsync(data))
           .then((buf) => {
-            if (buf && wsStreams.get(streamId) === localWs) {
+            if (buf && wsStreams.get(streamId) === wsEntry) {
               sendData(streamId, FLAG_WS_BINARY, buf);
             }
           })
@@ -639,13 +690,28 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
       };
 
       localWs.addEventListener("open", () => {
-        if (wsStreams.get(streamId) !== localWs) return;
+        if (wsStreams.get(streamId) !== wsEntry) return;
         sendControl({
           type: "ws_opened",
           id: streamId,
           status: 101,
           headers: localWs.protocol ? { "sec-websocket-protocol": localWs.protocol } : {},
         });
+        while (wsEntry.pending.length > 0 && localWs.readyState === UndiciWebSocket.OPEN) {
+          const item = wsEntry.pending.shift()!;
+          wsEntry.pendingBytes -= item.payload.byteLength;
+          try {
+            if (item.flags === FLAG_WS_TEXT) {
+              localWs.send(item.payload.toString("utf8"));
+            } else {
+              localWs.send(item.payload);
+            }
+          } catch {
+            wsEntry.pending.length = 0;
+            wsEntry.pendingBytes = 0;
+            break;
+          }
+        }
       });
 
       localWs.addEventListener("message", (event) => {
@@ -653,19 +719,23 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
       });
 
       localWs.addEventListener("close", (event) => {
-        if (wsStreams.get(streamId) !== localWs) return;
+        if (wsStreams.get(streamId) !== wsEntry) return;
         wsStreams.delete(streamId);
+        wsEntry.pending.length = 0;
+        wsEntry.pendingBytes = 0;
         sendControl({
           type: "stream_reset",
           id: streamId,
-          code: event.code || 1000,
+          code: normalizeWsCloseCode(event.code),
           ...(event.reason ? { reason: truncateCloseReason(event.reason) } : {}),
         });
       });
 
       localWs.addEventListener("error", () => {
-        if (wsStreams.get(streamId) !== localWs) return;
+        if (wsStreams.get(streamId) !== wsEntry) return;
         wsStreams.delete(streamId);
+        wsEntry.pending.length = 0;
+        wsEntry.pendingBytes = 0;
         sendControl({
           type: "stream_reset",
           id: streamId,
@@ -676,6 +746,9 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
     };
 
     const handleControl = (raw: string) => {
+      if (Buffer.byteLength(raw, "utf8") > MAX_INBOUND_CONTROL_BYTES) {
+        return;
+      }
       let parsed: unknown;
       try {
         parsed = JSON.parse(raw);
@@ -713,11 +786,13 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
               deleteHttpStream(parsed.id, httpEntry);
             }
           }
-          const childWs = wsStreams.get(parsed.id);
-          if (childWs) {
+          const childEntry = wsStreams.get(parsed.id);
+          if (childEntry) {
             wsStreams.delete(parsed.id);
+            childEntry.pending.length = 0;
+            childEntry.pendingBytes = 0;
             try {
-              childWs.close(1000);
+              childEntry.ws.close(1000);
             } catch {
               // Ignore close errors.
             }
@@ -741,17 +816,14 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
               // Ignore destroy errors.
             }
           }
-          const childWs = wsStreams.get(parsed.id);
-          if (childWs) {
+          const childEntry = wsStreams.get(parsed.id);
+          if (childEntry) {
             wsStreams.delete(parsed.id);
-            const code =
-              typeof parsed.code === "number" &&
-              Number.isInteger(parsed.code) &&
-              (parsed.code === 1000 || (parsed.code >= 3000 && parsed.code <= 4999))
-                ? parsed.code
-                : 1000;
+            childEntry.pending.length = 0;
+            childEntry.pendingBytes = 0;
+            const code = normalizeWsCloseCode(parsed.code);
             try {
-              childWs.close(code, truncateCloseReason(parsed.reason));
+              childEntry.ws.close(code, truncateCloseReason(parsed.reason));
             } catch {
               // Ignore close errors.
             }
@@ -767,12 +839,57 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
       if (buf.byteLength < 5) return;
       const streamId = buf.readUInt32BE(0);
       const flags = buf.readUInt8(4);
+      if (buf.byteLength > MAX_INBOUND_BINARY_BYTES) {
+        const httpEntry = httpStreams.get(streamId);
+        if (httpEntry) {
+          httpEntry.resetSent = true;
+          deleteHttpStream(streamId, httpEntry);
+          try {
+            httpEntry.res?.destroy();
+            httpEntry.req.destroy();
+          } catch {
+            // Ignore destroy errors.
+          }
+          sendControl({ type: "stream_reset", id: streamId, code: 413, reason: "frame_too_large" });
+        }
+        const childEntry = wsStreams.get(streamId);
+        if (childEntry) {
+          wsStreams.delete(streamId);
+          childEntry.pending.length = 0;
+          childEntry.pendingBytes = 0;
+          try {
+            childEntry.ws.close(1009, "frame_too_large");
+          } catch {
+            // Ignore close errors.
+          }
+          sendControl({
+            type: "stream_reset",
+            id: streamId,
+            code: 1009,
+            reason: "frame_too_large",
+          });
+        }
+        return;
+      }
       const payload = buf.subarray(5);
       if (flags === FLAG_HTTP_DATA || flags === FLAG_HTTP_DATA_END) {
         const httpEntry = httpStreams.get(streamId);
         if (!httpEntry || httpEntry.bodyEnded || httpEntry.req.destroyed) return;
         try {
           if (payload.byteLength > 0 && !httpEntry.req.writableEnded) {
+            if (httpEntry.req.writableLength + payload.byteLength > MAX_HTTP_REQ_BUFFER_BYTES) {
+              httpEntry.resetSent = true;
+              deleteHttpStream(streamId, httpEntry);
+              httpEntry.res?.destroy();
+              httpEntry.req.destroy();
+              sendControl({
+                type: "stream_reset",
+                id: streamId,
+                code: 413,
+                reason: "request_buffer_exceeded",
+              });
+              return;
+            }
             httpEntry.req.write(payload);
           }
           if (flags === FLAG_HTTP_DATA_END) {
@@ -789,8 +906,36 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
         return;
       }
       if (flags === FLAG_WS_TEXT || flags === FLAG_WS_BINARY) {
-        const childWs = wsStreams.get(streamId);
-        if (!childWs || childWs.readyState !== UndiciWebSocket.OPEN) return;
+        const childEntry = wsStreams.get(streamId);
+        if (!childEntry) return;
+        const childWs = childEntry.ws;
+        if (childWs.readyState === UndiciWebSocket.CONNECTING) {
+          if (
+            childEntry.pending.length >= MAX_WS_PREOPEN_FRAMES ||
+            childEntry.pendingBytes + payload.byteLength > MAX_WS_PREOPEN_BYTES
+          ) {
+            wsStreams.delete(streamId);
+            childEntry.pending.length = 0;
+            childEntry.pendingBytes = 0;
+            try {
+              childWs.close(1009, "preopen_buffer_exceeded");
+            } catch {
+              // Ignore close errors.
+            }
+            sendControl({
+              type: "stream_reset",
+              id: streamId,
+              code: 1009,
+              reason: "preopen_buffer_exceeded",
+            });
+            return;
+          }
+          // Copy payload slice so the backing tunnel frame buffer is not retained while queued.
+          childEntry.pending.push({ flags, payload: Buffer.from(payload) });
+          childEntry.pendingBytes += payload.byteLength;
+          return;
+        }
+        if (childWs.readyState !== UndiciWebSocket.OPEN) return;
         try {
           if (flags === FLAG_WS_TEXT) {
             childWs.send(payload.toString("utf8"));

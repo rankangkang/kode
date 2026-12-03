@@ -28,11 +28,9 @@ const hostAdminRequest = Effect.fn("KodeConnectHostAdmin.request")(function* <A>
   payload?: typeof KodeConnectLinkChallenge.Type;
   decode: (value: unknown) => Effect.Effect<A, Schema.SchemaError>;
 }) {
-  const path =
-    KODE_CONNECT_HOST_PATH +
-    "/link" +
-    (input.bindingId ? "?bindingId=" + encodeURIComponent(input.bindingId) : "");
-  const url = (origin: string) => environmentEndpointUrl(origin, path);
+  const path = KODE_CONNECT_HOST_PATH + "/link";
+  const query = input.bindingId ? "?bindingId=" + encodeURIComponent(input.bindingId) : "";
+  const url = (origin: string) => environmentEndpointUrl(origin, path) + query;
   const response = yield* executeConnectedEnvironmentRawRequest<
     { status: number; body: unknown },
     unknown,

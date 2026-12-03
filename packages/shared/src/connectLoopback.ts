@@ -126,7 +126,9 @@ export async function reserveConnectLoopback(port = 0, timeoutMs = 10 * 60_000) 
         resolve();
       });
     });
-    server.unref();
+    server.on("error", () => {
+      cancel();
+    });
     const address = server.address();
     if (!address || typeof address === "string" || closed)
       throw new Error("No loopback callback port.");
