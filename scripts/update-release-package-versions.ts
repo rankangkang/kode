@@ -94,7 +94,22 @@ export const updateReleasePackageVersions = Effect.fn("updateReleasePackageVersi
       continue;
     }
 
-    const packageJsonString = yield* encodePackageJson({ ...packageJson, version }).pipe(
+    const existingUpstreamVersion =
+      typeof packageJson.t3codeUpstreamVersion === "string" &&
+      packageJson.t3codeUpstreamVersion.trim().length > 0
+        ? packageJson.t3codeUpstreamVersion.trim()
+        : undefined;
+    const t3codeUpstreamVersion =
+      existingUpstreamVersion ??
+      (typeof packageJson.version === "string" && packageJson.version.trim().length > 0
+        ? packageJson.version.trim()
+        : undefined);
+
+    const packageJsonString = yield* encodePackageJson({
+      ...packageJson,
+      version,
+      ...(t3codeUpstreamVersion !== undefined ? { t3codeUpstreamVersion } : {}),
+    }).pipe(
       Effect.mapError(
         (cause) =>
           new ReleasePackageManifestError({

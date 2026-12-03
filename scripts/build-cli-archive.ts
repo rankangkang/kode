@@ -91,6 +91,24 @@ export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveIn
   }
 }
 
+export class CliArchiveVersionMismatchError extends Schema.TaggedError<CliArchiveVersionMismatchError>()(
+  "CliArchiveVersionMismatchError",
+  {
+    executablePath: Schema.String,
+    expectedVersion: Schema.String,
+    actualVersion: Schema.optional(Schema.String),
+    hint: Schema.String,
+  },
+) {
+  override get message(): string {
+    const actual =
+      this.actualVersion === undefined
+        ? "unknown version (missing .version metadata)"
+        : `"${this.actualVersion}"`;
+    return `${this.executablePath} reports ${actual}, expected "${this.expectedVersion}". ${this.hint}`;
+  }
+}
+
 export function cliArchivePlatformKey(platform: BuildPlatform, arch: BuildArch): string {
   const nodePlatform = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
   return `${nodePlatform}-${arch}`;
@@ -284,6 +302,12 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
       "patchelf --set-rpath",
     );
     return;
+  }
+  if ((yield* HostProcess.Platform) !== "linux") {
+    return yield* new CliArchiveInputMissingError({
+      inputPath: "libatomic.so.1",
+      hint: "Cross-packaging a Linux archive on a non-Linux host requires --linux-libatomic-dir with libatomic.so.1 and libatomic.so.1.LICENSE.",
+    });
   }
   const ldd = yield* spawner.string(ChildProcess.make("ldd", [input.executablePath]));
   const source = /libatomic\.so\.1 => (\/\S+)/.exec(ldd)?.[1];
@@ -599,6 +623,69 @@ const signWindowsExecutable = Effect.fn("signWindowsExecutable")(function* (
   yield* Effect.log("[cli-archive] Signed t3.exe (Azure Trusted Signing).");
 });
 
+export const verifyBuiltExecutableVersion = Effect.fn(
+  "build-cli-archive.verifyBuiltExecutableVersion",
+)(function* (input: {
+  readonly executablePath: string;
+  readonly expectedVersion: string;
+  readonly targetKey: string;
+  readonly isHostTarget: boolean;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const rebuildHint = `Run \`node apps/server/scripts/cli.ts build-exe${input.isHostTarget ? "" : ` --target ${input.targetKey}`} --version ${input.expectedVersion}\` first.`;
+  const versionMetadataPath = `${input.executablePath}.version`;
+  const recordedVersion = (yield* fs.exists(versionMetadataPath))
+    ? (yield* fs.readFileString(versionMetadataPath)).trim()
+    : undefined;
+
+  if (recordedVersion !== undefined && recordedVersion !== input.expectedVersion) {
+    return yield* new CliArchiveVersionMismatchError({
+      executablePath: input.executablePath,
+      expectedVersion: input.expectedVersion,
+      actualVersion: recordedVersion,
+      hint: rebuildHint,
+    });
+  }
+
+  if (input.isHostTarget) {
+    const expectedOutput = `t3 v${input.expectedVersion}`;
+    const probe = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* spawner.spawn(
+          ChildProcess.make(input.executablePath, ["--version"], {
+            stdout: "pipe",
+            stderr: "pipe",
+          }),
+        );
+        const [stdout, exitCode] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
+          { concurrency: "unbounded" },
+        );
+        return { stdout: stdout.trim(), exitCode: Number(exitCode) };
+      }),
+    ).pipe(Effect.orElseSucceed(() => ({ stdout: "", exitCode: -1 })));
+
+    if (probe.exitCode !== 0 || probe.stdout !== expectedOutput) {
+      return yield* new CliArchiveVersionMismatchError({
+        executablePath: input.executablePath,
+        expectedVersion: expectedOutput,
+        ...(probe.stdout.length > 0 ? { actualVersion: probe.stdout } : {}),
+        hint: rebuildHint,
+      });
+    }
+    return;
+  }
+
+  if (recordedVersion === undefined) {
+    return yield* new CliArchiveVersionMismatchError({
+      executablePath: input.executablePath,
+      expectedVersion: input.expectedVersion,
+      hint: rebuildHint,
+    });
+  }
+});
+
 const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly platform: BuildPlatform;
   readonly arch: BuildArch;
@@ -635,8 +722,14 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   yield* requireInput(
     builtExecutable,
-    `Run \`node apps/server/scripts/cli.ts build-exe${targetKey === hostKey ? "" : ` --target ${targetKey}`}\` first.`,
+    `Run \`node apps/server/scripts/cli.ts build-exe${targetKey === hostKey ? "" : ` --target ${targetKey}`} --version ${input.version}\` first.`,
   );
+  yield* verifyBuiltExecutableVersion({
+    executablePath: builtExecutable,
+    expectedVersion: input.version,
+    targetKey,
+    isHostTarget: targetKey === hostKey,
+  });
   yield* requireInput(path.join(webClient, "index.html"), "Run `vp run --filter t3 build` first.");
   yield* requireInput(
     resourceMonitorDir,

@@ -37,7 +37,7 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
-import { AboutVersionTitle } from "./AboutVersionTitle";
+import { AboutUpstreamVersionTitle, AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
@@ -2593,6 +2593,10 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
+        <SettingsRow
+          title={<AboutUpstreamVersionTitle />}
+          description={gt("Upstream T3 Code version this build is based on.")}
+        />
         <MobileAppSettingsRow />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow

@@ -813,6 +813,65 @@ describe("ssh tunnel scripts", () => {
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect(
+    "distinguishes version mismatch from non-executable binaries during remote install",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const digest = yield* Digest.Digest;
+        const version = ARCHIVE.archiveVersion;
+        for (const testCase of [
+          {
+            name: "mismatched version",
+            binaryScript: "#!/bin/sh\necho 't3 v0.1.13'\n",
+            expectedError: `The t3 ${version} executable reported "t3 v0.1.13" instead of "t3 v${version}".`,
+          },
+          {
+            name: "broken binary",
+            binaryScript: "#!/bin/sh\nexit 126\n",
+            expectedError: `The t3 ${version} executable does not run on this host.`,
+          },
+        ]) {
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-version-check-" });
+          const home = `${root}/home`;
+          const bin = `${root}/bin`;
+          const stem = `t3-${version}-linux-x64`;
+          const archiveDir = `${home}/.kode/runtime/archives/${version}`;
+          const archive = `${archiveDir}/${stem}.tar.gz`;
+          yield* fs.makeDirectory(bin, { recursive: true });
+          yield* fs.makeDirectory(archiveDir, { recursive: true });
+          yield* fs.makeDirectory(`${root}/${stem}`, { recursive: true });
+          yield* fs.writeFileString(
+            `${bin}/uname`,
+            '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+          );
+          yield* fs.chmod(`${bin}/uname`, 0o755);
+          yield* fs.writeFileString(
+            `${bin}/curl`,
+            "#!/bin/sh\necho unexpected-download >&2\nexit 1\n",
+          );
+          yield* fs.chmod(`${bin}/curl`, 0o755);
+          yield* fs.writeFileString(`${root}/${stem}/t3`, testCase.binaryScript);
+          yield* fs.chmod(`${root}/${stem}/t3`, 0o755);
+          yield* fs.writeFileString(`${root}/${stem}/.kode-runtime`, `${version}\n`);
+          NodeChildProcess.execFileSync("tar", ["-czf", archive, "-C", root, stem]);
+          const hash = Hex.encode(yield* digest.digest(Digest.sha256, yield* fs.readFile(archive)));
+          yield* fs.writeFileString(`${archive}.sha256`, `${hash}\n`);
+
+          const script = `${root}/runner.sh`;
+          yield* fs.writeFileString(script, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
+          const result = NodeChildProcess.spawnSync("sh", [script, "--version"], {
+            env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+            encoding: "utf8",
+          });
+          assert.notEqual(result.status, 0, testCase.name);
+          assert.include(result.stderr, testCase.expectedError, testCase.name);
+          assert.notInclude(result.stderr, "unexpected-download", testCase.name);
+          assert.isFalse(yield* fs.exists(`${home}/.kode/runtime/versions/${version}`));
+        }
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("retains a bounded diagnostic tail when the tunnel exits before readiness", () =>
     Effect.gen(function* () {
       const diagnostic = "Connection refused: café";

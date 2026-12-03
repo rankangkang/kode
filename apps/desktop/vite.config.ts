@@ -6,8 +6,11 @@ import { Rolldown } from "vite-plus/pack";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { resolveUpstreamT3Version } from "../../scripts/lib/tagged-source-version.ts";
+import desktopPackageJson from "./package.json" with { type: "json" };
 
 const repoEnv = loadRepoEnv();
+const upstreamT3Version = resolveUpstreamT3Version(desktopPackageJson, process.env);
 const domTests = ["src/preview/PickPreload.test.ts"];
 
 // Install only bundle externals; the server bundle already carries its dependency tree.
@@ -25,6 +28,7 @@ const publicConfigDefine = {
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
     repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "",
   ),
+  __T3CODE_UPSTREAM_VERSION__: JSON.stringify(upstreamT3Version),
 };
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;

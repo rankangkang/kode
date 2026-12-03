@@ -3,9 +3,11 @@ import { policyCommand } from "./cli/policy.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Command } from "effect/cli";
+import * as Schema from "effect/Schema";
+import { Command, Flag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import * as NetService from "@t3tools/shared/Net";
@@ -44,6 +46,42 @@ import { kodeConnectSubcommands } from "./cli/connect.ts";
 import { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
 
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
+
+declare const __T3CODE_UPSTREAM_VERSION__: string | undefined;
+
+const resolveUpstreamT3Version = () =>
+  typeof __T3CODE_UPSTREAM_VERSION__ === "string" && __T3CODE_UPSTREAM_VERSION__.trim().length > 0
+    ? __T3CODE_UPSTREAM_VERSION__.trim()
+    : packageJson.version;
+
+const encodeVersionJson = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      kodeVersion: Schema.String,
+      t3Version: Schema.String,
+    }),
+  ),
+);
+
+const versionCommand = Command.make(
+  "version",
+  {
+    json: Flag.Boolean("json").pipe(
+      Flag.withDescription("Print versions as JSON."),
+      Flag.withDefault(false),
+    ),
+  },
+  ({ json }) =>
+    Effect.gen(function* () {
+      const kodeVersion = packageJson.version;
+      const t3Version = resolveUpstreamT3Version();
+      if (json) {
+        yield* Console.log(yield* encodeVersionJson({ kodeVersion, t3Version }));
+        return;
+      }
+      yield* Console.log(`Kode ${kodeVersion} (T3 Code ${t3Version})`);
+    }),
+).pipe(Command.withDescription("Print both the Kode version and the upstream T3 Code version."));
 
 const connectPublicConfigMissingMessage =
   "T3 Connect commands are unavailable: this build is missing T3 Connect public configuration.";
@@ -88,6 +126,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
           Effect.fail(new CliError.ShowHelp({ commandPath: ["t3"], errors: [] })),
         ),
       ),
+      versionCommand,
       acpMcpBridgeCommand,
       acpMcpCallCommand,
       startCommand,

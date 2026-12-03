@@ -54,6 +54,8 @@ function AppSettingsSection() {
   const hiddenUpdateTapCount = useRef(0);
 
   const version = Constants.expoConfig?.version ?? "0.0.0";
+  const t3UpstreamVersion =
+    (Constants.expoConfig?.extra?.t3UpstreamVersion as string | undefined) ?? null;
   // Match app.config.ts's production fallback to avoid mislabeling builds as development.
   const variant = (Constants.expoConfig?.extra?.appVariant as string | undefined) ?? "production";
   const variantLabel = variant === "production" ? "" : capitalize(variant);
@@ -161,6 +163,19 @@ function AppSettingsSection() {
       ) : (
         versionRow
       )}
+      {t3UpstreamVersion ? (
+        <View className="flex-row items-center gap-4 p-4">
+          <SymbolView
+            name="arrow.triangle.branch"
+            size={22}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+            weight="regular"
+          />
+          <Text className="flex-1 text-lg text-foreground">T3 Code</Text>
+          <Text className="text-lg text-foreground-muted">{t3UpstreamVersion}</Text>
+        </View>
+      ) : null}
     </SettingsSection>
   );
 }

@@ -14,7 +14,10 @@ import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
 import { loadRepoEnv } from "../../scripts/lib/public-config";
-import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
+import {
+  resolveTaggedSourceVersion,
+  resolveUpstreamT3Version,
+} from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { builtInEditorPlugin } from "./vite/editor";
 import { tailwindPlugins } from "./vite/tailwind";
@@ -289,6 +292,7 @@ export default defineConfig(({ command }) => {
     (command === "build" && !builtDev
       ? resolveTaggedSourceVersion(`${import.meta.dirname}/../..`, pkg.version)
       : pkg.version);
+  const configuredUpstreamT3Version = resolveUpstreamT3Version(pkg, process.env);
   return {
     run: {
       tasks: {
@@ -362,6 +366,7 @@ export default defineConfig(({ command }) => {
       ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
+      "import.meta.env.T3_UPSTREAM_VERSION": JSON.stringify(configuredUpstreamT3Version),
     },
     resolve: {
       tsconfigPaths: true,

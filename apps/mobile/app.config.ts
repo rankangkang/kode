@@ -2,6 +2,8 @@ import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { resolveUpstreamT3Version } from "../../scripts/lib/tagged-source-version.ts";
+import serverPackageJson from "../server/package.json" with { type: "json" };
 
 type AppVariant = "development" | "preview" | "production";
 
@@ -497,6 +499,7 @@ const config: ExpoConfig = {
     appVariant: APP_VARIANT,
     connectScheme,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    t3UpstreamVersion: resolveUpstreamT3Version(serverPackageJson, process.env),
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },
