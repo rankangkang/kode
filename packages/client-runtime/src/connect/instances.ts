@@ -86,6 +86,7 @@ export interface KodeConnectInstanceState {
   readonly serviceId: string;
   readonly enabled: boolean;
   readonly account?: { readonly issuer: string; readonly subject: string };
+  readonly scopes?: ReadonlyArray<string>;
   readonly generation?: string;
   readonly environments: ReadonlyMap<EnvironmentId, ConnectDirectoryRecord>;
   readonly listed: boolean;
@@ -421,11 +422,13 @@ export const make = Effect.gen(function* () {
     const client = yield* clientFor(instance);
     yield* update(instance, (previous) =>
       previous.account?.issuer === client.session.issuer &&
-      previous.account.subject === client.session.subject
+      previous.account.subject === client.session.subject &&
+      same(previous.scopes, client.session.scopes)
         ? previous
         : {
             ...previous,
             account: { issuer: client.session.issuer, subject: client.session.subject },
+            scopes: client.session.scopes,
           },
     );
     return client;
@@ -446,7 +449,7 @@ export const make = Effect.gen(function* () {
       delete instance.client;
       yield* retireInvalidSelections(instance);
       yield* update(instance, (previous) => {
-        const { account: _account, ...rest } = previous;
+        const { account: _account, scopes: _scopes, ...rest } = previous;
         return { ...rest, environments: new Map(), listed: false, error };
       });
     } else {
@@ -582,7 +585,7 @@ export const make = Effect.gen(function* () {
         const item = next.get(instanceId);
         if (action === "remove") next.delete(instanceId);
         else if (item) {
-          const { account: _a, generation: _g, error: _e, ...rest } = item;
+          const { account: _a, generation: _g, scopes: _s, error: _e, ...rest } = item;
           next.set(instanceId, {
             ...rest,
             enabled: action === "disable" ? false : item.enabled,
@@ -920,7 +923,9 @@ export const make = Effect.gen(function* () {
     input: {
       readonly instanceId: string;
       readonly generation: string;
-      readonly registration: KodeConnectHostRegistration;
+      readonly registration: Omit<KodeConnectHostRegistration, "endpoint"> & {
+        readonly endpoint?: KodeConnectHostRegistration["endpoint"];
+      };
     },
     prepare: (
       challenge: typeof KodeConnectLinkChallenge.Type,

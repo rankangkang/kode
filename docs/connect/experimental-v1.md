@@ -1,8 +1,10 @@
 # Kode Connect V1 — experimental profile (P1a)
 
 This is the executable experiment for D0.2, not yet a stable or deployed standard.
-The official T3 Connect protocol is unchanged. No Cloudflare or tunnel allocation
-is involved. All ordinary environment traffic goes straight to the host.
+The official T3 Connect protocol is unchanged. In direct mode ordinary
+environment traffic goes straight to the host. The optional relayed profile
+carries that traffic to the explicitly bound host and requires trusting the
+service with its confidentiality; client proof keys remain on the client.
 
 Wire shapes: [JSON Schema bundle](experimental-v1.schema.json) (draft 2020-12;
 reference individual types using `#/$defs/KodeConnect…`).
@@ -219,8 +221,9 @@ reachability may advertise `capabilities: ["host-tunnel-v1"]` and a same-origin
   `0x02` HTTP final chunk, `0x11` WS text, `0x12` WS binary).
 - The host forwards tunneled streams strictly to its own loopback listener and
   reconstructs the signed external `endpoint` for identity and DPoP `htu`
-  verification. End-to-end host Ed25519 proofs, client DPoP key binding, and
-  host device approval remain unchanged. Close codes `4401`/`4403` stop
+  verification. End-to-end host Ed25519 proofs and client DPoP key binding
+  remain unchanged. Relayed bindings always require local device approval,
+  even when the host allows automatic approval for direct connections. Close codes `4401`/`4403` stop
   automatic reconnect; transient disconnects use jittered exponential backoff.
 
 Check iat ≤ verifier's current seconds + 5, exp > current seconds,
@@ -309,7 +312,8 @@ AuthAdministrativeClientScopes; no relay:configure). Unknown/ungranted
 requested scopes cannot widen that grant. Environment session expires no later
 than grantNotAfter; the host does not allow self-renewal of a managed token.
 
-When local device approval is enabled, exchange returns HTTP 403 with code
+When a new device has not been approved and local approval is required (always
+for a relayed binding), exchange returns HTTP 403 with code
 connect_approval_pending. The host waits for its existing authenticated
 access:write approval: POST /api/auth/connect-devices/approve with pairingLinkId
 from the host's existing access snapshot (verification code is derived from
@@ -327,7 +331,7 @@ Upgrade to /ws?orchestrationProtocol=2&wsTicket=…&dpop=… in the current
 baseline; proof htu is HTTPS /ws, htm GET, ath hashes the ticket. This is the
 existing transport contract, not Connect's protocol version. Environment HTTP
 and socket authentication, scope checks and payloads stay as defined by the
-environment contracts; no Connect API proxy.
+environment contracts; the relayed profile only transports the existing environment API.
 
 ### Revocation and failure semantics
 
@@ -341,7 +345,7 @@ of this binding; re-admit via a new authenticated device key and original host
 approval policy. The existing host-local trust revocation operation invalidates
 the current binding's approval, grants and sessions for the selected key,
 not independent pairing sessions. A renewed valid service authorization
-then requires fresh host approval when the host's approval setting is on. Account disable and unlink are terminal for the old binding: new
+then requires fresh host approval for relayed bindings or when the host's approval setting is on. Account disable and unlink are terminal for the old binding: new
 owner approval/rebinding uses a new bindingId. Service account disable is an
 administrative event (not an employee cross-account API) and stops login-token
 refresh/service use as well as new grants. It queues each owned binding for

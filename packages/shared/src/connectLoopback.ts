@@ -5,6 +5,42 @@ const { createServer } = NodeHttp;
 
 const CONNECT_LOOPBACK_PATH = "/kode-connect/callback";
 
+const LOOPBACK_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+function renderLoopbackHtml(input: {
+  readonly ok: boolean;
+  readonly title: string;
+  readonly message: string;
+}): string {
+  const icon = input.ok
+    ? `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5L8.2 14.2L15.5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    : `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 6.5V10.5M10 13.75H10.01M17.5 10A7.5 7.5 0 1 1 2.5 10A7.5 7.5 0 0 1 17.5 10Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${input.title} · Kode</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fafafa,#09090b);--card:light-dark(#fff,#111113);--ink:light-dark(#18181b,#fafafa);--muted:light-dark(#71717a,#a1a1aa);--line:light-dark(#e4e4e7,#27272a);--accent:${input.ok ? "light-dark(#16a34a,#22c55e)" : "light-dark(#dc2626,#ef4444)"};--shadow:light-dark(0 1px 2px rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.4))}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Inter","SF Pro Text","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:24px 16px}
+main{width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px 24px;text-align:center;box-shadow:var(--shadow)}
+.badge{display:inline-grid;place-items:center;width:42px;height:42px;border-radius:50%;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);margin-bottom:14px}
+h1{margin:0;font-size:18px;font-weight:600;letter-spacing:-.02em}
+p{margin:6px 0 0;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <div class="badge">${icon}</div>
+  <h1>${input.title}</h1>
+  <p>${input.message}</p>
+</main>
+</body>
+</html>`;
+}
+
 export async function reserveConnectLoopback(port = 0, timeoutMs = 10 * 60_000) {
   let redirectUri = "";
   let expected: { state: string; issuer: string } | undefined;
@@ -14,7 +50,8 @@ export async function reserveConnectLoopback(port = 0, timeoutMs = 10 * 60_000) 
   const server = createServer((request, response) => {
     response.setHeader("cache-control", "no-store");
     response.setHeader("referrer-policy", "no-referrer");
-    response.setHeader("content-type", "text/plain; charset=utf-8");
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.setHeader("content-security-policy", LOOPBACK_CSP);
     response.setHeader("x-content-type-options", "nosniff");
     try {
       const redirect = new URL(redirectUri);
@@ -43,11 +80,32 @@ export async function reserveConnectLoopback(port = 0, timeoutMs = 10 * 60_000) 
       closed = true;
       clearTimeout(timer);
       response.once("close", () => server.closeAllConnections());
-      response.writeHead(200).end("Sign-in response received. Return to Kode to finish.");
+      const hasCode = codes.length === 1 && !!codes[0];
+      response.writeHead(200).end(
+        renderLoopbackHtml(
+          hasCode
+            ? {
+                ok: true,
+                title: "Sign-in complete",
+                message: "You can close this tab and return to Kode.",
+              }
+            : {
+                ok: false,
+                title: "Sign-in did not complete",
+                message: "Return to Kode to view details or try again.",
+              },
+        ),
+      );
       server.close();
       result.resolve(url.href);
     } catch {
-      response.writeHead(400).end("This response does not belong to the active sign-in.");
+      response.writeHead(400).end(
+        renderLoopbackHtml({
+          ok: false,
+          title: "Invalid sign-in response",
+          message: "This link does not belong to an active sign-in. Return to Kode and try again.",
+        }),
+      );
     }
   });
   const cancel = () => {

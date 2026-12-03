@@ -41,7 +41,7 @@ export function createConnectHostAtoms<R, E>(
       input: {
         instanceId: string;
         generation: string;
-        endpoint: KodeConnectEndpoint;
+        endpoint?: KodeConnectEndpoint;
         label: string;
         hostKeyId: string;
       },
@@ -69,7 +69,10 @@ export function createConnectHostAtoms<R, E>(
         state.connectAllowed === false
       )
         return yield* conflict();
-      const endpoint = yield* decodeEndpoint(input.endpoint).pipe(Effect.mapError(conflict));
+      const endpoint =
+        input.endpoint === undefined
+          ? undefined
+          : yield* decodeEndpoint(input.endpoint).pipe(Effect.mapError(conflict));
       const connect = yield* ConnectRuntime;
       return yield* connect.kodeConnect.linkHost(
         {
@@ -78,7 +81,7 @@ export function createConnectHostAtoms<R, E>(
           registration: {
             environmentId,
             hostIdentity: state.hostIdentity,
-            endpoint,
+            ...(endpoint ? { endpoint } : {}),
             label: input.label,
           },
         },

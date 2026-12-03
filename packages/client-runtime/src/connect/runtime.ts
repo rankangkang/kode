@@ -65,6 +65,8 @@ export interface ConnectInstanceView {
   readonly account?: { readonly subject: string; readonly issuer?: string };
   readonly generation?: string | number;
   readonly signingKeyId?: string;
+  readonly hostTunnelUrl?: string;
+  readonly scopes?: ReadonlyArray<string>;
   readonly issuer?: string;
   readonly loginPending?: boolean;
   readonly environments: ReadonlyArray<ConnectDirectoryView>;
@@ -179,6 +181,7 @@ export const make = Effect.gen(function* () {
           ? {
               signingKeyId: stored.discovery.signingIdentity.keyId,
               ...(version ? { issuer: version.authentication.issuer } : {}),
+              ...(version?.hostTunnelUrl ? { hostTunnelUrl: version.hostTunnelUrl } : {}),
               loginPending:
                 durable?.pendingLogins?.some(
                   (login) => login.instanceId === stored.instanceId && login.expiresAt > now,
@@ -187,6 +190,7 @@ export const make = Effect.gen(function* () {
           : {}),
         ...(account ? { account: { subject: account.subject, issuer: account.issuer } } : {}),
         ...(instance.generation ? { generation: instance.generation } : {}),
+        ...(instance.scopes ? { scopes: instance.scopes } : {}),
         listed: instance.listed,
         refreshing: instance.refreshing,
         ...(instance.error ? { error: instance.error } : {}),

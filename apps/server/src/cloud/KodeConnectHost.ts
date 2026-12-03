@@ -401,7 +401,8 @@ const make = Effect.gen(function* () {
           const currentSettings = yield* settings.getSettings;
           const issued = yield* auth.issueConnectCredential({
             proofKeyThumbprint: claims.clientKeyThumbprint,
-            requireApproval: currentSettings.requireConnectDeviceApproval,
+            requireApproval:
+              binding.hostTunnelUrl !== undefined || currentSettings.requireConnectDeviceApproval,
             binding: { id: binding.bindingId, grantNotAfter: DateTime.toUtc(deadline) },
           });
           if (!issued.grantNotAfter)

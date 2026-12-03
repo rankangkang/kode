@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AtomRegistry } from "effect/reactivity";
+import { AtomRegistry, type Atom } from "effect/reactivity";
+import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -217,6 +218,7 @@ vi.mock("../../components/ui/Button", () => ({
 import { ConnectManagement } from "./ConnectManagement";
 import { ConnectServiceAddScreen } from "./ConnectServiceAddScreen";
 import { connectHostReferenceAtom } from "./connectReferenceSelection";
+import { connectManagement } from "../../connection/connect";
 
 function mount(node: ReactNode) {
   const registry = AtomRegistry.make();
@@ -339,6 +341,32 @@ it("renames and removes through the native menu, with removal confirmation", asy
     expect(harness.command).not.toHaveBeenCalled();
     await act(async () => harness.confirm.mock.calls[0]![0].onConfirm());
     expect(harness.command).toHaveBeenCalledWith("remove", "fixture-instance");
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("distinguishes a signed-in account without environment access from an empty authorized directory", () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    const instance = screen.registry.get(instances)[0]!;
+    act(() =>
+      screen.registry.set(instances, [
+        { ...instance, environments: [], scopes: ["environments:read"] },
+      ]),
+    );
+    expect(screen.container.textContent).toContain(
+      "This account is signed in, but this service does not provide environment access.",
+    );
+    act(() =>
+      screen.registry.set(instances, [
+        { ...instance, environments: [], scopes: ["environments:read", "environments:connect"] },
+      ]),
+    );
+    expect(screen.container.textContent).toContain("No shared hosts yet.");
   } finally {
     screen.dispose();
   }

@@ -34,13 +34,14 @@ export function ConnectHostSettings({
   const status = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
   const state = AsyncResult.getOrElse(status, () => null);
-  const instances = useAtomValue(connectManagement.instances).filter(
+  const signedIn = useAtomValue(connectManagement.instances).filter(
     (instance) =>
       instance.providerId === "kode-connect" &&
       instance.enabled &&
       instance.account &&
       instance.generation,
   );
+  const instances = signedIn.filter((instance) => instance.scopes?.includes("host-links:write"));
   const canWrite = useEnvironmentScope(environmentId, AuthRelayWriteScope);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const canConfigure = useEnvironmentScope(environmentId, AuthRelayConfigureScope);
@@ -49,12 +50,13 @@ export function ConnectHostSettings({
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const selected = instances.find((instance) => instance.id === instanceId);
+  const usesServiceEndpoint = selected?.hostTunnelUrl !== undefined;
   const link = state?.link;
   const confirmation = JSON.stringify([
     selected?.id,
     selected?.generation,
     state?.hostIdentity.keyId,
-    endpoint,
+    usesServiceEndpoint ? selected?.hostTunnelUrl : endpoint,
   ]);
   const confirming = reviewed === confirmation;
   const run = async (action: () => Promise<void>) => {
@@ -88,9 +90,7 @@ export function ConnectHostSettings({
                           ? gt("Pending")
                           : gt("Revoked"),
                   })
-                : gt(
-                    "Share this host through a trusted Connect service using an approved HTTPS endpoint.",
-                  )}
+                : gt("Share this host through a trusted Connect service.")}
         </Text>
         <Button size="compact" label={gt("Refresh")} disabled={busy} onPress={() => refresh()} />
         {state === null ? (
@@ -148,7 +148,9 @@ export function ConnectHostSettings({
               <>
                 {instances.length === 0 ? (
                   <Text className="text-sm text-foreground-muted">
-                    {gt("Sign in to a Connect service in Environments first.")}
+                    {signedIn.length > 0
+                      ? gt("None of your signed-in services can share hosts.")
+                      : gt("Sign in to a Connect service in Environments first.")}
                   </Text>
                 ) : (
                   <View className="flex-row flex-wrap gap-2">
@@ -169,22 +171,32 @@ export function ConnectHostSettings({
                 )}
                 {selected ? (
                   <>
-                    <Text className="text-sm text-foreground-muted">
-                      {gt("Approved host HTTPS origin")}
-                    </Text>
-                    <AppTextInput
-                      className="rounded-xl bg-subtle px-3 py-2 text-foreground"
-                      accessibilityLabel={gt("Approved host HTTPS origin")}
-                      placeholder="https://host.example.com"
-                      value={endpoint}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      editable={!busy}
-                      onChangeText={(value) => {
-                        setEndpoint(value);
-                        setReviewed(null);
-                      }}
-                    />
+                    {usesServiceEndpoint ? (
+                      <Text className="text-sm text-foreground-muted">
+                        {gt(
+                          "The Connect service will assign an endpoint for this host. New devices must be approved on this host.",
+                        )}
+                      </Text>
+                    ) : (
+                      <>
+                        <Text className="text-sm text-foreground-muted">
+                          {gt("Approved host HTTPS origin")}
+                        </Text>
+                        <AppTextInput
+                          className="rounded-xl bg-subtle px-3 py-2 text-foreground"
+                          accessibilityLabel={gt("Approved host HTTPS origin")}
+                          placeholder="https://host.example.com"
+                          value={endpoint}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          editable={!busy}
+                          onChangeText={(value) => {
+                            setEndpoint(value);
+                            setReviewed(null);
+                          }}
+                        />
+                      </>
+                    )}
                     {confirming ? (
                       <View className="gap-1">
                         <Text className="font-t3-medium text-foreground">
@@ -197,14 +209,14 @@ export function ConnectHostSettings({
                           {state.hostIdentity.keyId}
                         </Text>
                         <Text selectable className="text-sm text-foreground-muted">
-                          {endpoint}
+                          {usesServiceEndpoint ? selected.hostTunnelUrl : endpoint}
                         </Text>
                       </View>
                     ) : null}
                     <Button
                       size="compact"
                       tone="primary"
-                      disabled={busy || !endpoint.trim()}
+                      disabled={busy || (!usesServiceEndpoint && !endpoint.trim())}
                       label={confirming ? gt("Confirm binding") : gt("Review host binding")}
                       onPress={() => {
                         if (!confirming) {
@@ -221,10 +233,14 @@ export function ConnectHostSettings({
                               instanceId,
                               generation,
                               hostKeyId: state.hostIdentity.keyId,
-                              endpoint: {
-                                httpBaseUrl: origin,
-                                wsBaseUrl: origin.replace(/^https:/u, "wss:"),
-                              },
+                              ...(!usesServiceEndpoint
+                                ? {
+                                    endpoint: {
+                                      httpBaseUrl: origin,
+                                      wsBaseUrl: origin.replace(/^https:/u, "wss:"),
+                                    },
+                                  }
+                                : {}),
                               label,
                             },
                           });
@@ -242,9 +258,14 @@ export function ConnectHostSettings({
         <SettingsSwitchRow
           icon="exclamationmark.shield"
           label={gt("Require approval for new devices")}
-          subtitle={gt("Approve new Connect devices on the host before they can connect.")}
-          value={config.settings.requireConnectDeviceApproval}
+          subtitle={
+            link.binding.hostTunnelUrl
+              ? gt("A relayed host always requires local device approval.")
+              : gt("Approve new Connect devices on the host before they can connect.")
+          }
+          value={!!link.binding.hostTunnelUrl || config.settings.requireConnectDeviceApproval}
           disabled={
+            !!link.binding.hostTunnelUrl ||
             !canWriteAccess ||
             busy ||
             isManagedSettingPath(config.managedPolicy, "requireConnectDeviceApproval")

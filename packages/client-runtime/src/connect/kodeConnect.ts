@@ -390,6 +390,8 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
       readonly endpoint?: KodeConnectHostRegistration["endpoint"];
     },
   ) {
+    if (registration.endpoint === undefined && version.hostTunnelUrl === undefined)
+      return yield* fail("service", "unsupported_profile");
     const transactionId = yield* (yield* SecureRandom.SecureRandom).uuidV4();
     const challenge = yield* request("POST", "/host-link-challenges", KodeConnectLinkChallenge, {
       environmentId: registration.environmentId,

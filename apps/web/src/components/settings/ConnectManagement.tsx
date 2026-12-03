@@ -562,6 +562,24 @@ function ConnectInstanceRow({
           <T>This host is not available to the signed-in account.</T>
         </p>
       ) : null}
+      {!official &&
+      !environmentId &&
+      instance.enabled &&
+      instance.account &&
+      instance.listed &&
+      !instance.refreshing &&
+      !instance.error &&
+      environments.length === 0 ? (
+        <p className="px-4 pb-3 text-xs text-muted-foreground">
+          {instance.scopes?.includes("environments:connect")
+            ? gt(
+                "No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.",
+              )
+            : gt(
+                "This account is signed in, but this service does not provide environment access.",
+              )}
+        </p>
+      ) : null}
       {!official && environments.length > 0 ? (
         <div className="mx-3 border-t sm:mx-4 sm:ms-11">
           {environments.map((record) => {

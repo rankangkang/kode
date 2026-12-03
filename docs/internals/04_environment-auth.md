@@ -26,7 +26,7 @@ model.
   stay stable; T3 Connect, CLI, and desktop sessions never self-renew so revoking/unlinking cuts
   them off.
 - **Experimental Kode Connect leases.** A V1 managed grant uses its binding generation as the
-  auth subject, including device approval. Its signed absolute deadline survives bootstrap
+  auth subject, including mandatory device approval for relayed bindings. Its signed absolute deadline survives bootstrap
   redemption and limits both access tokens and tickets; sockets close at that deadline instead
   of following the proof key's legacy successor chain. Source revocation uses the subject plus
   optional proof key, not the installation key alone, so an independent pairing remains

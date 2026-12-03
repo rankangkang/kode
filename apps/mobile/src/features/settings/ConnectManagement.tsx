@@ -232,6 +232,24 @@ function ConnectActions({
           {gt("This host is not available to the signed-in account.")}
         </Text>
       ) : null}
+      {!official &&
+      !environmentId &&
+      instance.enabled &&
+      instance.account &&
+      instance.listed &&
+      !instance.refreshing &&
+      !instance.error &&
+      environments.length === 0 ? (
+        <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
+          {instance.scopes?.includes("environments:connect")
+            ? gt(
+                "No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.",
+              )
+            : gt(
+                "This account is signed in, but this service does not provide environment access.",
+              )}
+        </Text>
+      ) : null}
       {!official && environments.length > 0 ? (
         <View className="ml-4 border-t border-border-subtle">
           {environments.map((record) => {
