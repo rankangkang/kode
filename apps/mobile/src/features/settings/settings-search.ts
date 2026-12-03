@@ -15,6 +15,9 @@ const SETTINGS_SEARCH_TERMS = {
     msg("connect", { $context: "settings search keyword" }),
   ],
   SettingsEnvironments: [
+    msg("Connect services", { $context: "settings search keyword" }),
+    msg("QR code", { $context: "settings search keyword" }),
+    "OAuth",
     msg("servers", { $context: "settings search keyword" }),
     msg("connections", { $context: "settings search keyword" }),
     msg("pair", { $context: "settings search keyword" }),

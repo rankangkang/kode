@@ -1,7 +1,8 @@
-// @effect-diagnostics nodeBuiltinImport:off - `node:crypto` names the backup of an undecryptable catalog by its content.
+// @effect-diagnostics nodeBuiltinImport:off - Content-addressed backup and main-process ES256 proof keys.
 import * as NodeCrypto from "node:crypto";
 
 import {
+  ConnectionTransientError,
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionTarget,
@@ -10,6 +11,9 @@ import {
   SshConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import {
+  ConnectProofKeyId,
+  catalogStorageError,
+  decodeConnectCatalog,
   ConnectionCatalogDocument as RuntimeConnectionCatalogDocument,
   type ConnectionCatalogDocument as RuntimeConnectionCatalogDocumentType,
 } from "@t3tools/client-runtime/platform";
@@ -25,10 +29,20 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import { DpopPublicJwk } from "@t3tools/shared/dpopCommon";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+
+const isConnectProofKeyId = Schema.is(ConnectProofKeyId);
+const ConnectPrivateJwk = Schema.Struct({ ...DpopPublicJwk.fields, d: Schema.String });
+const connectPrivateJwkCodec = Schema.fromJsonString(ConnectPrivateJwk);
+const decodeConnectPrivateJwk = Schema.decodeUnknownEffect(ConnectPrivateJwk);
+const decodeConnectPrivateJwkJson = Schema.decodeEffect(connectPrivateJwkCodec);
+const encodeConnectPrivateJwkJson = Schema.encodeEffect(connectPrivateJwkCodec);
+const decodeConnectPublicJwk = Schema.decodeUnknownEffect(DpopPublicJwk);
 
 const EncryptedConnectionCatalogDocument = Schema.Struct({
   version: Schema.Literal(1),
@@ -157,6 +171,32 @@ export class DesktopConnectionCatalogStoreProtectionError extends Schema.TaggedE
 export class DesktopConnectionCatalogStore extends Context.Service<
   DesktopConnectionCatalogStore,
   {
+    readonly storageMode: Effect.Effect<"v2" | "legacy", ConnectionTransientError>;
+    readonly readV2: Effect.Effect<
+      { readonly raw: string | null; readonly migrated: boolean },
+      ConnectionTransientError
+    >;
+    readonly readLegacyForV2: Effect.Effect<string | null, ConnectionTransientError>;
+    readonly compareAndSetV2: (
+      expected: string | null,
+      next: string,
+      commit?: (
+        write: Effect.Effect<boolean, ConnectionTransientError>,
+      ) => Effect.Effect<boolean, ConnectionTransientError>,
+    ) => Effect.Effect<boolean, ConnectionTransientError>;
+    readonly markMigratedV2: Effect.Effect<void, ConnectionTransientError>;
+    readonly createConnectKey: Effect.Effect<
+      { readonly keyId: string; readonly publicJwk: DpopPublicJwk },
+      ConnectionTransientError
+    >;
+    readonly loadConnectKey: (
+      keyId: string,
+    ) => Effect.Effect<DpopPublicJwk | null, ConnectionTransientError>;
+    readonly signConnectProof: (
+      keyId: string,
+      input: Uint8Array,
+    ) => Effect.Effect<Uint8Array, ConnectionTransientError>;
+    readonly removeConnectKey: (keyId: string) => Effect.Effect<void, ConnectionTransientError>;
     readonly get: Effect.Effect<
       Option.Option<string>,
       | DesktopConnectionCatalogStoreReadError
@@ -220,13 +260,16 @@ const readDocument = (fileSystem: FileSystem.FileSystem, catalogPath: string) =>
     ),
   );
 
-const writeDocument = Effect.fn("desktop.connectionCatalogStore.writeDocument")(function* (input: {
+const writeDocument = Effect.fn("desktop.connectionCatalogStore.writeDocument")(function* <
+  E = never,
+>(input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly catalogPath: string;
   readonly contents: string;
   readonly suffix: string;
-}): Effect.fn.Return<void, DesktopConnectionCatalogStoreWriteError> {
+  readonly beforeReplace?: (tempPath: string) => Effect.Effect<void, E>;
+}): Effect.fn.Return<void, DesktopConnectionCatalogStoreWriteError | E> {
   const directory = input.path.dirname(input.catalogPath);
   const tempPath = `${input.catalogPath}.${process.pid}.${input.suffix}.tmp`;
   yield* input.fileSystem.makeDirectory(directory, { recursive: true }).pipe(
@@ -250,6 +293,9 @@ const writeDocument = Effect.fn("desktop.connectionCatalogStore.writeDocument")(
           }),
       ),
     );
+    if (input.beforeReplace) {
+      yield* input.beforeReplace(tempPath);
+    }
     yield* input.fileSystem.rename(tempPath, input.catalogPath).pipe(
       Effect.mapError(
         (cause) =>
@@ -557,7 +603,214 @@ export const make = Effect.gen(function* () {
     return Option.some(encoded);
   });
 
+  const v2Path = path.join(environment.stateDir, "connection-catalog-v2.json");
+  const markerPath = path.join(environment.stateDir, "connection-catalog-v2.migrated");
+  const v2Lock = yield* Semaphore.make(1);
+  const storageFailure = () =>
+    catalogStorageError(
+      "Desktop Connect secure storage is unavailable or unreadable. Saved data has not been replaced.",
+    );
+  const requireEncryption = Effect.gen(function* () {
+    const available = yield* safeStorage.isEncryptionAvailable;
+    const backend = yield* safeStorage.selectedStorageBackend;
+    if (!available || Option.getOrNull(backend) === "basic_text") return yield* storageFailure();
+  }).pipe(Effect.mapError(storageFailure));
+
+  const storageMode = Effect.gen(function* () {
+    const secure = yield* requireEncryption.pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (secure) return "v2" as const;
+    // A locked migrated catalog must never fall back to old data.
+    if ((yield* fileSystem.exists(v2Path)) || (yield* fileSystem.exists(markerPath)))
+      return "v2" as const;
+    return "legacy" as const;
+  }).pipe(Effect.mapError(storageFailure));
+
+  const readStrict = Effect.fn("desktop.connectionCatalogStore.readStrict")(function* (
+    file: string,
+  ) {
+    yield* requireEncryption;
+    const saved = yield* readDocument(fileSystem, file);
+    if (Option.isNone(saved)) return null;
+    const bytes = yield* decodeSecretBytes(file, saved.value.document.encryptedCatalog);
+    return yield* safeStorage.decryptString(bytes);
+  }, Effect.mapError(storageFailure));
+
+  const writeStrict = Effect.fn("desktop.connectionCatalogStore.writeStrict")(function* (
+    file: string,
+    value: string,
+  ) {
+    yield* requireEncryption;
+    const encryptedCatalog = Base64.encode(yield* safeStorage.encryptString(value));
+    const contents = yield* encodeEncryptedConnectionCatalogDocumentJson({
+      version: 1,
+      encryptedCatalog,
+    });
+    const suffix = (yield* random.uuidV4()).replace(/-/g, "");
+    yield* writeDocument({
+      fileSystem,
+      path,
+      catalogPath: file,
+      contents,
+      suffix,
+      beforeReplace: Effect.fnUntraced(function* (tempPath: string) {
+        if ((yield* readStrict(tempPath)) !== value) {
+          return yield* storageFailure();
+        }
+      }),
+    });
+  }, Effect.mapError(storageFailure));
+
+  const migrated = Effect.gen(function* () {
+    const marker = yield* readStrict(markerPath);
+    if (marker !== null && marker !== "complete") return yield* storageFailure();
+    return marker === "complete";
+  });
+  const readV2 = v2Lock.withPermit(
+    Effect.gen(function* () {
+      return { raw: yield* readStrict(v2Path), migrated: yield* migrated };
+    }),
+  );
+  const readLegacyForV2 = Effect.gen(function* () {
+    const existing = yield* readStrict(catalogPath);
+    if (existing !== null) return existing;
+    // The older desktop registry is also only an import source here.
+    const records = yield* savedEnvironments.getRegistry;
+    if (records.length === 0) return null;
+    return yield* encodeRuntimeConnectionCatalogDocumentJson(
+      yield* migrateSavedEnvironmentRecords(records, savedEnvironments, catalogPath),
+    );
+  }).pipe(Effect.mapError(storageFailure));
+  const compareAndSetV2: DesktopConnectionCatalogStore["Service"]["compareAndSetV2"] = (
+    expected,
+    next,
+    commit,
+  ) =>
+    v2Lock.withPermit(
+      Effect.gen(function* () {
+        const current = yield* readStrict(v2Path);
+        if (current !== expected) return false;
+        if (current === null && (yield* migrated)) return yield* storageFailure();
+        if (current !== null) yield* decodeConnectCatalog(current);
+        yield* decodeConnectCatalog(next);
+        const write = writeStrict(v2Path, next).pipe(Effect.as(true));
+        const saved = yield* commit ? commit(write) : write;
+        if (!saved)
+          return yield* catalogStorageError("The SSH connection save is no longer current.");
+        return true;
+      }).pipe(Effect.uninterruptible),
+    );
+
+  const markMigratedV2 = v2Lock.withPermit(
+    Effect.gen(function* () {
+      const current = yield* readStrict(v2Path);
+      if (current === null) return yield* storageFailure();
+      yield* decodeConnectCatalog(current);
+      if (!(yield* migrated)) yield* writeStrict(markerPath, "complete");
+    }),
+  );
+
+  const keyPath = (keyId: string) =>
+    path.join(environment.stateDir, "connect-proof-keys-v2", keyId + ".json");
+  const keyLock = yield* Semaphore.make(1);
+  const loadedKeys = new Map<
+    string,
+    { privateKey: NodeCrypto.KeyObject; publicJwk: DpopPublicJwk }
+  >();
+  const loadKeyUnlocked = Effect.fn("desktop.connectionCatalogStore.loadConnectKey")(function* (
+    keyId: string,
+  ) {
+    if (!isConnectProofKeyId(keyId)) return yield* storageFailure();
+    const cached = loadedKeys.get(keyId);
+    if (cached) return cached;
+    const raw = yield* readStrict(keyPath(keyId));
+    if (raw === null) return null;
+    const jwk = yield* decodeConnectPrivateJwkJson(raw).pipe(Effect.mapError(storageFailure));
+    const privateKey = yield* Effect.try({
+      try: () => NodeCrypto.createPrivateKey({ key: jwk, format: "jwk" }),
+      catch: storageFailure,
+    });
+    const publicJwk = yield* Effect.try({
+      try: () => NodeCrypto.createPublicKey(privateKey).export({ format: "jwk" }),
+      catch: storageFailure,
+    }).pipe(Effect.flatMap(decodeConnectPublicJwk), Effect.mapError(storageFailure));
+    yield* Effect.try({
+      try: () => {
+        const data = new TextEncoder().encode("kode-connect-proof-key");
+        const signature = NodeCrypto.sign("sha256", data, {
+          key: privateKey,
+          dsaEncoding: "ieee-p1363",
+        });
+        const verifier = NodeCrypto.createPublicKey({ key: publicJwk, format: "jwk" });
+        if (
+          !NodeCrypto.verify(
+            "sha256",
+            data,
+            { key: verifier, dsaEncoding: "ieee-p1363" },
+            signature,
+          )
+        )
+          throw new Error("invalid key pair");
+      },
+      catch: storageFailure,
+    });
+    const key = { privateKey, publicJwk };
+    loadedKeys.set(keyId, key);
+    return key;
+  });
+  const loadKey = (keyId: string) => keyLock.withPermit(loadKeyUnlocked(keyId));
+  const createConnectKey = Effect.gen(function* () {
+    const keyId = yield* random.uuidV4();
+    const generated = yield* Effect.try({
+      try: () =>
+        NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({
+          format: "jwk",
+        }),
+      catch: storageFailure,
+    });
+    const jwk = yield* decodeConnectPrivateJwk(generated).pipe(Effect.mapError(storageFailure));
+    const encoded = yield* encodeConnectPrivateJwkJson(jwk).pipe(Effect.mapError(storageFailure));
+    yield* writeStrict(keyPath(keyId), encoded);
+    const key = yield* loadKey(keyId);
+    if (key === null) return yield* storageFailure();
+    return { keyId, publicJwk: key.publicJwk };
+  });
+  const loadConnectKey = (keyId: string) =>
+    loadKey(keyId).pipe(Effect.map((key) => key?.publicJwk ?? null));
+  const signConnectProof = Effect.fn("desktop.connectionCatalogStore.signConnectProof")(function* (
+    keyId: string,
+    input: Uint8Array,
+  ) {
+    const key = yield* loadKeyUnlocked(keyId);
+    if (key === null) return yield* storageFailure();
+    return yield* Effect.try({
+      try: () =>
+        new Uint8Array(
+          NodeCrypto.sign("sha256", input, { key: key.privateKey, dsaEncoding: "ieee-p1363" }),
+        ),
+      catch: storageFailure,
+    });
+  }, keyLock.withPermit);
+  const removeConnectKey = Effect.fn("desktop.connectionCatalogStore.removeConnectKey")(function* (
+    keyId: string,
+  ) {
+    if (!isConnectProofKeyId(keyId)) return yield* storageFailure();
+    loadedKeys.delete(keyId);
+    yield* fileSystem.remove(keyPath(keyId), { force: true }).pipe(Effect.mapError(storageFailure));
+  }, keyLock.withPermit);
+
   return DesktopConnectionCatalogStore.of({
+    storageMode,
+    readV2,
+    readLegacyForV2,
+    compareAndSetV2,
+    markMigratedV2,
+    createConnectKey,
+    loadConnectKey,
+    signConnectProof,
+    removeConnectKey,
     get: Effect.gen(function* () {
       const document = yield* readDocument(fileSystem, catalogPath);
       if (Option.isNone(document)) {

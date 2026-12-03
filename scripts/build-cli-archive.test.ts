@@ -14,6 +14,7 @@ import {
   awaitCliNotarization,
   signMacArchiveContents,
   stageRuntimeExternals,
+  verifyBuiltExecutableVersion,
 } from "./build-cli-archive.ts";
 
 const signedEnv = {
@@ -282,6 +283,129 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
       ).pipe(Effect.flip);
       assert.equal(error._tag, "CliArchiveNotarizationRejectedError");
       assert.isTrue(notarySubcommands(stub.calls)[0]?.includes("--wait"));
+    }).pipe(Effect.scoped),
+  );
+});
+
+it.layer(NodeServices.layer)("build-cli-archive executable version verification", (it) => {
+  const versionSpawner = (reply: NotaryReply & { readonly stderr?: string }) =>
+    ChildProcessSpawner.make(() =>
+      Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(reply.exitCode)),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: reply.stdout ? Stream.make(new TextEncoder().encode(reply.stdout)) : Stream.empty,
+          stderr: reply.stderr ? Stream.make(new TextEncoder().encode(reply.stderr)) : Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        }),
+      ),
+    );
+
+  it.effect("accepts a host executable whose --version output matches", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const content = yield* makeContent();
+      yield* fs.writeFileString(`${content.executablePath}.version`, "0.1.13-kode.20261203\n");
+      yield* verifyBuiltExecutableVersion({
+        executablePath: content.executablePath,
+        expectedVersion: "0.1.13-kode.20261203",
+        targetKey: "darwin-arm64",
+        isHostTarget: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          versionSpawner({ exitCode: 0, stdout: "t3 v0.1.13-kode.20261203\n" }),
+        ),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("rejects a host executable reporting a mismatched version", () =>
+    Effect.gen(function* () {
+      const content = yield* makeContent();
+      const error = yield* verifyBuiltExecutableVersion({
+        executablePath: content.executablePath,
+        expectedVersion: "0.1.13-kode.20261203",
+        targetKey: "darwin-arm64",
+        isHostTarget: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          versionSpawner({ exitCode: 0, stdout: "t3 v0.1.13\n" }),
+        ),
+        Effect.flip,
+      );
+      assert.equal(error._tag, "CliArchiveVersionMismatchError");
+      assert.include(error.message, "t3 v0.1.13");
+      assert.include(error.message, "--version 0.1.13-kode.20261203");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reports probe exit code and stderr when host --version fails", () =>
+    Effect.gen(function* () {
+      const content = yield* makeContent();
+      const error = yield* verifyBuiltExecutableVersion({
+        executablePath: content.executablePath,
+        expectedVersion: "0.1.13-kode.20261203",
+        targetKey: "darwin-arm64",
+        isHostTarget: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          versionSpawner({ exitCode: 137, stderr: "dyld: code signature invalid" }),
+        ),
+        Effect.flip,
+      );
+      assert.equal(error._tag, "CliArchiveVersionMismatchError");
+      assert.include(error.message, "exited with code 137");
+      assert.include(error.message, "dyld: code signature invalid");
+      assert.notInclude(error.message, "missing .version metadata");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("accepts a cross-target executable with matching .version metadata", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const content = yield* makeContent();
+      yield* fs.writeFileString(`${content.executablePath}.version`, "0.1.13-kode.20261203\n");
+      yield* verifyBuiltExecutableVersion({
+        executablePath: content.executablePath,
+        expectedVersion: "0.1.13-kode.20261203",
+        targetKey: "linux-x64",
+        isHostTarget: false,
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("rejects a cross-target executable when .version metadata is missing or stale", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const content = yield* makeContent();
+      const missingError = yield* verifyBuiltExecutableVersion({
+        executablePath: content.executablePath,
+        expectedVersion: "0.1.13-kode.20261203",
+        targetKey: "linux-x64",
+        isHostTarget: false,
+      }).pipe(Effect.flip);
+      assert.equal(missingError._tag, "CliArchiveVersionMismatchError");
+      assert.include(missingError.message, "--target linux-x64 --version 0.1.13-kode.20261203");
+
+      yield* fs.writeFileString(`${content.executablePath}.version`, "0.1.13\n");
+      const staleError = yield* verifyBuiltExecutableVersion({
+        executablePath: content.executablePath,
+        expectedVersion: "0.1.13-kode.20261203",
+        targetKey: "linux-x64",
+        isHostTarget: false,
+      }).pipe(Effect.flip);
+      assert.equal(staleError._tag, "CliArchiveVersionMismatchError");
+      assert.include(staleError.message, '"0.1.13"');
+      assert.include(staleError.message, '"0.1.13-kode.20261203"');
     }).pipe(Effect.scoped),
   );
 });

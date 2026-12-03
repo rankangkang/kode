@@ -12,6 +12,7 @@ export class RemoteDpopAccessToken extends Schema.Class<RemoteDpopAccessToken>(
 )({
   environmentId: EnvironmentId,
   accountId: Schema.optionalKey(Schema.String),
+  relayUrl: Schema.optionalKey(Schema.String),
   label: Schema.String,
   endpoint: RelayManagedEndpoint,
   accessToken: Schema.String,

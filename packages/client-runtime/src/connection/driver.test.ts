@@ -8,30 +8,34 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
-import type { ConnectionCatalogEntry } from "./catalog.ts";
+import { BearerConnectionProfile, type ConnectionCatalogEntry } from "./catalog.ts";
 import * as ConnectionDriver from "./driver.ts";
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
   ConnectionTransientError,
   RelayConnectionTarget,
-  SshConnectionTarget,
   type PreparedConnection,
 } from "./model.ts";
 import * as ConnectionResolver from "./resolver.ts";
 
-const sshTarget = (connectionId: string) =>
-  new SshConnectionTarget({
+const pairedTarget = (connectionId: string) =>
+  new BearerConnectionTarget({
     environmentId: EnvironmentId.make("environment-1"),
     label: "Test environment",
     connectionId,
   });
 
 const ENTRY: ConnectionCatalogEntry = {
-  target: sshTarget("ssh-first"),
+  target: pairedTarget("pairing"),
   profile: Option.none(),
   enabled: true,
-  alternateRoutes: [{ target: sshTarget("ssh-second"), profile: Option.none() }],
+  alternateRoutes: [
+    {
+      target: pairedTarget("learned:environment-1:https://host.test@pairing"),
+      profile: Option.none(),
+    },
+  ],
 };
 
 describe("ConnectionDriver", () => {
@@ -59,7 +63,7 @@ describe("ConnectionDriver", () => {
                 ),
             }),
             Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization)({}),
-            // SSH routes have no HTTP check, so the driver never sends a request.
+            // These fixture routes have no HTTP profile, so the driver never sends a request.
             FetchHttpClient.layer,
           ),
         ),
@@ -109,6 +113,30 @@ describe("ConnectionDriver", () => {
     }),
   );
 
+  it.effect("does not fall back to another authorization source", () =>
+    Effect.gen(function* () {
+      const attempted: string[] = [];
+      const refused = new ConnectionBlockedError({
+        reason: "authentication",
+        detail: "Selected pairing denied.",
+      });
+      const alternative = new RelayConnectionTarget({
+        environmentId: ENTRY.target.environmentId,
+        label: "Managed",
+      });
+      const result = yield* ConnectionDriver.connectOverRoutes(
+        { ...ENTRY, alternateRoutes: [{ target: alternative, profile: Option.none() }] },
+        () => Effect.succeed("unchecked"),
+        (route) => {
+          attempted.push(route.target._tag);
+          return Effect.fail(refused);
+        },
+      ).pipe(Effect.scoped, Effect.flip);
+      expect(result).toBe(refused);
+      expect(attempted).toEqual(["BearerConnectionTarget"]);
+    }),
+  );
+
   describe("publish-only relay", () => {
     const environment = { environmentId: EnvironmentId.make("environment-1"), label: "Host" };
     const relay = {
@@ -130,9 +158,19 @@ describe("ConnectionDriver", () => {
         detail: "The host is not linked to T3 Connect.",
       }),
     };
+    const managedProfile = (connectionId: string) =>
+      Option.some(
+        new BearerConnectionProfile({
+          ...environment,
+          connectionId,
+          httpBaseUrl: `https://${connectionId}.host.test`,
+          wsBaseUrl: `wss://${connectionId}.host.test`,
+          authorization: "t3-connect",
+        }),
+      );
     const unreachable = {
       target: new BearerConnectionTarget({ ...environment, connectionId: "unreachable" }),
-      profile: Option.none(),
+      profile: managedProfile("unreachable"),
       failure: new ConnectionTransientError({
         reason: "transport",
         detail: "The host is restarting.",
@@ -140,7 +178,7 @@ describe("ConnectionDriver", () => {
     };
     const refused = {
       target: new BearerConnectionTarget({ ...environment, connectionId: "refused" }),
-      profile: Option.none(),
+      profile: managedProfile("refused"),
       failure: new ConnectionBlockedError({
         reason: "authentication",
         hop: "server",
@@ -204,9 +242,9 @@ describe("ConnectionDriver", () => {
         const lease = yield* ConnectionDriver.connectOverRoutes(
           {
             target: unreachable.target,
-            profile: Option.none(),
+            profile: unreachable.profile,
             enabled: true,
-            alternateRoutes: [{ target: usable, profile: Option.none() }, relay],
+            alternateRoutes: [{ target: usable, profile: managedProfile("usable") }, relay],
           },
           (route) =>
             Effect.succeed<ConnectionDriver.RouteCheck>(

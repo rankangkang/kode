@@ -38,6 +38,7 @@ import { makeRelayDeviceRegistrationRequest } from "./registrationPayload";
 import {
   __resetAgentAwarenessRemoteRegistrationForTest,
   agentAwarenessNotificationsReady,
+  armAgentAwarenessLiveActivityForLocalWork,
   getAgentAwarenessRegistrationStatus,
   refreshActiveLiveActivityRemoteRegistration,
   refreshAgentAwarenessRegistration,
@@ -67,6 +68,8 @@ const widgetMocks = vi.hoisted(() => ({
 }));
 const publishWidgetMock = vi.hoisted(() => vi.fn((_source: unknown) => Promise.resolve()));
 const environmentConfigsMock = vi.hoisted(() => ({
+  catalogAtom: Symbol("catalogAtom"),
+  entries: new Map<string, { target: { _tag: string } }>(),
   configs: new Map<
     string,
     { environment: { capabilities: { agentActivityPublishing?: boolean } } }
@@ -112,11 +115,18 @@ vi.mock("./agentLiveActivity", () => ({
   startAgentLiveActivity: widgetMocks.start,
 }));
 
-// Avoid importing the native connection stack; this gate only needs configs.
+// The notification gate reads connection targets and capability flags, not the native stack.
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
-    get: () => environmentConfigsMock.configs,
+    get: (atom: unknown) =>
+      atom === environmentConfigsMock.catalogAtom
+        ? { entries: environmentConfigsMock.entries }
+        : environmentConfigsMock.configs,
   },
+}));
+
+vi.mock("../../connection/catalog", () => ({
+  environmentCatalog: { catalogValueAtom: environmentConfigsMock.catalogAtom },
 }));
 
 vi.mock("../../state/server", () => ({
@@ -358,6 +368,26 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     publishWidgetMock.mockClear();
     widgetMocks.dismissEnded.mockReset();
     environmentConfigsMock.configs.clear();
+    environmentConfigsMock.entries.clear();
+  });
+
+  it("does not arm an official Live Activity for a V1-sourced environment", () => {
+    vi.spyOn(Platform, "OS", "get").mockReturnValue("ios");
+    setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"), "user-a");
+    vi.mocked(loadPreferences).mockClear();
+    const environmentId = "environment-a" as EnvironmentId;
+    environmentConfigsMock.entries.set(environmentId, {
+      target: { _tag: "KodeConnectConnectionTarget" },
+    });
+    environmentConfigsMock.configs.set(environmentId, {
+      environment: { capabilities: { agentActivityPublishing: true } },
+    });
+    const input = { environmentId, threadTitle: "Thread", projectTitle: "Project" };
+    armAgentAwarenessLiveActivityForLocalWork(input);
+    expect(loadPreferences).not.toHaveBeenCalled();
+    environmentConfigsMock.entries.delete(environmentId);
+    armAgentAwarenessLiveActivityForLocalWork(input);
+    expect(loadPreferences).toHaveBeenCalledTimes(1);
   });
 
   it("disables push features in Personal Team relay registrations", () => {

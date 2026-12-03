@@ -1,4 +1,10 @@
 import {
+  authorityScopedAtom,
+  authorityScopedWritable,
+  environmentAuthorityAtom,
+  followAuthorityStream,
+} from "./environmentAuthority.ts";
+import {
   errorI18nMessage,
   type MarkedText,
   markedTextEnglish,
@@ -737,9 +743,11 @@ function serverConfigStateChanges(
   environmentId: EnvironmentId,
   subscription: ServerConfigSubscriptionOptions,
   machineCatalogs: Stream.Stream<ReadonlyArray<FetchedMachineCatalog>>,
+  authority: string,
 ) {
-  return followStreamInEnvironment(
+  return followAuthorityStream(
     environmentId,
+    authority,
     Stream.unwrap(
       makeEnvironmentServerConfigState(subscription, machineCatalogs).pipe(
         Effect.map((state) =>
@@ -1011,45 +1019,71 @@ export function createServerEnvironmentAtoms<R, E>(
     mode: "serial" as const,
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
   };
+  const fetchedMachineCatalogsInner = Atom.family(
+    ([environmentId, authority]: readonly [EnvironmentId, string]) =>
+      Atom.make<ReadonlyArray<FetchedMachineCatalog>>([]).pipe(
+        Atom.setIdleTTL(5 * 60_000),
+        Atom.withLabel(
+          `environment-data:server:fetched-machine-catalogs:${environmentId}:${authority}`,
+        ),
+      ),
+  );
   const fetchedMachineCatalogsAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make<ReadonlyArray<FetchedMachineCatalog>>([]).pipe(
-      Atom.keepAlive,
-      Atom.withLabel(`environment-data:server:fetched-machine-catalogs:${environmentId}`),
+    authorityScopedWritable(runtime, environmentId, (authority) =>
+      fetchedMachineCatalogsInner([environmentId, authority]),
     ),
   );
-  const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
-    runtime
-      .atom((get) =>
-        serverConfigStateChanges(
-          environmentId,
-          {
-            ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
-            ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
-            ...(options.hostPressure === true ? { hostPressure: true } : {}),
-            ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
-            ...(options.providerCatalogsOnDemand === true
-              ? { providerCatalogsOnDemand: true }
-              : {}),
-            ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
-            ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
-          },
-          // Scoped to the stream, which restarts with every new session.
-          AtomRegistry.toStream(get.registry, fetchedMachineCatalogsAtom(environmentId)),
+  const configProjectionInner = Atom.family(
+    ([environmentId, authority]: readonly [EnvironmentId, string]) =>
+      runtime
+        .atom((get) =>
+          serverConfigStateChanges(
+            environmentId,
+            {
+              ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
+              ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
+              ...(options.hostPressure === true ? { hostPressure: true } : {}),
+              ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
+              ...(options.providerCatalogsOnDemand === true
+                ? { providerCatalogsOnDemand: true }
+                : {}),
+              ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
+              ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
+            },
+            // Scoped to the stream, which restarts with every new session.
+            AtomRegistry.toStream(
+              get.registry,
+              fetchedMachineCatalogsInner([environmentId, authority]),
+            ),
+            authority,
+          ),
+        )
+        .pipe(
+          Atom.setIdleTTL(5 * 60_000),
+          Atom.withLabel(`environment-data:server:config-projection:${environmentId}`),
         ),
-      )
-      .pipe(
-        Atom.setIdleTTL(5 * 60_000),
-        Atom.withLabel(`environment-data:server:config-projection:${environmentId}`),
-      ),
+  );
+  const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
+    authorityScopedAtom(runtime, environmentId, (authority) =>
+      configProjectionInner([environmentId, authority]),
+    ),
   );
   const configProjection = (target: {
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerConfig>;
   }) => configProjectionFamily(target.environmentId);
+  const fetchedWorkspaceSnapshotsInner = Atom.family(
+    ([environmentId, authority]: readonly [EnvironmentId, string]) =>
+      Atom.make<ReadonlyArray<FetchedWorkspaceSnapshot>>([]).pipe(
+        Atom.setIdleTTL(5 * 60_000),
+        Atom.withLabel(
+          `environment-data:server:fetched-workspace-snapshots:${environmentId}:${authority}`,
+        ),
+      ),
+  );
   const fetchedWorkspaceSnapshotsAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make<ReadonlyArray<FetchedWorkspaceSnapshot>>([]).pipe(
-      Atom.keepAlive,
-      Atom.withLabel(`environment-data:server:fetched-workspace-snapshots:${environmentId}`),
+    authorityScopedWritable(runtime, environmentId, (authority) =>
+      fetchedWorkspaceSnapshotsInner([environmentId, authority]),
     ),
   );
   const emptyConfigAtom = Atom.make<ServerConfig | null>(null).pipe(
@@ -1903,10 +1937,12 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:refresh-providers",
       tag: WS_METHODS.serverRefreshProviders,
       // A rescan during the request must leave the stored basis behind the new stamp.
-      onStart: ({ environmentId, input }, registry) =>
-        registry
+      onStart: ({ environmentId, input }, registry) => ({
+        startedProvider: registry
           .get(configValueAtom(environmentId))
           ?.providers.find((provider) => provider.instanceId === input.instanceId),
+        startedAuthority: registry.get(environmentAuthorityAtom(runtime, environmentId)),
+      }),
       execute: (input, registry, environmentId) => {
         const { instanceId, cwd } = input;
         const provider =
@@ -1928,8 +1964,15 @@ export function createServerEnvironmentAtoms<R, E>(
             : {}),
         });
       },
-      onSuccess: ({ environmentId, input }, registry, result, startedProvider) =>
+      onSuccess: ({ environmentId, input }, registry, result, started) =>
         Effect.sync(() => {
+          if (
+            started !== undefined &&
+            registry.get(environmentAuthorityAtom(runtime, environmentId)) !==
+              started.startedAuthority
+          ) {
+            return;
+          }
           const { instanceId, cwd } = input;
           if (instanceId === undefined || cwd === undefined) return;
           const refreshed = result.providers.find((provider) => provider.instanceId === instanceId);
@@ -1950,7 +1993,7 @@ export function createServerEnvironmentAtoms<R, E>(
               current,
               { instanceId, cwd, fresh: input.fresh === true },
               result.providers,
-              startedProvider,
+              started?.startedProvider,
             ),
           );
         }),

@@ -8,6 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { chromium, type Browser } from "playwright-core";
 
 // A snapshot from an older build on purpose: the packaged server must migrate it forward, as it
@@ -36,6 +37,7 @@ const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-desktop-launc
 const t3Home = NodePath.join(home, "t3");
 NodeFS.mkdirSync(NodePath.join(t3Home, "userdata"), { recursive: true });
 NodeFS.copyFileSync(FIXTURE_DB, NodePath.join(t3Home, "userdata/statev2.sqlite"));
+NodeFS.writeFileSync(NodePath.join(t3Home, "userdata/cli-command-first-launch"), "");
 
 // Packaged builds turn off Electron's Node inspector fuse, so Playwright's `_electron.launch`
 // (which attaches through `--inspect`) never connects. Chromium's DevTools port still works.
@@ -73,17 +75,21 @@ try {
     [
       ...(values.app ? [NodePath.resolve(values.app)] : []),
       // Linux CI runners do not allow the Chromium sandbox's user namespaces.
-      "--no-sandbox",
+      ...(HostProcess.Platform.defaultValue() === "linux" ? ["--no-sandbox"] : []),
       "--remote-debugging-port=0",
     ],
     {
       stdio: ["ignore", "inherit", "pipe"],
-      // HOME stays real: on macOS a fake HOME has no login keychain, and safeStorage blocks the
-      // main process on a keychain dialog. macOS keeps its Electron profile in the runner's HOME.
+      // HOME stays real so macOS can use its login keychain. Isolate the Chromium profile too.
       env: {
         ...process.env,
+        ELECTRON_RUN_AS_NODE: undefined,
+        T3CODE_CLI_PATH: undefined,
+        T3CODE_DESKTOP_HOST_SCOPE: undefined,
+        T3CODE_THREAD_ID: undefined,
         XDG_CONFIG_HOME: NodePath.join(home, ".config"),
         XDG_DATA_HOME: NodePath.join(home, ".local/share"),
+        T3CODE_DESKTOP_APP_DATA_DIR: NodePath.join(home, "desktop-profile"),
         T3CODE_HOME: t3Home,
         T3CODE_TELEMETRY_ENABLED: "false",
         T3CODE_DISABLE_AUTO_UPDATE: "true",

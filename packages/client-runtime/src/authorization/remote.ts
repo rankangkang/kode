@@ -270,8 +270,11 @@ export const issueRemoteDpopWebSocketTicket = Effect.fn(
 
 function rpcSocketUrl(wsBaseUrl: string): URL {
   const url = new URL(wsBaseUrl);
-  if (url.pathname === "" || url.pathname === "/") {
+  const normalizedPath = url.pathname.replace(/\/+$/u, "");
+  if (normalizedPath === "") {
     url.pathname = "/ws";
+  } else if (normalizedPath !== "/ws" && !normalizedPath.endsWith("/ws")) {
+    url.pathname = `${normalizedPath}/ws`;
   }
   return url;
 }
@@ -323,6 +326,7 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   readonly clientMetadata?: AuthClientPresentationMetadata;
   readonly connectionMethod?: ClientConnectionMethod;
   readonly timeoutMs?: number;
+  readonly includeClientOwner?: boolean;
 }) {
   const ticketProof = yield* input.createProof({
     method: "POST",
@@ -355,7 +359,7 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
     url,
     input.clientMetadata,
     input.connectionMethod,
-    yield* readClientOwnerParams,
+    input.includeClientOwner === false ? undefined : yield* readClientOwnerParams,
   );
   return url.toString();
 });

@@ -22,6 +22,7 @@ import {
   mcpClientScopes,
 } from "@t3tools/contracts";
 import type { AuthEnvironmentScope, DpopFailureReason } from "@t3tools/contracts";
+import { isKodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 import { parseOAuthScope } from "@t3tools/shared/oauthScope";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import * as Clock from "effect/Clock";
@@ -159,6 +160,21 @@ export function failEnvironmentNotFound(reason: EnvironmentResourceNotFoundReaso
     ),
   );
 }
+
+/** Track managed media sockets too, so a revocation receipt waits for their finalizers. */
+export const trackManagedSocket = <E, R>(
+  session: Pick<EnvironmentAuth.AuthenticatedSession, "sessionId" | "subject">,
+  sessions: SessionStore.SessionStore["Service"],
+  stream: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) =>
+  isKodeConnectBindingSubject(session.subject)
+    ? Effect.acquireUseRelease(
+        sessions.markConnected(session.sessionId),
+        (admitted) =>
+          admitted ? stream : Effect.succeed(HttpServerResponse.empty({ status: 401 })),
+        () => sessions.markDisconnected(session.sessionId),
+      )
+    : stream;
 
 /**
  * `<img>` and WebSocket cannot set headers, so media routes (device hub, preview stream)

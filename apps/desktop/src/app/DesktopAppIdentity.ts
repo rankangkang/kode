@@ -7,10 +7,18 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import desktopPackageJson from "../../package.json" with { type: "json" };
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopAssets from "./DesktopAssets.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
+
+declare const __T3CODE_UPSTREAM_VERSION__: string | undefined;
+
+const resolveUpstreamT3Version = () =>
+  typeof __T3CODE_UPSTREAM_VERSION__ === "string" && __T3CODE_UPSTREAM_VERSION__.trim().length > 0
+    ? __T3CODE_UPSTREAM_VERSION__.trim()
+    : desktopPackageJson.version;
 
 const COMMIT_HASH_PATTERN = /^[0-9a-f]{7,40}$/i;
 const COMMIT_HASH_DISPLAY_LENGTH = 12;
@@ -95,10 +103,11 @@ export const make = Effect.gen(function* () {
     yield* electronApp.setName(
       `${environment.branding.baseName} ${environment.branding.stageLabel}`,
     );
+    const upstreamT3Version = resolveUpstreamT3Version();
     yield* electronApp.setAboutPanelOptions({
       applicationName: environment.displayName,
       applicationVersion: environment.appVersion,
-      credits: "Unofficial fork of T3 Code; not affiliated with T3 Tools, Inc.",
+      credits: `Based on T3 Code ${upstreamT3Version}. Unofficial fork of T3 Code; not affiliated with T3 Tools, Inc.`,
       website: "https://github.com/rankangkang/kode",
       version: Option.getOrElse(commitHash, () => "unknown"),
     });

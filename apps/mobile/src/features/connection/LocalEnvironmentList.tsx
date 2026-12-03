@@ -5,11 +5,13 @@ import { View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { SettingsSection } from "../settings/components/SettingsSection";
 import { ConnectionEnvironmentRow } from "./ConnectionEnvironmentRow";
 
 type EnvironmentRowProps = ComponentProps<typeof ConnectionEnvironmentRow>;
 
 export function LocalEnvironmentList({
+  title,
   environments,
   expandedId,
   onToggle,
@@ -18,12 +20,13 @@ export function LocalEnvironmentList({
   EnvironmentRowProps,
   "onReconnect" | "onRemove" | "onSetEnabled" | "onUpdate" | "opensDetails"
 > & {
+  readonly title?: string;
   readonly environments: ReadonlyArray<EnvironmentRowProps["environment"]>;
   readonly expandedId: EnvironmentId | null;
   readonly onToggle: (environmentId: EnvironmentId) => void;
 }) {
-  if (environments.length === 0) {
-    return (
+  const contents =
+    environments.length === 0 ? (
       <View
         collapsable={false}
         className="items-center gap-3 rounded-[24px] bg-grouped-card px-6 py-8"
@@ -44,13 +47,13 @@ export function LocalEnvironmentList({
           </T>
         </Text>
       </View>
-    );
-  }
-
-  return (
-    <View collapsable={false} className="overflow-hidden rounded-[24px] bg-grouped-card">
-      {environments.map((environment) => (
-        <View key={environment.environmentId} collapsable={false}>
+    ) : (
+      environments.map((environment, index) => (
+        <View
+          key={environment.environmentId}
+          collapsable={false}
+          className={title && index > 0 ? "border-t border-border-subtle" : undefined}
+        >
           <ConnectionEnvironmentRow
             environment={environment}
             expanded={expandedId === environment.environmentId}
@@ -58,7 +61,13 @@ export function LocalEnvironmentList({
             {...rowActions}
           />
         </View>
-      ))}
+      ))
+    );
+  return title ? (
+    <SettingsSection title={title}>{contents}</SettingsSection>
+  ) : (
+    <View collapsable={false} className="overflow-hidden rounded-[24px] bg-grouped-card">
+      {contents}
     </View>
   );
 }

@@ -25,6 +25,10 @@ import {
   type DpopFailureReason as DpopFailureReasonType,
   mcpClientScopes,
 } from "@t3tools/contracts";
+import {
+  isKodeConnectBindingSubject,
+  kodeConnectBindingSubject,
+} from "@t3tools/contracts/kode-connect";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import * as Context from "effect/Context";
@@ -41,6 +45,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { readKodeConnectBindings } from "../cloud/kodeConnectBindingState.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
@@ -71,6 +76,7 @@ export interface IssuedPairingLink {
   readonly label?: string;
   readonly createdAt: DateTime.Utc;
   readonly expiresAt: DateTime.Utc;
+  readonly grantNotAfter?: DateTime.Utc;
 }
 
 export interface IssuedBearerSession {
@@ -550,6 +556,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly purpose?: "startup";
       readonly mcpApproval?: AuthMcpClientAccess;
       readonly requiresConnectApproval?: boolean;
+      readonly grantNotAfter?: DateTime.Utc;
     }) => Effect.Effect<
       IssuedPairingLink,
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
@@ -561,8 +568,13 @@ export class EnvironmentAuth extends Context.Service<
     readonly issueConnectCredential: (input: {
       readonly proofKeyThumbprint: string;
       readonly requireApproval: boolean;
+      readonly binding?: { readonly id: string; readonly grantNotAfter: DateTime.Utc };
     }) => Effect.Effect<
-      { readonly credential: string; readonly expiresAt: DateTime.Utc },
+      {
+        readonly credential: string;
+        readonly expiresAt: DateTime.Utc;
+        readonly grantNotAfter?: DateTime.Utc;
+      },
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
     >;
     readonly approveConnectDevice: (
@@ -584,6 +596,10 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeConnectDevice: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    readonly revokeConnectSource: (input: {
+      readonly subject: string;
+      readonly proofKeyThumbprint?: string;
+    }) => Effect.Effect<number, ServerAuthInternalError>;
     readonly issuePairingCredential: (
       input?: AuthCreatePairingCredentialInput,
     ) => Effect.Effect<
@@ -633,7 +649,10 @@ export class EnvironmentAuth extends Context.Service<
       use: AuthWebSocketTicketUse,
     ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
     readonly issueWebSocketTicket: (
-      session: Pick<AuthenticatedSession, "sessionId" | "proofKeyThumbprint">,
+      session: Pick<
+        AuthenticatedSession,
+        "sessionId" | "proofKeyThumbprint" | "subject" | "expiresAt"
+      >,
       input?: { readonly use?: AuthWebSocketTicketUse },
     ) => Effect.Effect<AuthWebSocketTicketResult, ServerAuthInternalError>;
     readonly issueStartupPairingUrl: (
@@ -1045,7 +1064,7 @@ export const make = Effect.gen(function* () {
 
   type ResolvedBootstrapGrant = Pick<
     PairingGrantStore.BootstrapGrant,
-    "scopes" | "subject" | "label"
+    "scopes" | "subject" | "label" | "grantNotAfter"
   > & {
     readonly method: PairingGrantStore.BootstrapGrant["method"] | "reusable-dev-token";
   };
@@ -1151,14 +1170,26 @@ export const make = Effect.gen(function* () {
           // Every T3 Connect key that gets in is remembered, so turning approval on later
           // keeps the devices already in use and lists them for review.
           Effect.tap((grant) =>
-            grant.subject === CLOUD_CONNECT_SUBJECT && input?.proofKeyThumbprint
+            (grant.subject === CLOUD_CONNECT_SUBJECT ||
+              isKodeConnectBindingSubject(grant.subject)) &&
+            input?.proofKeyThumbprint
               ? bootstrapCredentials
-                  .trustConnectDevice(input.proofKeyThumbprint, requestMetadata)
+                  .trustConnectDevice(input.proofKeyThumbprint, requestMetadata, grant.subject)
                   .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })))
               : Effect.void,
           ),
           Effect.flatMap((grant) =>
             Effect.gen(function* () {
+              if (
+                isKodeConnectBindingSubject(grant.subject) &&
+                (!input?.proofKeyThumbprint ||
+                  !grant.grantNotAfter ||
+                  DateTime.isGreaterThanOrEqualTo(yield* DateTime.now, grant.grantNotAfter))
+              ) {
+                return yield* new ServerAuthInvalidCredentialError({
+                  diagnostic: "Managed Connect grant is no longer valid.",
+                });
+              }
               const grantedScopes =
                 requestedScopes === undefined
                   ? grant.scopes
@@ -1184,6 +1215,7 @@ export const make = Effect.gen(function* () {
                       }
                     : {}),
                   ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
+                  ...(grant.grantNotAfter ? { notAfter: grant.grantNotAfter } : {}),
                   replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
                   client: {
                     ...requestMetadata,
@@ -1230,6 +1262,7 @@ export const make = Effect.gen(function* () {
         ...(input?.purpose ? { purpose: input.purpose } : {}),
         ...(input?.mcpApproval ? { mcpApproval: input.mcpApproval } : {}),
         ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
+        ...(input?.grantNotAfter ? { grantNotAfter: input.grantNotAfter } : {}),
       });
       return {
         id: issued.id,
@@ -1239,6 +1272,7 @@ export const make = Effect.gen(function* () {
         ...(issued.label ? { label: issued.label } : {}),
         createdAt: DateTime.toUtc(createdAt),
         expiresAt: DateTime.toUtc(issued.expiresAt),
+        ...(issued.grantNotAfter ? { grantNotAfter: issued.grantNotAfter } : {}),
       } satisfies IssuedPairingLink;
     },
     Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })),
@@ -1281,6 +1315,7 @@ export const make = Effect.gen(function* () {
   const revokePairingLink: EnvironmentAuth["Service"]["revokePairingLink"] = (id) =>
     bootstrapCredentials.revoke(id).pipe(
       Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })),
+      connectTrustLock.withPermits(1),
       Effect.withSpan("EnvironmentAuth.revokePairingLink"),
     );
 
@@ -1293,39 +1328,57 @@ export const make = Effect.gen(function* () {
 
   const issueConnectCredential: EnvironmentAuth["Service"]["issueConnectCredential"] = Effect.fn(
     "EnvironmentAuth.issueConnectCredential",
-  )(function* ({ proofKeyThumbprint, requireApproval }) {
-    return yield* issueConnectCredentialLocked({ proofKeyThumbprint, requireApproval }).pipe(
-      connectTrustLock.withPermits(1),
-    );
+  )(function* (input) {
+    return yield* issueConnectCredentialLocked(input).pipe(connectTrustLock.withPermits(1));
   });
   // Untraced: the issueConnectCredential span above already covers it.
   const issueConnectCredentialLocked = Effect.fnUntraced(function* ({
     proofKeyThumbprint,
     requireApproval,
+    binding,
   }: Parameters<EnvironmentAuth["Service"]["issueConnectCredential"]>[0]) {
+    const subject = binding ? kodeConnectBindingSubject(binding.id) : CLOUD_CONNECT_SUBJECT;
     const mustWait =
       requireApproval &&
       !(yield* bootstrapCredentials
-        .isConnectDeviceTrusted(proofKeyThumbprint)
+        .isConnectDeviceTrusted(proofKeyThumbprint, subject)
         .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause }))));
     if (mustWait) {
       const pending = yield* bootstrapCredentials
-        .findPendingConnect(proofKeyThumbprint)
+        .findPendingConnect(proofKeyThumbprint, subject)
         .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
       if (Option.isSome(pending)) {
-        return { credential: pending.value.credential, expiresAt: pending.value.expiresAt };
+        if (
+          binding &&
+          (!pending.value.grantNotAfter ||
+            DateTime.isGreaterThan(pending.value.grantNotAfter, binding.grantNotAfter))
+        ) {
+          return yield* new ServerAuthPairingLinkCreationError({
+            cause: "Pending Connect grant has a different lease deadline.",
+          });
+        }
+        return {
+          credential: pending.value.credential,
+          expiresAt: pending.value.expiresAt,
+          ...(pending.value.grantNotAfter ? { grantNotAfter: pending.value.grantNotAfter } : {}),
+        };
       }
     }
     const issued = yield* createPairingLink({
       scopes: AuthStandardClientScopes,
-      subject: CLOUD_CONNECT_SUBJECT,
+      subject,
       // Long enough for someone to notice the request and approve it.
       ttl: mustWait ? Duration.minutes(10) : Duration.minutes(2),
-      label: "T3 Connect",
+      label: binding ? "Kode Connect" : "T3 Connect",
       proofKeyThumbprint,
+      ...(binding ? { grantNotAfter: binding.grantNotAfter } : {}),
       ...(mustWait ? { requiresConnectApproval: true } : {}),
     });
-    return { credential: issued.credential, expiresAt: issued.expiresAt };
+    return {
+      credential: issued.credential,
+      expiresAt: issued.expiresAt,
+      ...(issued.grantNotAfter ? { grantNotAfter: issued.grantNotAfter } : {}),
+    };
   });
 
   const approveConnectDevice: EnvironmentAuth["Service"]["approveConnectDevice"] = (
@@ -1333,6 +1386,7 @@ export const make = Effect.gen(function* () {
   ) =>
     bootstrapCredentials.approveConnectRequest(pairingLinkId).pipe(
       Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
+      connectTrustLock.withPermits(1),
       Effect.withSpan("EnvironmentAuth.approveConnectDevice"),
     );
 
@@ -1356,19 +1410,65 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.listConnectDevices"),
     );
 
+  const activeKodeConnectSubject = Effect.fn("EnvironmentAuth.activeKodeConnectSubject")(
+    function* () {
+      const bindings = yield* readKodeConnectBindings(secretStore).pipe(
+        Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
+      );
+      const current = bindings.at(-1);
+      return current && current.state !== "revoked"
+        ? kodeConnectBindingSubject(current.binding.bindingId)
+        : undefined;
+    },
+  );
+
+  // Finish invalidating credentials even if the requesting HTTP connection disappears.
+  // The socket-close acknowledgment can still time out, leaving the binding's revocation pending.
+  const revokeConnectSourceLocked = Effect.fn("EnvironmentAuth.revokeConnectSourceLocked")(
+    function* (input: Parameters<EnvironmentAuth["Service"]["revokeConnectSource"]>[0]) {
+      const removed = yield* bootstrapCredentials
+        .revokeConnectSource(input)
+        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+      const revoked = yield* sessions
+        .revokeBySource(input)
+        .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+      return { removed, revoked };
+    },
+    Effect.uninterruptible,
+  );
+
+  const revokeLegacyConnectDeviceLocked = Effect.fn(
+    "EnvironmentAuth.revokeLegacyConnectDeviceLocked",
+  )(function* (proofKeyThumbprint: string) {
+    const removed = yield* bootstrapCredentials
+      .revokeConnectDevice(proofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+    const revokedSessions = yield* sessions
+      .revokeByProofKey(proofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    return removed || revokedSessions > 0;
+  });
+
   const revokeConnectDevice: EnvironmentAuth["Service"]["revokeConnectDevice"] = Effect.fn(
     "EnvironmentAuth.revokeConnectDevice",
   )(function* (proofKeyThumbprint) {
-    return yield* Effect.gen(function* () {
-      const removed = yield* bootstrapCredentials
-        .revokeConnectDevice(proofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
-      const revokedSessions = yield* sessions
-        .revokeByProofKey(proofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
-      return removed || revokedSessions > 0;
-    }).pipe(connectTrustLock.withPermits(1));
-  });
+    const subject = yield* activeKodeConnectSubject();
+    if (subject) {
+      const result = yield* revokeConnectSourceLocked({ subject, proofKeyThumbprint });
+      return result.removed > 0 || result.revoked > 0;
+    }
+    return yield* revokeLegacyConnectDeviceLocked(proofKeyThumbprint);
+  }, connectTrustLock.withPermits(1));
+
+  const revokeConnectSource: EnvironmentAuth["Service"]["revokeConnectSource"] = Effect.fn(
+    "EnvironmentAuth.revokeConnectSource",
+  )(
+    function* (input) {
+      return (yield* revokeConnectSourceLocked(input)).revoked;
+    },
+    connectTrustLock.withPermits(1),
+    Effect.uninterruptible,
+  );
 
   const connectDevicesShowingCode: EnvironmentAuth["Service"]["connectDevicesShowingCode"] =
     Effect.fn("EnvironmentAuth.connectDevicesShowingCode")(function* (verificationCode) {
@@ -1493,15 +1593,25 @@ export const make = Effect.gen(function* () {
       .proofKeyThumbprintOf(sessionId)
       .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
 
+  const subjectOf = (sessionId: AuthSessionId) =>
+    sessions
+      .subjectOf(sessionId)
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+
   const revokeClient: EnvironmentAuth["Service"]["revokeClient"] = Effect.fn(
     "EnvironmentAuth.revokeClient",
   )(function* (sessionId) {
-    // A T3 Connect device would otherwise mint itself a new session right away.
-    return yield* Option.match(yield* proofKeyOf(sessionId), {
-      onNone: () => revokeSession(sessionId),
-      onSome: revokeConnectDevice,
-    });
-  });
+    const key = Option.getOrUndefined(yield* proofKeyOf(sessionId));
+    const subject = Option.getOrUndefined(yield* subjectOf(sessionId));
+    if (key === undefined || subject === undefined) return yield* revokeSession(sessionId);
+    if (isKodeConnectBindingSubject(subject)) {
+      const result = yield* revokeConnectSourceLocked({ subject, proofKeyThumbprint: key });
+      return result.removed > 0 || result.revoked > 0;
+    }
+    // Independent pairings sharing a V1 device key must not revoke its managed authority.
+    if (yield* activeKodeConnectSubject()) return yield* revokeSession(sessionId);
+    return yield* revokeLegacyConnectDeviceLocked(key);
+  }, connectTrustLock.withPermits(1));
 
   const revokeClientSession: EnvironmentAuth["Service"]["revokeClientSession"] = Effect.fn(
     "EnvironmentAuth.revokeClientSession",
@@ -1510,10 +1620,12 @@ export const make = Effect.gen(function* () {
       return yield* new ServerAuthForbiddenOperationError({});
     }
     const targetProofKey = Option.getOrUndefined(yield* proofKeyOf(targetSessionId));
-    // Revoking the caller's own device would cut off the caller too.
+    const targetSubject = Option.getOrUndefined(yield* subjectOf(targetSessionId));
     if (
       targetProofKey !== undefined &&
-      Option.getOrUndefined(yield* proofKeyOf(currentSessionId)) === targetProofKey
+      Option.getOrUndefined(yield* proofKeyOf(currentSessionId)) === targetProofKey &&
+      (!isKodeConnectBindingSubject(targetSubject ?? "") ||
+        targetSubject === Option.getOrUndefined(yield* subjectOf(currentSessionId)))
     ) {
       return yield* revokeSession(targetSessionId);
     }
@@ -1525,9 +1637,19 @@ export const make = Effect.gen(function* () {
       const currentProofKey = yield* sessions
         .proofKeyThumbprintOf(currentSessionId)
         .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
+      const currentSubject = yield* sessions
+        .subjectOf(currentSessionId)
+        .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
+      const subjectValue = Option.getOrNull(currentSubject);
+      const keepConnectSubject =
+        subjectValue !== null &&
+        (subjectValue === CLOUD_CONNECT_SUBJECT || isKodeConnectBindingSubject(subjectValue))
+          ? subjectValue
+          : null;
+      const keepConnectKey = keepConnectSubject !== null ? Option.getOrNull(currentProofKey) : null;
       return yield* Effect.gen(function* () {
         yield* bootstrapCredentials
-          .revokeConnectDevicesExcept(Option.getOrNull(currentProofKey))
+          .revokeConnectDevicesExcept(keepConnectKey, keepConnectSubject)
           .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
         return yield* revokeOtherSessionsExcept(currentSessionId);
       }).pipe(
@@ -1560,6 +1682,9 @@ export const make = Effect.gen(function* () {
     sessions
       .issueWebSocketToken(session.sessionId, {
         ...(input?.use ? { audience: input.use } : {}),
+        ...(isKodeConnectBindingSubject(session.subject) && session.expiresAt
+          ? { notAfter: DateTime.toUtc(session.expiresAt) }
+          : {}),
         ...(input?.use === "rpc" && session.proofKeyThumbprint
           ? { proofKeyThumbprint: session.proofKeyThumbprint }
           : {}),
@@ -1778,6 +1903,7 @@ export const make = Effect.gen(function* () {
     connectRequestsShowingCode,
     listConnectDevices,
     revokeConnectDevice,
+    revokeConnectSource,
     connectDevicesShowingCode,
     issuePairingCredential,
     issueStartupPairingCredential,

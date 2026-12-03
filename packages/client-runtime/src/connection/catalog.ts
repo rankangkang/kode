@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import {
   BearerConnectionTarget,
   PrimaryConnectionTarget,
+  KodeConnectConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
   type ConnectionTarget,
@@ -53,8 +54,10 @@ export interface ConnectionCatalogEntry {
   readonly profile: Option.Option<ConnectionProfile>;
   readonly alternateRoutes?: ReadonlyArray<ConnectionRoute>;
   readonly enabled: boolean;
+  readonly authorityKey?: string;
   readonly unsupportedReason?: string;
   readonly serverUpdateRequired?: boolean;
+  readonly platformManaged?: boolean;
 }
 
 export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnectionCredential>()(
@@ -118,6 +121,15 @@ export const ConnectionRegistration = Schema.Union([
   SshConnectionRegistration,
 ]);
 export type ConnectionRegistration = typeof ConnectionRegistration.Type;
+
+/** P2 runtime selection. Intentionally excluded from the version-1 persistence/IPC schema. */
+export interface KodeConnectConnectionRegistration {
+  readonly _tag: "KodeConnectConnectionRegistration";
+  readonly target: KodeConnectConnectionTarget;
+}
+export type RuntimeConnectionRegistration =
+  | ConnectionRegistration
+  | KodeConnectConnectionRegistration;
 
 /**
  * The primary stays on same-origin cookie auth

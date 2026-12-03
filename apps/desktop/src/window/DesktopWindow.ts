@@ -50,7 +50,11 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
-import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
+import {
+  clearConnectRequests,
+  hasActiveConnectRequest,
+  installMainWindowRemoteRequestHeaderPolicy,
+} from "./RemoteRequestHeaders.ts";
 import { requestWorkspaceClose } from "./WorkspaceClose.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
@@ -1017,7 +1021,22 @@ export const make = Effect.gen(function* () {
         );
       },
     );
+    const webContents = window.webContents;
+    let lastMainFrame: Electron.WebFrameMain | null = webContents.mainFrame;
+    const clearMainConnectRequests = () => {
+      if (lastMainFrame !== null) {
+        clearConnectRequests(lastMainFrame);
+      }
+      if (!webContents.isDestroyed()) {
+        const frame = webContents.mainFrame;
+        if (frame !== null) {
+          clearConnectRequests(frame);
+          lastMainFrame = frame;
+        }
+      }
+    };
     window.webContents.on("render-process-gone", (_event, details) => {
+      clearMainConnectRequests();
       const recoverable =
         details.reason === "crashed" ||
         details.reason === "oom" ||
@@ -1093,12 +1112,23 @@ export const make = Effect.gen(function* () {
 
     // Desktop IPC only answers the main window, so register it before its renderer can call in.
     yield* electronWindow.setMain(window);
+    webContents.on("did-start-navigation", (event) => {
+      if (event.isMainFrame && !event.isSameDocument) clearMainConnectRequests();
+    });
+    webContents.on("did-navigate", () => {
+      clearMainConnectRequests();
+    });
     remoteRequestHeaderOwner = window;
     const detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
-      window.webContents.session,
+      webContents.session,
       {
         desktopOrigin: getDesktopOrigin(environment.isDevelopment),
-        mainWebContentsId: window.webContents.id,
+        isConnectRequest: (url) => {
+          if (webContents.isDestroyed()) return false;
+          const frame = webContents.mainFrame;
+          return frame !== null && hasActiveConnectRequest(frame, url);
+        },
+        mainWebContentsId: webContents.id,
         clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
         devServerOrigin: Option.getOrUndefined(
           Option.map(environment.devServerUrl, (url) => url.origin),
@@ -1106,19 +1136,24 @@ export const make = Effect.gen(function* () {
         isDevelopment: environment.isDevelopment,
       },
     );
+    const detachIfOwned = () => {
+      clearMainConnectRequests();
+      if (remoteRequestHeaderOwner === window) {
+        remoteRequestHeaderOwner = null;
+        detachRemoteRequestHeaders();
+      }
+    };
+    webContents.on("destroyed", detachIfOwned);
     loadApplication();
     if (environment.isDevelopment) {
-      window.webContents.openDevTools({ mode: "detach" });
+      webContents.openDevTools({ mode: "detach" });
     }
 
     window.on("closed", () => {
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
-      if (remoteRequestHeaderOwner === window) {
-        remoteRequestHeaderOwner = null;
-        detachRemoteRequestHeaders();
-      }
+      detachIfOwned();
       void runPromise(electronWindow.clearMain(Option.some(window)));
     });
 

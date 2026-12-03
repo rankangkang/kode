@@ -1117,6 +1117,14 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopConnectProofPublicJwk = Schema.Struct({
+  kty: Schema.Literal("EC"),
+  crv: Schema.Literal("P-256"),
+  x: Schema.String,
+  y: Schema.String,
+});
+export type DesktopConnectProofPublicJwk = typeof DesktopConnectProofPublicJwk.Type;
+
 export interface DesktopBridge {
   onPrepareWorkspaceClose?: (
     listener: (reason: "window" | "quit") => Promise<boolean>,
@@ -1157,6 +1165,37 @@ export interface DesktopBridge {
   readT3CodeAppearance?: () => Promise<T3SettingsImportDesktopAppearance | null>;
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;
+  connectAuth?: {
+    readonly setRequestActive: (url: string, active: boolean) => Promise<void>;
+    readonly reserve: () => Promise<{ readonly id: string; readonly redirectUri: string }>;
+    readonly receive: (input: {
+      readonly id: string;
+      readonly authorizationUrl: string;
+      readonly issuer: string;
+    }) => Promise<string>;
+    readonly cancel: (id: string) => Promise<void>;
+  };
+  connectStorageV2?: {
+    readonly mode: () => Promise<"v2" | "legacy">;
+    readonly readCatalog: () => Promise<{
+      readonly raw: string | null;
+      readonly migrated: boolean;
+    }>;
+    readonly readLegacy: () => Promise<string | null>;
+    readonly compareAndSet: (
+      expected: string | null,
+      next: string,
+      sshTunnelClaim?: string,
+    ) => Promise<boolean>;
+    readonly markMigrated: () => Promise<void>;
+    readonly createKey: () => Promise<{
+      readonly keyId: string;
+      readonly publicJwk: DesktopConnectProofPublicJwk;
+    }>;
+    readonly loadKey: (keyId: string) => Promise<DesktopConnectProofPublicJwk | null>;
+    readonly sign: (keyId: string, input: Uint8Array) => Promise<Uint8Array>;
+    readonly removeKey: (keyId: string) => Promise<void>;
+  };
   getConnectionCatalog: () => Promise<string | null>;
   setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;

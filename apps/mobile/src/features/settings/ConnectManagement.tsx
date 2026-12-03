@@ -1,0 +1,384 @@
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import type { MenuAction } from "@react-native-menu/menu";
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+} from "@t3tools/client-runtime/connection";
+import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
+import { StackActions, useNavigation } from "@react-navigation/native";
+import { Schema } from "effect";
+import { useGT } from "gt-react-native";
+import { useState } from "react";
+import { View } from "react-native";
+import { connectManagement } from "../../connection/connect";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { ControlPill } from "../../components/ui/ControlPill";
+import * as Dialog from "../../components/ui/Dialog";
+import { ListRow } from "../../components/ui/ListRow";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { Menu } from "../../components/ui/Menu";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { SettingsSection } from "./components/SettingsSection";
+import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { cancelConnectSignIn, runConnectCommand, signInConnect } from "../cloud/kodeConnectAuth";
+import { connectHostReferenceAtom } from "./connectReferenceSelection";
+
+const isBlocked = Schema.is(ConnectionBlockedError);
+const isTransient = Schema.is(ConnectionTransientError);
+
+function ConnectActions({
+  instance,
+  environmentId,
+}: {
+  readonly instance: ConnectInstanceView;
+  readonly environmentId: string | undefined;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const [busyCount, setBusyCount] = useState(0);
+  const busy = busyCount > 0;
+  const run = async (action: () => Promise<unknown>) => {
+    setBusyCount((count) => count + 1);
+    try {
+      await action();
+    } catch (error) {
+      const message =
+        isBlocked(error) || isTransient(error)
+          ? error.detail
+          : error instanceof Error && error.message.trim().length > 0
+            ? error.message
+            : gt("Check the service and sign in again.");
+      Dialog.alert(gt("Connect service request failed"), message);
+    }
+    setBusyCount((count) => Math.max(0, count - 1));
+  };
+  const official = instance.providerId === "t3";
+  const environments = environmentId
+    ? instance.environments.filter((record) => record.environmentId === environmentId)
+    : instance.environments;
+  const status = !instance.enabled
+    ? gt("Disabled")
+    : instance.loginPending
+      ? gt("Sign-in pending")
+      : instance.error
+        ? gt("Connection failed")
+        : !instance.account
+          ? gt("Signed out")
+          : instance.refreshing
+            ? gt("Refreshing")
+            : instance.listed
+              ? gt("Signed in")
+              : gt("Connecting");
+  const state = !instance.enabled
+    ? "available"
+    : instance.loginPending
+      ? "connecting"
+      : instance.error
+        ? "error"
+        : !instance.account
+          ? "available"
+          : instance.refreshing || !instance.listed
+            ? "connecting"
+            : "connected";
+
+  const actions: MenuAction[] = [
+    { id: "details", title: gt("Service details"), image: "info.circle" },
+  ];
+  if (!official) {
+    actions.push({ id: "rename", title: gt("Rename…"), image: "pencil" });
+    if (instance.account) {
+      actions.push(
+        { id: "refresh", title: gt("Refresh"), image: "arrow.clockwise" },
+        { id: "signout", title: gt("Sign out"), image: "rectangle.portrait.and.arrow.right" },
+      );
+    }
+    actions.push({
+      id: "remove",
+      title: gt("Remove service"),
+      image: "trash",
+      attributes: { destructive: true },
+    });
+  }
+  const details = () => {
+    const fields = [
+      [gt("Service address"), instance.serviceId],
+      [gt("Status"), status],
+      ...(instance.account ? [[gt("Account"), instance.account.subject]] : []),
+      ...(!official && instance.issuer ? [[gt("Issuer"), instance.issuer]] : []),
+      ...(!official && instance.signingKeyId ? [[gt("Signing key"), instance.signingKeyId]] : []),
+    ];
+    Dialog.alert(instance.name, fields.map(([label, value]) => `${label}\n${value}`).join("\n\n"));
+  };
+  const rename = () =>
+    Dialog.prompt({
+      title: gt("Rename service"),
+      message: gt(
+        "To change the trusted service address, remove this instance and add the new service.",
+      ),
+      initialValue: instance.name,
+      confirmText: gt("Save"),
+      onConfirm: (name) => {
+        if (name.trim())
+          void run(() => runConnectCommand(connectManagement.rename, { id: instance.id, name }));
+      },
+    });
+  const remove = () =>
+    Dialog.confirm({
+      title: gt("Remove service"),
+      message: gt("Remove this service and sign out of its environments?"),
+      confirmText: gt("Remove"),
+      destructive: true,
+      onConfirm: () => void run(() => runConnectCommand(connectManagement.remove, instance.id)),
+    });
+  const menuLabel = gt("More actions for {label}", { label: instance.name });
+
+  return (
+    <View>
+      <ListRowLayout
+        icon="cloud"
+        label={instance.name}
+        description={instance.serviceId}
+        meta={
+          <View className="flex-row items-center gap-1">
+            <ConnectionStatusDot state={state} pulse={false} size={7} />
+            <Text textRole="footnote" className="flex-1 text-foreground-muted">
+              {status}
+              {instance.account ? ` · ${instance.account.subject}` : ""}
+            </Text>
+          </View>
+        }
+        accessory={
+          <View className="flex-row items-center gap-2">
+            <ThemedSwitch
+              accessibilityLabel={
+                instance.enabled
+                  ? gt("Switch off {label}", { label: instance.name })
+                  : gt("Switch on {label}", { label: instance.name })
+              }
+              disabled={busy}
+              value={instance.enabled}
+              onValueChange={(enabled) =>
+                void run(() =>
+                  runConnectCommand(connectManagement.setEnabled, { id: instance.id, enabled }),
+                )
+              }
+            />
+            <Menu
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={menuLabel}
+              title={instance.name}
+              actions={actions}
+              onPressAction={({ nativeEvent }) => {
+                if (busy) return;
+                switch (nativeEvent.event) {
+                  case "details":
+                    details();
+                    break;
+                  case "rename":
+                    rename();
+                    break;
+                  case "refresh":
+                    void run(() => runConnectCommand(connectManagement.refresh, instance.id));
+                    break;
+                  case "signout":
+                    void run(() => runConnectCommand(connectManagement.signOut, instance.id));
+                    break;
+                  case "remove":
+                    remove();
+                    break;
+                }
+              }}
+            >
+              <ControlPill icon="ellipsis" accessibilityLabel={menuLabel} disabled={busy} />
+            </Menu>
+          </View>
+        }
+      />
+      {instance.enabled && instance.error && !instance.loginPending ? (
+        <Text textRole="footnote" className="px-4 pb-3 text-danger-foreground">
+          {instance.error.detail}
+        </Text>
+      ) : null}
+      {official ? (
+        hasCloudPublicConfig() ? (
+          <ListRow
+            icon="person.crop.circle"
+            label={gt("Manage account")}
+            onPress={() => navigation.navigate("SettingsAuth")}
+          />
+        ) : null
+      ) : instance.loginPending ? (
+        <View className="px-4 pb-3">
+          <Button
+            fullWidth
+            label={gt("Cancel sign-in")}
+            onPress={() => void run(() => cancelConnectSignIn(instance.id))}
+          />
+        </View>
+      ) : instance.enabled && (!instance.account || instance.error) ? (
+        <View className="px-4 pb-3">
+          <Button
+            fullWidth
+            tone="primary"
+            label={gt("Sign in")}
+            disabled={busy}
+            onPress={() => void run(() => signInConnect(instance))}
+          />
+        </View>
+      ) : null}
+      {environmentId && instance.account && instance.listed && environments.length === 0 ? (
+        <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
+          {gt("This host is not available to the signed-in account.")}
+        </Text>
+      ) : null}
+      {!official &&
+      !environmentId &&
+      instance.enabled &&
+      instance.account &&
+      instance.listed &&
+      !instance.refreshing &&
+      !instance.error &&
+      environments.length === 0 ? (
+        <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
+          {instance.scopes?.includes("environments:connect")
+            ? gt(
+                "No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.",
+              )
+            : gt(
+                "This account is signed in, but this service does not provide environment access.",
+              )}
+        </Text>
+      ) : null}
+      {!official && environments.length > 0 ? (
+        <View className="ml-4 border-t border-border-subtle">
+          {environments.map((record) => {
+            const availability =
+              record.availability === "online"
+                ? gt("Online")
+                : record.availability === "checking"
+                  ? gt("Checking")
+                  : gt("Unavailable");
+            return (
+              <ListRowLayout
+                key={record.environmentId}
+                icon="server.rack"
+                label={record.label}
+                description={
+                  record.conflict === "unverified-legacy-identity"
+                    ? gt("Saved connection identity is not verified")
+                    : record.conflict
+                      ? gt("Host identity conflict")
+                      : record.local
+                        ? `${gt("This device")} · ${availability}`
+                        : record.selected
+                          ? `${gt("Selected connection")} · ${availability}`
+                          : availability
+                }
+                accessory={
+                  !record.selected && !record.conflict && !record.local ? (
+                    <Button
+                      size="compact"
+                      label={gt("Use this connection")}
+                      disabled={busy || record.availability !== "online"}
+                      onPress={() =>
+                        void run(() =>
+                          runConnectCommand(connectManagement.select, {
+                            providerId: "kode-connect",
+                            instanceId: instance.id,
+                            environmentId: record.environmentId,
+                          }),
+                        )
+                      }
+                    />
+                  ) : undefined
+                }
+              />
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function ConnectManagement() {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const instances = useAtomValue(connectManagement.instances);
+  const available = useAtomValue(connectManagement.managementAvailable);
+  const hostReference = useAtomValue(connectHostReferenceAtom);
+  const setHostReference = useAtomSet(connectHostReferenceAtom);
+  const visibleInstances = hostReference
+    ? instances.filter(
+        (instance) =>
+          instance.providerId === "kode-connect" && instance.serviceId === hostReference.origin,
+      )
+    : instances;
+  const openAdd = (initialAddress = "") =>
+    navigation.dispatch(StackActions.push("SettingsConnectServiceNew", { initialAddress }));
+
+  return (
+    <SettingsSection
+      footer={
+        available && instances.length === 0 && !hostReference
+          ? gt(
+              "Add a Connect service to discover and use your own environments. Independent pairing does not require Connect.",
+            )
+          : undefined
+      }
+    >
+      {hostReference ? (
+        <>
+          <ListRowLayout
+            icon="qrcode.viewfinder"
+            label={gt("Host reference")}
+            description={gt(
+              "Sign in to this service to find the host. Scanning a reference does not grant access.",
+            )}
+          />
+          <View className="ml-4 border-t border-border-subtle">
+            <ListRow label={gt("Show all services")} onPress={() => setHostReference(null)} />
+          </View>
+        </>
+      ) : null}
+      {visibleInstances.map((instance, index) => (
+        <View
+          key={instance.id}
+          className={index > 0 || hostReference ? "border-t border-border-subtle" : undefined}
+        >
+          <ConnectActions instance={instance} environmentId={hostReference?.environmentId} />
+        </View>
+      ))}
+      {!available ? (
+        <ListRowLayout
+          label={gt("Secure Connect storage unavailable")}
+          description={gt(
+            "Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.",
+          )}
+        />
+      ) : (
+        <View
+          className={
+            visibleInstances.length > 0 || hostReference
+              ? "border-t border-border-subtle"
+              : undefined
+          }
+        >
+          {hostReference && visibleInstances.length === 0 ? (
+            <ListRow
+              icon="plus"
+              label={gt("Add this service first")}
+              description={hostReference.origin}
+              onPress={() => openAdd(hostReference.origin)}
+            />
+          ) : (
+            <ListRow icon="plus" label={gt("Add Connect service")} onPress={() => openAdd()} />
+          )}
+        </View>
+      )}
+    </SettingsSection>
+  );
+}

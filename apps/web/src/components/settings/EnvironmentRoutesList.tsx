@@ -129,12 +129,14 @@ export function EnvironmentRoutesList({
           </ol>
         </SortableContext>
       </DndContext>
-      <div className="-ml-1.5 pt-1">
-        <Button size="xs" variant="ghost-muted" onClick={onAddRoute}>
-          <PlusIcon className="size-3" />
-          <T>Add route</T>
-        </Button>
-      </div>
+      {environment.entry.target._tag !== "KodeConnectConnectionTarget" ? (
+        <div className="-ml-1.5 pt-1">
+          <Button size="xs" variant="ghost-muted" onClick={onAddRoute}>
+            <PlusIcon className="size-3" />
+            <T>Add route</T>
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

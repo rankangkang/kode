@@ -49,6 +49,7 @@ import {
   ConnectionTransientError,
   ConnectionBlockedError,
   BearerConnectionTarget,
+  KodeConnectConnectionTarget,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
@@ -56,6 +57,7 @@ import {
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "./model.ts";
+import { KodeConnectInstances } from "../connect/instances.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as EnvironmentRegistry from "./registry.ts";
@@ -2322,6 +2324,30 @@ describe("EnvironmentRegistry routes", () => {
     }),
   );
 
+  it.effect(
+    "removing the selected managed source leaves a differently authorized saved route switched off",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(
+          [RELAY_TARGET, LAN_TARGET],
+          [LAN_PROFILE],
+          [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+        );
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.removeRelayEnvironments();
+          const saved = (yield* SubscriptionRef.get(registry.entries)).get(
+            LAN_TARGET.environmentId,
+          )!;
+          expect(saved.target).toEqual(LAN_TARGET);
+          expect(saved.enabled).toBe(false);
+          expect((yield* Ref.get(harness.storedCredentials)).get(LAN_TARGET.connectionId)).toEqual(
+            BEARER_CREDENTIAL,
+          );
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
+
   it.effect("reorders routes and rejects an order that drops one", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness(
@@ -2771,5 +2797,73 @@ describe("EnvironmentRegistry routes", () => {
         expect(entry?.alternateRoutes ?? []).toEqual([]);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
+  );
+
+  it.effect(
+    "marks platform-reconciled entries as platformManaged and ignores Kode Connect registration for them",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness([]);
+        const kodeLayer = Layer.succeed(KodeConnectInstances, {
+          state: yield* SubscriptionRef.make(new Map()),
+          authorities: yield* SubscriptionRef.make(new Map()),
+          isCurrent: () => Effect.succeed(true),
+          deactivate: () => Effect.void,
+        } as unknown as KodeConnectInstances["Service"]);
+        const localWsl = new BearerConnectionRegistration({
+          target: new BearerConnectionTarget({
+            environmentId: EnvironmentId.make("local-wsl"),
+            connectionId: "local:wsl",
+            label: "Local WSL",
+          }),
+          profile: new BearerConnectionProfile({
+            connectionId: "local:wsl",
+            environmentId: EnvironmentId.make("local-wsl"),
+            label: "Local WSL",
+            httpBaseUrl: "http://127.0.0.1:4773",
+            wsBaseUrl: "ws://127.0.0.1:4773/ws",
+          }),
+          credential: new BearerConnectionCredential({ token: "wsl-token" }),
+        });
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.reconcilePlatform([
+            new PrimaryConnectionRegistration({ target: TARGET }),
+            localWsl,
+          ]);
+
+          const entries = yield* SubscriptionRef.get(registry.entries);
+          expect(entries.get(TARGET.environmentId)?.platformManaged).toBe(true);
+          expect(entries.get(localWsl.target.environmentId)?.platformManaged).toBe(true);
+
+          const applied = yield* registry.register({
+            _tag: "KodeConnectConnectionRegistration",
+            target: new KodeConnectConnectionTarget({
+              environmentId: TARGET.environmentId,
+              label: "Self-hosted Mac",
+              endpoint: {
+                httpBaseUrl: "https://connect.example.test/host",
+                wsBaseUrl: "wss://connect.example.test/host",
+              },
+              source: {
+                instanceId: "inst-1",
+                serviceId: "https://connect.example.test",
+                serviceKeyId: "svc-key",
+                issuer: "https://connect.example.test",
+                subject: "user-1",
+                bindingId: "bnd-1",
+                hostKeyId: "host-key",
+                proofKeyThumbprint: "proof-1",
+              },
+              generation: "gen-1",
+            }),
+          });
+          expect(applied).toBe(false);
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).get(TARGET.environmentId)?.target,
+          ).toEqual(TARGET);
+        }).pipe(Effect.provide(harness.layer.pipe(Layer.provide(kodeLayer))), Effect.scoped);
+      }),
   );
 });

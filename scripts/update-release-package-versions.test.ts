@@ -10,6 +10,7 @@ import { Command } from "effect/cli";
 import * as TestConsole from "effect/testing/TestConsole";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 
+import { resolveUpstreamT3Version } from "./lib/tagged-source-version.ts";
 import {
   releasePackageFiles,
   updateReleasePackageVersions,
@@ -119,6 +120,45 @@ it.layer(ScriptTestLayer)("update-release-package-versions", (it) => {
 
       const githubOutput = yield* fs.readFileString(githubOutputPath);
       assert.equal(githubOutput, "changed=true\n");
+    }),
+  );
+
+  it.effect("preserves the original upstream T3 Code version across release version updates", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "update-release-package-versions-upstream-",
+      });
+
+      yield* writePackageJsonFixtures(baseDir, "0.1.13");
+      yield* updateReleasePackageVersions("0.1.13-kode.1", { rootDir: baseDir });
+      yield* updateReleasePackageVersions("1.0.0", { rootDir: baseDir });
+
+      for (const relativePath of releasePackageFiles) {
+        const packageJson = yield* fs
+          .readFileString(path.join(baseDir, relativePath))
+          .pipe(Effect.flatMap(decodePackageJson));
+        assert.equal(packageJson.version, "1.0.0");
+        assert.equal(packageJson.t3codeUpstreamVersion, "0.1.13");
+        assert.equal(
+          resolveUpstreamT3Version(
+            {
+              version: String(packageJson.version),
+              t3codeUpstreamVersion: String(packageJson.t3codeUpstreamVersion),
+            },
+            {},
+          ),
+          "0.1.13",
+        );
+      }
+      assert.equal(
+        resolveUpstreamT3Version(
+          { version: "1.0.0", t3codeUpstreamVersion: "0.1.13" },
+          { T3CODE_UPSTREAM_VERSION: "0.1.14" },
+        ),
+        "0.1.14",
+      );
     }),
   );
 });

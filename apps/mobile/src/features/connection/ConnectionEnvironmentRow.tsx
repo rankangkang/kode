@@ -3,7 +3,11 @@ import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { hasSavedBearerRoute, hostFreezeNotice } from "@t3tools/client-runtime/connection";
+import {
+  connectionStatusTitle,
+  hasSavedBearerRoute,
+  hostFreezeNotice,
+} from "@t3tools/client-runtime/connection";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -106,6 +110,25 @@ export function ConnectionEnvironmentRow(props: {
     );
   };
 
+  const transport = props.environment.connectServiceId
+    ? "Kode Connect"
+    : props.environment.isRelayManaged
+      ? "T3 Connect"
+      : gt("Direct connection");
+  const shortStatus =
+    enabled || unsupported
+      ? connectionStatusTitle(
+          {
+            phase: props.environment.connectionState,
+            error: null,
+            traceId: null,
+            ...(presentation?.connection.awaitingApproval ? { awaitingApproval: true } : {}),
+          },
+          m,
+        )
+      : statusLabel;
+  const summary = [transport, shortStatus].filter(Boolean).join(" · ");
+
   const toggleLabel = props.opensDetails
     ? gt("Manage {environment}", { environment: props.environment.environmentLabel })
     : props.expanded
@@ -123,6 +146,7 @@ export function ConnectionEnvironmentRow(props: {
           className="min-w-0 flex-1 gap-0.5 active:opacity-70"
           accessibilityRole="button"
           accessibilityLabel={toggleLabel}
+          accessibilityValue={props.opensDetails ? { text: summary } : undefined}
           onPress={props.onToggle}
         >
           <View className="flex-row items-center gap-1.5">
@@ -143,47 +167,60 @@ export function ConnectionEnvironmentRow(props: {
               {props.environment.environmentLabel}
             </Text>
           </View>
-          {!props.environment.isRelayManaged && props.environment.displayUrl.trim() ? (
-            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-              {props.environment.displayUrl}
+          {props.opensDetails ? (
+            <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
+              {summary}
             </Text>
-          ) : null}
-          {diagnosis ? (
+          ) : (
             <>
-              <Text className="text-xs text-danger-foreground">{diagnosis.headline}</Text>
-              {connectionState.attempt > 0 ? (
-                <Text className="text-xs text-foreground-muted">
-                  {gt("Retrying · attempt {attempt}", { attempt: connectionState.attempt })}
+              {props.environment.connectServiceId ? (
+                <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                  {props.environment.connectServiceId}
+                </Text>
+              ) : null}
+              {!props.environment.isRelayManaged && props.environment.displayUrl.trim() ? (
+                <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                  {props.environment.displayUrl}
+                </Text>
+              ) : null}
+              {diagnosis ? (
+                <>
+                  <Text className="text-xs text-danger-foreground">{diagnosis.headline}</Text>
+                  {connectionState.attempt > 0 ? (
+                    <Text className="text-xs text-foreground-muted">
+                      {gt("Retrying · attempt {attempt}", { attempt: connectionState.attempt })}
+                    </Text>
+                  ) : null}
+                </>
+              ) : statusLabel ? (
+                <Text
+                  className={cn(
+                    "text-xs",
+                    hasConnectionFailure ? "text-danger-foreground" : "text-foreground-muted",
+                  )}
+                  numberOfLines={props.expanded ? undefined : 1}
+                  selectable={props.expanded}
+                >
+                  {statusLabel}
+                  {statusTraceId ? (
+                    <ConnectionTraceId
+                      traceId={statusTraceId}
+                      tone={hasConnectionFailure ? "danger" : "muted"}
+                      activation="longPress"
+                    />
+                  ) : null}
+                </Text>
+              ) : null}
+              {freeze ? (
+                <Text
+                  className="text-xs text-warning-foreground"
+                  numberOfLines={props.expanded ? undefined : 1}
+                >
+                  {`${freeze.title}. ${freeze.description}`}
                 </Text>
               ) : null}
             </>
-          ) : statusLabel ? (
-            <Text
-              className={cn(
-                "text-xs",
-                hasConnectionFailure ? "text-danger-foreground" : "text-foreground-muted",
-              )}
-              numberOfLines={props.expanded ? undefined : 1}
-              selectable={props.expanded}
-            >
-              {statusLabel}
-              {statusTraceId ? (
-                <ConnectionTraceId
-                  traceId={statusTraceId}
-                  tone={hasConnectionFailure ? "danger" : "muted"}
-                  activation="longPress"
-                />
-              ) : null}
-            </Text>
-          ) : null}
-          {freeze ? (
-            <Text
-              className="text-xs text-warning-foreground"
-              numberOfLines={props.expanded ? undefined : 1}
-            >
-              {`${freeze.title}. ${freeze.description}`}
-            </Text>
-          ) : null}
+          )}
         </Pressable>
 
         <ThemedSwitch
@@ -227,7 +264,13 @@ export function ConnectionEnvironmentRow(props: {
               diagnosis={diagnosis}
             />
           ) : null}
-          {props.environment.isRelayManaged ? (
+          {props.environment.connectServiceId ? (
+            <Text className="text-sm text-foreground-muted">
+              {gt("Managed by {service}. Change the source in Connect services.", {
+                service: props.environment.connectServiceId,
+              })}
+            </Text>
+          ) : props.environment.isRelayManaged ? (
             <Text className="text-sm text-foreground-muted">
               {gt("Managed by {product}. Tunnel details update automatically.", {
                 product: "T3 Connect",
@@ -258,7 +301,7 @@ export function ConnectionEnvironmentRow(props: {
 
           {Platform.OS === "android" ? (
             <View className="flex-row items-center justify-end gap-2">
-              {props.environment.isRelayManaged ? null : (
+              {props.environment.isRelayManaged || props.environment.connectServiceId ? null : (
                 <View className="flex-1">
                   <Button
                     label={gt("Save")}
@@ -286,7 +329,7 @@ export function ConnectionEnvironmentRow(props: {
             </View>
           ) : (
             <View className="flex-row justify-end gap-2">
-              {props.environment.isRelayManaged ? null : (
+              {props.environment.isRelayManaged || props.environment.connectServiceId ? null : (
                 <Pressable
                   className="min-h-[42px] flex-1 flex-row items-center justify-center gap-1.5 rounded-[14px] bg-primary px-3.5 py-2.5 active:opacity-70"
                   onPress={handleSave}

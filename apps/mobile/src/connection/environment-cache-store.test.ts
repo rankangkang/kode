@@ -298,13 +298,16 @@ describe("mobile SQLite environment cache store", () => {
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
       const snapshot = threadSnapshotWithItems();
-      const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
+      const id = cacheId(ENVIRONMENT_ID, "thread", "v2:" + THREAD_ID);
       const raw = yield* encodeLegacyThreadSnapshot({
         schemaVersion: ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
         environmentId: ENVIRONMENT_ID,
         threadId: THREAD_ID,
         snapshot,
       });
+      const oldId = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
+      memory.values.set(oldId, raw);
+      expect(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID)).toEqual(Option.none());
       memory.values.set(id, raw);
       const loaded = Option.getOrThrow(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID));
       expect(loaded).toEqual(snapshot);
@@ -324,7 +327,7 @@ describe("mobile SQLite environment cache store", () => {
       const store = yield* make().pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
-      const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
+      const id = cacheId(ENVIRONMENT_ID, "thread", "v2:" + THREAD_ID);
       yield* store.saveThread(ENVIRONMENT_ID, threadSnapshotWithItems());
       const raw = memory.values.get(id)!;
       const partial = JSON.parse(raw);
@@ -461,7 +464,7 @@ describe("mobile SQLite environment cache store", () => {
         },
       };
       yield* store.saveThread(ENVIRONMENT_ID, snapshot);
-      const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
+      const id = cacheId(ENVIRONMENT_ID, "thread", "v2:" + THREAD_ID);
       const encoded = JSON.parse(memory.values.get(id)!);
       expect(encoded.schemaVersion).toBe(6);
       expect(memory.schemaVersions.get(id)).toBe(6);
@@ -510,7 +513,7 @@ describe("mobile SQLite environment cache store", () => {
       ]) {
         const snapshot = { ...original, projection: { ...original.projection, turnItems } };
         yield* store.saveThread(ENVIRONMENT_ID, snapshot);
-        const raw = memory.values.get(cacheId(ENVIRONMENT_ID, "thread", THREAD_ID))!;
+        const raw = memory.values.get(cacheId(ENVIRONMENT_ID, "thread", "v2:" + THREAD_ID))!;
         const encoded = JSON.parse(raw);
         expect(encoded.schemaVersion).toBe(6);
         expect(encoded.snapshot.turnItemsOmitLocalVisible).toBe(false);
@@ -559,10 +562,10 @@ describe("mobile SQLite environment cache store", () => {
       expect(DateTime.formatIso(thread.projection.thread.updatedAt)).toBe(
         "2026-07-29T12:00:00.000Z",
       );
-      expect(memory.schemaVersions.get(cacheId(ENVIRONMENT_ID, "shell", "snapshot"))).toBe(
+      expect(memory.schemaVersions.get(cacheId(ENVIRONMENT_ID, "shell", "v2:snapshot"))).toBe(
         ORCHESTRATION_CACHE_SCHEMA_VERSION,
       );
-      expect(memory.schemaVersions.get(cacheId(ENVIRONMENT_ID, "thread", THREAD_ID))).toBe(
+      expect(memory.schemaVersions.get(cacheId(ENVIRONMENT_ID, "thread", "v2:" + THREAD_ID))).toBe(
         COMPACT_THREAD_CACHE_SCHEMA_VERSION,
       );
     }),
@@ -628,7 +631,7 @@ describe("mobile SQLite environment cache store", () => {
         ...SHELL_SNAPSHOT,
         threads: [SHELL_SNAPSHOT.threads[0]!, readable],
       });
-      const id = cacheId(ENVIRONMENT_ID, "shell", "snapshot");
+      const id = cacheId(ENVIRONMENT_ID, "shell", "v2:snapshot");
       const payload = JSON.parse(memory.values.get(id)!);
       payload.snapshot.threads[0].pullRequests = [{ number: -1 }];
       memory.values.set(id, JSON.stringify(payload));
@@ -645,7 +648,7 @@ describe("mobile SQLite environment cache store", () => {
 
   it.effect("does not write a save that a removal, clear, or newer save overtook", () =>
     Effect.gen(function* () {
-      const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
+      const id = cacheId(ENVIRONMENT_ID, "thread", "v2:" + THREAD_ID);
       const overtake = Effect.fn("overtake")(function* (
         later: (
           store: Effect.Success<ReturnType<typeof make>>,
@@ -681,7 +684,7 @@ describe("mobile SQLite environment cache store", () => {
       const store = yield* make().pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
-      const id = cacheId(ENVIRONMENT_ID, "thread", THREAD_ID);
+      const id = cacheId(ENVIRONMENT_ID, "thread", "v2:" + THREAD_ID);
       yield* store.saveThread(ENVIRONMENT_ID, threadSnapshotWithItems());
       expect(memory.values.has(id)).toBe(true);
       yield* store.saveThread(ENVIRONMENT_ID, threadSnapshotWithManyItems(2, "x".repeat(200_000)));
@@ -696,7 +699,7 @@ describe("mobile SQLite environment cache store", () => {
       const store = yield* make().pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
-      const id = cacheId(ENVIRONMENT_ID, "vcs-refs", "/repo");
+      const id = cacheId(ENVIRONMENT_ID, "vcs-refs", "v2:/repo");
       memory.values.set(id, "{not-json");
 
       expect(yield* store.loadVcsRefs(ENVIRONMENT_ID, "/repo")).toEqual(Option.none());

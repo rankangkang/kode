@@ -35,6 +35,7 @@ export const AuthPairingLinkRecord = Schema.Struct({
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   createdAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
+  grantNotAfter: Schema.NullOr(Schema.DateTimeUtcFromString),
   consumedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   /** Spendable only once `proofKeyThumbprint` is a trusted T3 Connect device. */
@@ -53,6 +54,7 @@ export const CreateAuthPairingLinkInput = Schema.Struct({
   label: Schema.NullOr(Schema.String),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   requiresConnectApproval: Schema.optionalKey(Schema.Boolean),
+  grantNotAfter: Schema.optionalKey(Schema.DateTimeUtcFromString),
   createdAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
 });
@@ -94,6 +96,7 @@ export type GetActiveAuthPairingLinkByIdInput = typeof GetActiveAuthPairingLinkB
 
 export const FindPendingConnectPairingLinkInput = Schema.Struct({
   proofKeyThumbprint: Schema.String,
+  subject: Schema.String,
   now: Schema.DateTimeUtcFromString,
 });
 export type FindPendingConnectPairingLinkInput = typeof FindPendingConnectPairingLinkInput.Type;
@@ -105,7 +108,9 @@ export type FindPendingConnectPairingLinkInput = typeof FindPendingConnectPairin
 export const RevokeUnspentByProofKeyInput = Schema.Struct({
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   keepProofKeyThumbprint: Schema.NullOr(Schema.String),
+  keepSubject: Schema.optionalKey(Schema.NullOr(Schema.String)),
   includeUnbound: Schema.Boolean,
+  subject: Schema.optionalKey(Schema.String),
   revokedAt: Schema.DateTimeUtcFromString,
 });
 export type RevokeUnspentByProofKeyInput = typeof RevokeUnspentByProofKeyInput.Type;
@@ -126,6 +131,7 @@ const AuthPairingLinkRawDbRow = Schema.Struct({
   proofKeyThumbprint: Schema.Unknown,
   createdAt: Schema.Unknown,
   expiresAt: Schema.Unknown,
+  grantNotAfter: Schema.Unknown,
   consumedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
   requiresConnectApproval: Schema.Unknown,
@@ -204,6 +210,7 @@ export const make = Effect.gen(function* () {
           requires_connect_approval,
           created_at,
           expires_at,
+          grant_not_after,
           consumed_at,
           revoked_at
         )
@@ -218,6 +225,7 @@ export const make = Effect.gen(function* () {
           ${input.requiresConnectApproval ? 1 : 0},
           ${input.createdAt},
           ${input.expiresAt},
+          ${input.grantNotAfter ?? null},
           NULL,
           NULL
         )
@@ -253,7 +261,11 @@ export const make = Effect.gen(function* () {
           )
           AND (
             requires_connect_approval = 0
-            OR proof_key_thumbprint IN (SELECT proof_key_thumbprint FROM auth_connect_devices)
+            OR EXISTS (
+              SELECT 1 FROM auth_connect_devices AS device
+              WHERE device.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
+                AND device.subject = auth_pairing_links.subject
+            )
           )
           AND (${requestedScopes === undefined ? 1 : 0} OR EXISTS (
             SELECT 1
@@ -279,12 +291,14 @@ export const make = Effect.gen(function* () {
           proof_key_thumbprint AS "proofKeyThumbprint",
           created_at AS "createdAt",
           expires_at AS "expiresAt",
+          grant_not_after AS "grantNotAfter",
           consumed_at AS "consumedAt",
           revoked_at AS "revokedAt",
           requires_connect_approval AS "requiresConnectApproval",
           EXISTS (
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
+              AND auth_connect_devices.subject = auth_pairing_links.subject
           ) AS "connectApproved",
           requested_client_json AS "requestedClient"
       `,
@@ -305,12 +319,14 @@ export const make = Effect.gen(function* () {
           proof_key_thumbprint AS "proofKeyThumbprint",
           created_at AS "createdAt",
           expires_at AS "expiresAt",
+          grant_not_after AS "grantNotAfter",
           consumed_at AS "consumedAt",
           revoked_at AS "revokedAt",
           requires_connect_approval AS "requiresConnectApproval",
           EXISTS (
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
+              AND auth_connect_devices.subject = auth_pairing_links.subject
           ) AS "connectApproved",
           requested_client_json AS "requestedClient"
         FROM auth_pairing_links
@@ -336,7 +352,11 @@ export const make = Effect.gen(function* () {
           -- An approved request is answered; denying it now would leave the device trusted.
           AND NOT (
             requires_connect_approval = 1
-            AND proof_key_thumbprint IN (SELECT proof_key_thumbprint FROM auth_connect_devices)
+            AND EXISTS (
+              SELECT 1 FROM auth_connect_devices AS device
+              WHERE device.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
+                AND device.subject = auth_pairing_links.subject
+            )
           )
         RETURNING id AS "id"
       `,
@@ -357,12 +377,14 @@ export const make = Effect.gen(function* () {
           proof_key_thumbprint AS "proofKeyThumbprint",
           created_at AS "createdAt",
           expires_at AS "expiresAt",
+          grant_not_after AS "grantNotAfter",
           consumed_at AS "consumedAt",
           revoked_at AS "revokedAt",
           requires_connect_approval AS "requiresConnectApproval",
           EXISTS (
             SELECT 1 FROM auth_connect_devices
             WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
+              AND auth_connect_devices.subject = auth_pairing_links.subject
           ) AS "connectApproved",
           requested_client_json AS "requestedClient"
         FROM auth_pairing_links
@@ -381,12 +403,14 @@ export const make = Effect.gen(function* () {
       proof_key_thumbprint AS "proofKeyThumbprint",
       created_at AS "createdAt",
       expires_at AS "expiresAt",
+          grant_not_after AS "grantNotAfter",
       consumed_at AS "consumedAt",
       revoked_at AS "revokedAt",
       requires_connect_approval AS "requiresConnectApproval",
       EXISTS (
         SELECT 1 FROM auth_connect_devices
         WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
+              AND auth_connect_devices.subject = auth_pairing_links.subject
       ) AS "connectApproved",
       requested_client_json AS "requestedClient"
     FROM auth_pairing_links
@@ -408,10 +432,11 @@ export const make = Effect.gen(function* () {
   const findPendingConnectPairingLinkRow = SqlSchema.findOneOption({
     Request: FindPendingConnectPairingLinkInput,
     Result: AuthPairingLinkRawDbRow,
-    execute: ({ proofKeyThumbprint, now }) =>
+    execute: ({ proofKeyThumbprint, subject, now }) =>
       sql`
         ${selectRow}
         WHERE proof_key_thumbprint = ${proofKeyThumbprint}
+          AND subject = ${subject}
           AND requires_connect_approval = 1
           -- A denied request stays the device's answer until it expires, so retries get a
           -- dead credential back instead of prompting the approver again.
@@ -491,18 +516,29 @@ export const make = Effect.gen(function* () {
   const revokeUnspentByProofKeyRows = SqlSchema.findAll({
     Request: RevokeUnspentByProofKeyInput,
     Result: Schema.Struct({ id: Schema.String }),
-    execute: ({ proofKeyThumbprint, keepProofKeyThumbprint, includeUnbound, revokedAt }) =>
+    execute: ({
+      proofKeyThumbprint,
+      keepProofKeyThumbprint,
+      keepSubject,
+      includeUnbound,
+      subject,
+      revokedAt,
+    }) =>
       sql`
-        -- Only T3 Connect mints bind a proof key, so bound links are that key's connect credentials.
         UPDATE auth_pairing_links
         SET revoked_at = ${revokedAt}
         WHERE revoked_at IS NULL
           AND consumed_at IS NULL
+          AND (${subject ?? null} IS NULL OR subject = ${subject ?? null})
           AND (
             (
               proof_key_thumbprint IS NOT NULL
               AND (${proofKeyThumbprint} IS NULL OR proof_key_thumbprint = ${proofKeyThumbprint})
-              AND proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
+              AND (
+                ${keepProofKeyThumbprint} IS NULL
+                OR proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
+                OR (${keepSubject ?? null} IS NOT NULL AND subject IS NOT ${keepSubject ?? null})
+              )
             )
             OR (proof_key_thumbprint IS NULL AND ${includeUnbound ? 1 : 0} = 1)
           )

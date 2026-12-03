@@ -1,3 +1,4 @@
+import { authorityScopedAtom, followAuthorityStream } from "./environmentAuthority.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
@@ -46,7 +47,6 @@ import {
   sameThreadPullRequests,
 } from "./shellReducer.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
-import { followStreamInEnvironment } from "./runtime.ts";
 
 export type EnvironmentShellStatus = "empty" | "cached" | "synchronizing" | "live";
 
@@ -761,9 +761,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   return state;
 });
 
-function shellStateChanges(environmentId: EnvironmentId) {
-  return followStreamInEnvironment(
+function shellStateChanges(environmentId: EnvironmentId, authority: string) {
+  return followAuthorityStream(
     environmentId,
+    authority,
     Stream.unwrap(makeEnvironmentShellState().pipe(Effect.map(SubscriptionRef.changes))),
   );
 }
@@ -891,10 +892,16 @@ export function createEnvironmentShellAtoms<R, E>(
     E
   >,
 ) {
-  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
-    runtime.atom(shellStateChanges(environmentId), {
+  const stateInner = Atom.family(([environmentId, authority]: readonly [EnvironmentId, string]) =>
+    runtime.atom(shellStateChanges(environmentId, authority), {
       initialValue: EMPTY_SHELL_STATE,
     }),
+  );
+
+  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
+    authorityScopedAtom(runtime, environmentId, (authority) =>
+      stateInner([environmentId, authority]),
+    ),
   );
 
   const stateValueAtom = Atom.family((environmentId: EnvironmentId) =>

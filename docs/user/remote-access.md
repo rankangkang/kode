@@ -18,6 +18,30 @@ By default, any device signed into your T3 Connect account can connect. Turn on 
 
 Free T3 Connect accounts can link up to **3 host machines** (phones and browsers don't count). Link a paid T3 Chat account from your account menu → **T3 Chat → Link T3 Chat** to raise the limit to **10** (Pro) or **100** (Premier).
 
+## Kode Connect V1 (experimental)
+
+Kode can also use a compatible private or company Connect service alongside T3 Connect. The V1 service provides account authentication, a directory of your own hosts, and host access authorization. The service must be approved for your network and hosts.
+
+- On desktop or web, open **Settings → Connect services** (on mobile, **Settings → Environments → Connect services**). Add a service by pasting its HTTPS address or scanning its service QR code on mobile. Confirm its issuer and signing key with your service administrator, then sign in. Repeat for another service. The directory shows account ownership and identity conflicts; it does not silently replace an independently paired connection.
+- For an active binding, an authorized host administrator can show a host QR code in **Settings → Sharing & access** on desktop. Scan or paste that reference in Connect services to find the host in the signed-in account's directory. The reference contains no access credential and does not change the account's permissions or device approval requirements.
+- On your host, use an administrative connection to open **Settings → Sharing & access → Kode Connect V1 host binding** (on mobile, open the environment's details). Select a signed-in service and confirm the approved HTTPS origin of the host. Both the service and your client must be able to reach that origin; its certificate must be trusted by the platform.
+- A host has one active managed binding. Unlink it from its previous service before binding it to a different one. Device approval and access revocation still belong to the host. Signing out, disabling or removing a V1 instance removes only that instance's access on this client; enabling it again requires signing in again.
+- Unlinking a host revokes access locally even if its service is offline. Retry remote unlink while signed in to that service's owner account to reconcile its directory. A locally revoked binding never authorizes a connection simply because the remote directory still lists it.
+
+The service administrator must register each platform's public OAuth client and callback. Web requires HTTPS (or a registered trusted loopback development origin), correct CORS and DPoP response headers. Desktop and CLI use a local loopback callback, and mobile uses a registered native app callback in the system browser. See the [experimental V1 contract](../connect/experimental-v1.md) for interoperability details. Push notifications, T3 Chat and official tunnels remain T3 Connect capabilities; V1 does not provide them.
+
+For a running CLI host:
+
+```sh
+t3 connect discover-v1 --service https://connect.example.com
+t3 connect link-v1 --service https://connect.example.com --service-key <confirmed-key-id> --endpoint https://host.example.com --label "My host"
+t3 connect status-v1
+t3 connect unlink-v1
+t3 connect unlink-v1 --remote
+```
+
+Confirm the expected account when signing in. For headless use, supply `--headless --owner <account-subject>`. Open the printed authorization URL in a browser that can reach the loopback callback; over SSH, choose a registered `--callback-port` and forward that local port. V1 does not implement the device-code grant. If the host administrator disallows Connect, linking is disabled but status and local unlink remain available. The production company service, VPN/SSO configuration and native platform acceptance are separate from this experimental feature.
+
 ## Pair over a LAN or private network
 
 - **Desktop host**: Enable **Settings → Sharing & access → Network access** (restarts desktop) and create a one-time pairing link.

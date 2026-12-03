@@ -56,6 +56,17 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds the Connect service management entry", () => {
+    expect(searchSettings("Connect services")[0]).toMatchObject({
+      id: "connect-services",
+      to: "/settings/connect",
+    });
+    expect(settingsNavGroups(false).flatMap((group) => group.paths)).toContain("/settings/connect");
+    expect(movedSettingsPath("/settings/connections", "connect-services")).toBe(
+      "/settings/connect",
+    );
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

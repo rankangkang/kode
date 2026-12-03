@@ -43,7 +43,8 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
+import { ConnectControlPlaneHttp } from "@t3tools/client-runtime/connect/v1";
 
 import { APP_VERSION } from "../branding";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
@@ -919,7 +920,28 @@ const layerRpcRequestObserver = Layer.succeed(
   }),
 );
 
+const layerControlPlaneHttp = Layer.succeed(ConnectControlPlaneHttp, (request) => {
+  const bridge = window.desktopBridge?.connectAuth;
+  if (!bridge?.setRequestActive) return HttpClient.execute(request);
+  const url = HttpClientRequest.toUrl(request);
+  if (Option.isNone(url)) return HttpClient.execute(request);
+  const mark = (active: boolean) =>
+    Effect.tryPromise({
+      try: () => bridge.setRequestActive(url.value.href, active),
+      catch: (cause) =>
+        new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({ request, cause }),
+        }),
+    });
+  return Effect.acquireUseRelease(
+    mark(true),
+    () => HttpClient.execute(request),
+    () => Effect.ignore(mark(false)),
+  );
+});
+
 type ConnectionPlatformLayerSource =
+  | typeof layerControlPlaneHttp
   | typeof ConnectionStorage.layer
   | typeof layerConnectivity
   | typeof layerWakeups
@@ -933,6 +955,7 @@ export const layer: Layer.Layer<
   Layer.Error<ConnectionPlatformLayerSource>,
   Layer.Services<ConnectionPlatformLayerSource>
 > = Layer.mergeAll(
+  layerControlPlaneHttp,
   ConnectionStorage.layer,
   layerConnectivity,
   layerWakeups,

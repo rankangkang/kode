@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Logger from "effect/Logger";
@@ -12,7 +13,9 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { DEVELOPMENT_ICON_OVERRIDES } from "../../../scripts/lib/brand-assets.ts";
 import { findEsmImportsOfExternalPackages } from "../../../scripts/lib/cli-executable-imports.ts";
 import { injectLinuxArm64Sea } from "../../../scripts/lib/linux-arm64-sea.ts";
+import { resolveTaggedSourceVersion } from "../../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../../package.json" with { type: "json" };
+import serverPackageJson from "../package.json" with { type: "json" };
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
@@ -112,6 +115,12 @@ const buildExeCmd = Command.make(
       ),
       Flag.optional,
     ),
+    version: Flag.String("version").pipe(
+      Flag.withDescription(
+        "Build version to embed in the executable (overrides APP_VERSION and package.json).",
+      ),
+      Flag.optional,
+    ),
   },
   (config) =>
     Effect.gen(function* () {
@@ -119,14 +128,22 @@ const buildExeCmd = Command.make(
       const fs = yield* FileSystem.FileSystem;
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
+      const hostPlatform = yield* HostProcess.Platform;
 
-      yield* Effect.log("[cli] Building single-executable...");
       const target = Option.getOrUndefined(config.target);
+      const envAppVersion = yield* Config.String("APP_VERSION").pipe(
+        Config.option,
+        Effect.orElseSucceed(Option.none<string>),
+      );
+      const buildVersion =
+        Option.getOrUndefined(config.version)?.trim() ||
+        Option.getOrUndefined(envAppVersion)?.trim() ||
+        resolveTaggedSourceVersion(repoRoot, serverPackageJson.version);
+
+      yield* Effect.log(`[cli] Building single-executable (version ${buildVersion})...`);
       // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
       const linuxArm64 =
-        !target &&
-        (yield* HostProcess.Platform) === "linux" &&
-        (yield* HostProcess.Architecture) === "arm64";
+        !target && hostPlatform === "linux" && (yield* HostProcess.Architecture) === "arm64";
       const spawnCommand = yield* resolveSpawnCommand("vp", ["pack"]);
       const cliAssetDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-asset-" });
       const pack = (packMode: "bundle" | "bootstrap" | "1") =>
@@ -135,6 +152,7 @@ const buildExeCmd = Command.make(
             cwd: serverDir,
             env: {
               ...process.env,
+              APP_VERSION: buildVersion,
               T3CODE_PACK_EXE: packMode,
               T3CODE_CLI_ASSET_DIR: cliAssetDir,
               T3CODE_PACK_EXE_TARGET: target ?? "",
@@ -165,18 +183,29 @@ const buildExeCmd = Command.make(
           bytes: Number(bootstrapBytes),
         });
       }
+      const outputExecutablePath = path.join(
+        serverDir,
+        "dist-exe",
+        target
+          ? `t3-${target}${target.startsWith("win-") ? ".exe" : ""}`
+          : hostPlatform === "win32"
+            ? "t3.exe"
+            : "t3",
+      );
       // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
       if (linuxArm64) {
         yield* injectLinuxArm64Sea({
           bundlePath: bootstrapPath,
           cliAssetPath: cliMainPath,
-          outputPath: path.join(serverDir, "dist-exe/t3"),
+          outputPath: outputExecutablePath,
           nodeVersion: rootPackageJson.engines.node,
           verbose: config.verbose,
         });
       }
+      // Record the exact embedded version so cross-platform archive builds can fail fast on drift.
+      yield* fs.writeFileString(`${outputExecutablePath}.version`, `${buildVersion}\n`);
       yield* Effect.log(
-        "[cli] Built dist-exe/t3 (expects client/, resource-monitor/, and the runtime-external node_modules beside it; scripts/build-cli-archive.ts assembles that tree)",
+        `[cli] Built ${path.relative(serverDir, outputExecutablePath)} (version ${buildVersion}; expects client/, resource-monitor/, and the runtime-external node_modules beside it; scripts/build-cli-archive.ts assembles that tree)`,
       );
     }),
 ).pipe(

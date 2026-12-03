@@ -64,7 +64,7 @@ function loadDecodedCache<A, B, E>(input: {
   readonly decode: (raw: string) => Effect.Effect<A, E>;
   readonly select: (value: A) => Option.Option<B>;
 }): Effect.Effect<Option.Option<B>, Persistence.ConnectionPersistenceError> {
-  return input.database.loadCache(input.environmentId, input.kind, input.cacheKey).pipe(
+  return input.database.loadCache(input.environmentId, input.kind, "v2:" + input.cacheKey).pipe(
     Effect.mapError(mapDatabaseError(input.operation)),
     Effect.flatMap(
       Option.match({
@@ -81,7 +81,7 @@ function loadDecodedCache<A, B, E>(input: {
               }).pipe(
                 Effect.andThen(
                   input.database
-                    .removeCache(input.environmentId, input.kind, input.cacheKey)
+                    .removeCache(input.environmentId, input.kind, "v2:" + input.cacheKey)
                     .pipe(Effect.ignore),
                 ),
                 Effect.as(Option.none<B>()),
@@ -136,7 +136,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
           .saveCache(
             environmentId,
             "shell",
-            "snapshot",
+            "v2:snapshot",
             ORCHESTRATION_CACHE_SCHEMA_VERSION,
             payload,
           )
@@ -168,12 +168,12 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
       if (!isLatest()) return;
       // An older copy of a thread now too large to keep would paint stale on reopen.
       yield* Option.match(payload, {
-        onNone: () => database.removeCache(environmentId, "thread", threadId),
+        onNone: () => database.removeCache(environmentId, "thread", "v2:" + threadId),
         onSome: (encoded) =>
           database.saveCache(
             environmentId,
             "thread",
-            threadId,
+            "v2:" + threadId,
             COMPACT_THREAD_CACHE_SCHEMA_VERSION,
             encoded,
           ),
@@ -182,7 +182,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
       threadWriteOrder.removeThread(environmentId, threadId);
       return database
-        .removeCache(environmentId, "thread", threadId)
+        .removeCache(environmentId, "thread", "v2:" + threadId)
         .pipe(Effect.mapError(mapDatabaseError("remove-thread")));
     }),
     loadServerConfig: Effect.fn("MobileEnvironmentCache.loadServerConfig")((environmentId) =>
@@ -208,7 +208,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
           .saveCache(
             environmentId,
             "server-config",
-            "config",
+            "v2:config",
             SERVER_CONFIG_CACHE_SCHEMA_VERSION,
             payload,
           )
@@ -238,13 +238,13 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
           refs,
         }).pipe(Effect.mapError((cause) => persistenceError("save-vcs-refs", cause)));
         yield* database
-          .saveCache(environmentId, "vcs-refs", cwd, VCS_REFS_CACHE_SCHEMA_VERSION, payload)
+          .saveCache(environmentId, "vcs-refs", "v2:" + cwd, VCS_REFS_CACHE_SCHEMA_VERSION, payload)
           .pipe(Effect.mapError(mapDatabaseError("save-vcs-refs")));
       },
     ),
     removeVcsRefs: Effect.fn("MobileEnvironmentCache.removeVcsRefs")((environmentId, cwd) =>
       database
-        .removeCache(environmentId, "vcs-refs", cwd)
+        .removeCache(environmentId, "vcs-refs", "v2:" + cwd)
         .pipe(Effect.mapError(mapDatabaseError("remove-vcs-refs"))),
     ),
     clearVcsRefs: Effect.fn("MobileEnvironmentCache.clearVcsRefs")((environmentId) =>

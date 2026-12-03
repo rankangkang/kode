@@ -1,0 +1,364 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
+import { describe, expect, it } from "@effect/vitest";
+import * as Digest from "effect/crypto/Digest";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+
+import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import {
+  BearerConnectionTarget,
+  KodeConnectConnectionTarget,
+  PrimaryConnectionTarget,
+} from "../connection/model.ts";
+import { EnvironmentRegistry } from "../connection/registry.ts";
+import { CloudSession } from "../platform/capabilities.ts";
+import {
+  RelayEnvironmentDiscovery,
+  type RelayEnvironmentDiscoveryState,
+} from "../relay/discovery.ts";
+import { ManagedRelayClient } from "../relay/managedRelay.ts";
+import { KodeConnectInstances, type KodeConnectInstanceState } from "./instances.ts";
+import { ConnectRuntime, layer as connectRuntimeLayer } from "./runtime.ts";
+import { T3ConnectAccess } from "./t3Access.ts";
+
+const LOCAL_PRIMARY_ID = EnvironmentId.make("local-primary-mac");
+const LOCAL_WSL_ID = EnvironmentId.make("local-wsl-ubuntu");
+const LEGACY_BEARER_ID = EnvironmentId.make("legacy-bearer-host");
+const MISMATCHED_KODE_ID = EnvironmentId.make("mismatched-kode-host");
+const AVAILABLE_ID = EnvironmentId.make("available-remote-host");
+
+const makeKodeTarget = (environmentId: EnvironmentId, label: string, hostKeyId = "host-key-1") =>
+  new KodeConnectConnectionTarget({
+    environmentId,
+    label,
+    endpoint: {
+      httpBaseUrl: "https://connect.example.test/host",
+      wsBaseUrl: "wss://connect.example.test/host",
+    },
+    source: {
+      instanceId: "inst-1",
+      serviceId: "https://connect.example.test",
+      serviceKeyId: "service-key-1",
+      issuer: "https://connect.example.test",
+      subject: "user-1",
+      bindingId: `bnd-${environmentId}`,
+      hostKeyId,
+      proofKeyThumbprint: "proof-1",
+    },
+    generation: "gen-1",
+  });
+
+const makeRelayRecord = (
+  environmentId: EnvironmentId,
+  label: string,
+): RelayClientEnvironmentRecord => ({
+  environmentId,
+  label,
+  endpoint: {
+    httpBaseUrl: "https://relay.example.test/env",
+    wsBaseUrl: "wss://relay.example.test/env",
+    providerKind: "t3_relay",
+  },
+  linkedAt: "2026-01-01T00:00:00.000Z",
+});
+
+const runWithHarness = <A, E>(
+  entries: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>,
+  effect: (runtime: ConnectRuntime["Service"], registered: Array<unknown>) => Effect.Effect<A, E>,
+) =>
+  Effect.gen(function* () {
+    const registered: Array<unknown> = [];
+    const entriesRef = yield* SubscriptionRef.make(entries);
+    const officialStateRef = yield* SubscriptionRef.make<RelayEnvironmentDiscoveryState>({
+      accountId: "acct-1",
+      generation: 1,
+      listed: true,
+      refreshing: false,
+      offline: false,
+      error: Option.none(),
+      environments: new Map([
+        [
+          LOCAL_PRIMARY_ID,
+          {
+            environment: makeRelayRecord(LOCAL_PRIMARY_ID, "Local Mac"),
+            availability: "online",
+            status: Option.none(),
+            error: Option.none(),
+          },
+        ],
+        [
+          LOCAL_WSL_ID,
+          {
+            environment: makeRelayRecord(LOCAL_WSL_ID, "Local WSL"),
+            availability: "online",
+            status: Option.none(),
+            error: Option.none(),
+          },
+        ],
+        [
+          LEGACY_BEARER_ID,
+          {
+            environment: makeRelayRecord(LEGACY_BEARER_ID, "Legacy Bearer"),
+            availability: "online",
+            status: Option.none(),
+            error: Option.none(),
+          },
+        ],
+      ]),
+    });
+    const kodeStateRef = yield* SubscriptionRef.make<ReadonlyMap<string, KodeConnectInstanceState>>(
+      new Map([
+        [
+          "inst-1",
+          {
+            instanceId: "inst-1",
+            name: "Self-hosted Connect",
+            serviceId: "https://connect.example.test",
+            enabled: true,
+            account: { issuer: "https://connect.example.test", subject: "user-1" },
+            listed: true,
+            refreshing: false,
+            environments: new Map([
+              [
+                LOCAL_PRIMARY_ID,
+                {
+                  target: makeKodeTarget(LOCAL_PRIMARY_ID, "Local Mac"),
+                  availability: "online",
+                },
+              ],
+              [
+                LOCAL_WSL_ID,
+                {
+                  target: makeKodeTarget(LOCAL_WSL_ID, "Local WSL"),
+                  availability: "online",
+                },
+              ],
+              [
+                LEGACY_BEARER_ID,
+                {
+                  target: makeKodeTarget(LEGACY_BEARER_ID, "Legacy Bearer"),
+                  availability: "online",
+                },
+              ],
+              [
+                MISMATCHED_KODE_ID,
+                {
+                  target: makeKodeTarget(MISMATCHED_KODE_ID, "Mismatched Host", "host-key-new"),
+                  availability: "online",
+                },
+              ],
+              [
+                AVAILABLE_ID,
+                {
+                  target: makeKodeTarget(AVAILABLE_ID, "Remote Host"),
+                  availability: "online",
+                },
+              ],
+            ]),
+          },
+        ],
+      ]),
+    );
+    const officialAccessRef = yield* SubscriptionRef.make({ enabled: true, generation: 1 });
+
+    const testLayer = connectRuntimeLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(EnvironmentRegistry, {
+            entries: entriesRef,
+            register: (registration: unknown) =>
+              Effect.sync(() => {
+                registered.push(registration);
+                return true;
+              }),
+          } as unknown as EnvironmentRegistry["Service"]),
+          Layer.succeed(RelayEnvironmentDiscovery, {
+            state: officialStateRef,
+            refresh: Effect.void,
+          }),
+          Layer.succeed(ManagedRelayClient, {
+            relayUrl: "https://relay.example.test",
+            resetTokenCache: Effect.void,
+          } as unknown as ManagedRelayClient["Service"]),
+          Layer.succeed(CloudSession, {
+            identity: Effect.succeedSome({ accountId: "acct-1" }),
+            changes: Stream.empty,
+          } as unknown as CloudSession["Service"]),
+          Layer.succeed(T3ConnectAccess, officialAccessRef),
+          Layer.succeed(KodeConnectInstances, {
+            state: kodeStateRef,
+            authorities: yield* SubscriptionRef.make(new Map()),
+          } as unknown as KodeConnectInstances["Service"]),
+          Layer.succeed(HttpClient.HttpClient, {} as unknown as HttpClient.HttpClient),
+          Digest.layerWebCrypto,
+          SecureRandom.layerWebCrypto,
+        ),
+      ),
+    );
+
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const runtime = yield* ConnectRuntime;
+        return yield* effect(runtime, registered);
+      }).pipe(Effect.provide(testLayer)),
+    );
+  });
+
+describe("ConnectRuntime local platform entries", () => {
+  it.effect(
+    "marks local primary and platform-managed entries as local instead of unverified-legacy-identity while preserving real conflicts",
+    () => {
+      const entries = new Map<EnvironmentId, ConnectionCatalogEntry>([
+        [
+          LOCAL_PRIMARY_ID,
+          {
+            target: new PrimaryConnectionTarget({
+              environmentId: LOCAL_PRIMARY_ID,
+              label: "Local Mac",
+              httpBaseUrl: "http://127.0.0.1:3773",
+              wsBaseUrl: "ws://127.0.0.1:3773/ws",
+            }),
+            profile: Option.none(),
+            enabled: true,
+            platformManaged: true,
+          },
+        ],
+        [
+          LOCAL_WSL_ID,
+          {
+            target: new BearerConnectionTarget({
+              environmentId: LOCAL_WSL_ID,
+              connectionId: "local:wsl-ubuntu",
+              label: "Local WSL",
+            }),
+            profile: Option.none(),
+            enabled: true,
+            platformManaged: true,
+          },
+        ],
+        [
+          LEGACY_BEARER_ID,
+          {
+            target: new BearerConnectionTarget({
+              environmentId: LEGACY_BEARER_ID,
+              connectionId: "user-saved-bearer",
+              label: "Legacy Bearer",
+            }),
+            profile: Option.none(),
+            enabled: true,
+          },
+        ],
+        [
+          MISMATCHED_KODE_ID,
+          {
+            target: makeKodeTarget(MISMATCHED_KODE_ID, "Mismatched Host", "host-key-old"),
+            profile: Option.none(),
+            enabled: true,
+          },
+        ],
+      ]);
+
+      return runWithHarness(entries, (runtime, registered) =>
+        Effect.gen(function* () {
+          const instances = yield* runtime.snapshot();
+          const t3 = instances.find((instance) => instance.providerId === "t3");
+          const kode = instances.find((instance) => instance.providerId === "kode-connect");
+
+          expect(
+            t3?.environments.find((env) => env.environmentId === LOCAL_PRIMARY_ID),
+          ).toMatchObject({
+            local: true,
+            selected: false,
+          });
+          expect(
+            t3?.environments.find((env) => env.environmentId === LOCAL_PRIMARY_ID)?.conflict,
+          ).toBeUndefined();
+
+          expect(t3?.environments.find((env) => env.environmentId === LOCAL_WSL_ID)).toMatchObject({
+            local: true,
+            selected: false,
+          });
+          expect(
+            t3?.environments.find((env) => env.environmentId === LOCAL_WSL_ID)?.conflict,
+          ).toBeUndefined();
+
+          expect(
+            t3?.environments.find((env) => env.environmentId === LEGACY_BEARER_ID),
+          ).toMatchObject({
+            conflict: "unverified-legacy-identity",
+            selected: false,
+          });
+          expect(
+            t3?.environments.find((env) => env.environmentId === LEGACY_BEARER_ID)?.local,
+          ).toBeUndefined();
+
+          expect(
+            kode?.environments.find((env) => env.environmentId === LOCAL_PRIMARY_ID),
+          ).toMatchObject({
+            local: true,
+            selected: false,
+          });
+          expect(
+            kode?.environments.find((env) => env.environmentId === LOCAL_PRIMARY_ID)?.conflict,
+          ).toBeUndefined();
+
+          expect(
+            kode?.environments.find((env) => env.environmentId === LOCAL_WSL_ID),
+          ).toMatchObject({
+            local: true,
+            selected: false,
+          });
+          expect(
+            kode?.environments.find((env) => env.environmentId === LOCAL_WSL_ID)?.conflict,
+          ).toBeUndefined();
+
+          expect(
+            kode?.environments.find((env) => env.environmentId === LEGACY_BEARER_ID),
+          ).toMatchObject({
+            conflict: "unverified-legacy-identity",
+            selected: false,
+          });
+          expect(
+            kode?.environments.find((env) => env.environmentId === MISMATCHED_KODE_ID),
+          ).toMatchObject({
+            conflict: "host-key-mismatch",
+            selected: false,
+          });
+          expect(
+            kode?.environments.find((env) => env.environmentId === AVAILABLE_ID),
+          ).toMatchObject({
+            selected: false,
+          });
+          expect(
+            kode?.environments.find((env) => env.environmentId === AVAILABLE_ID)?.local,
+          ).toBeUndefined();
+          expect(
+            kode?.environments.find((env) => env.environmentId === AVAILABLE_ID)?.conflict,
+          ).toBeUndefined();
+
+          // Selecting a local platform entry is a safe no-op rather than an identity conflict.
+          expect(
+            yield* runtime.select({
+              providerId: "kode-connect",
+              instanceId: "inst-1",
+              environmentId: LOCAL_PRIMARY_ID,
+            }),
+          ).toBe(false);
+          expect(
+            yield* runtime.select({
+              providerId: "t3",
+              environmentId: LOCAL_WSL_ID,
+            }),
+          ).toBe(false);
+          expect(registered).toEqual([]);
+        }),
+      );
+    },
+  );
+});

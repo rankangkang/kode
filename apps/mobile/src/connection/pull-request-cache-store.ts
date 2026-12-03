@@ -11,11 +11,11 @@ export const layer = Layer.effect(
     return {
       load: (environmentId, key) =>
         database
-          .loadCache(environmentId, "pull-request", `v1:${key}`)
+          .loadCache(environmentId, "pull-request", `v2:${key}`)
           .pipe(Effect.catch(() => Effect.succeedNone)),
       save: (environmentId, key, payload) =>
         database
-          .saveCache(environmentId, "pull-request", `v1:${key}`, 1, payload)
+          .saveCache(environmentId, "pull-request", `v2:${key}`, 1, payload)
           .pipe(Effect.catch(() => Effect.logWarning("Offline query database save failed"))),
     } satisfies NonNullable<typeof EnvironmentQueryStore.Service>;
   }),

@@ -57,6 +57,7 @@ import {
   updateLinkedEnvironmentLiveActivityPreference,
 } from "../cloud/linkEnvironment";
 import { refreshManagedRelayEnvironments } from "../cloud/managedRelayState";
+import { connectManagement } from "../../connection/connect";
 import { hasCloudPublicConfig, resolveRelayClerkTokenOptions } from "../cloud/publicConfig";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { runtime } from "../../lib/runtime";
@@ -189,7 +190,11 @@ function useNotificationsReady(): boolean {
 
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
-  if (!hasCloudPublicConfig()) {
+  const officialEnabled = AsyncResult.getOrElse(
+    useAtomValue(connectManagement.officialEnabled),
+    () => true,
+  );
+  if (!hasCloudPublicConfig() || !officialEnabled) {
     return (
       <SettingsScreen title={gt("Notifications")}>
         <ScrollView
@@ -197,7 +202,9 @@ export function SettingsNotificationsRouteScreen() {
           contentContainerClassName="px-5 pt-4"
         >
           <Text className="text-base text-foreground-muted">
-            {gt("Notifications require {product} in this app build.", { product: "T3 Connect" })}
+            {hasCloudPublicConfig()
+              ? gt("Enable T3 Connect in Environments to receive its notifications.")
+              : gt("Notifications require {product} in this app build.", { product: "T3 Connect" })}
           </Text>
         </ScrollView>
       </SettingsScreen>

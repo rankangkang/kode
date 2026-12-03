@@ -4,6 +4,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 
+import * as Ed25519Verification from "@t3tools/shared/ed25519Verification";
 import * as Dpop from "../features/cloud/dpop";
 import * as ManagedRelayLayer from "../features/cloud/managedRelayLayer";
 import { resolveCloudPublicConfig } from "../features/cloud/publicConfig";
@@ -24,7 +25,9 @@ const layerHttpClient = layerRemoteHttpClient(fetch);
 type RuntimeLayerSource =
   | ReturnType<typeof ManagedRelayLayer.layer>
   | typeof NativeWebSocket.layer
+  | typeof Ed25519Verification.layer
   | typeof Dpop.layer
+  | typeof Dpop.connectProofKeyLayer
   | typeof layerHttpClient
   | typeof Persistence.layer
   | typeof Tracing.layer;
@@ -33,7 +36,9 @@ const layerRuntime = Layer.merge(
   ManagedRelayLayer.layer(configuredRelayUrl()),
   NativeWebSocket.layer,
 ).pipe(
-  Layer.provideMerge(Dpop.layer),
+  Layer.provideMerge(
+    Layer.mergeAll(Dpop.layer, Dpop.connectProofKeyLayer, Ed25519Verification.layer),
+  ),
   Layer.provideMerge(layerHttpClient),
   Layer.provideMerge(Tracing.layer.pipe(Layer.provide(layerHttpClient))),
   Layer.provideMerge(Persistence.layer),

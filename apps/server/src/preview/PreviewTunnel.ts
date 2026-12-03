@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type * as Socket from "effect/socket/Socket";
 
-import { authenticateMediaRequest } from "../auth/http.ts";
+import { authenticateMediaRequest, trackManagedSocket } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -171,43 +171,47 @@ const handler = Effect.gen(function* () {
   const tunnel = yield* PreviewTunnel;
   const connection = NodeHttpServerRequest.toIncomingMessage(request).socket;
   const servedPort = connection.localPort;
-  return yield* Effect.gen(function* () {
-    const turnedOff = yield* tunnel.watchTurnedOff;
-    // Dialled before the upgrade so a dead port fails the handshake instead of an open socket.
-    const upstream = yield* tunnel.connect({ port, servedPort });
-    const client = yield* request.upgrade;
-    const clientReader = yield* client.reader;
-    const clientWriter = yield* client.writer;
-    // A tunnel is raw TCP into the host, so it closes with its session like the RPC socket.
-    // So does switching the tunnel off.
-    yield* Effect.raceFirst(
-      Effect.raceFirst(
-        pump(upstream.reader, clientWriter, drained(connection)),
-        pump(clientReader, upstream.writer),
-      ),
-      Effect.raceFirst(
-        sessions.awaitInvalidation(session.sessionId, session.proofKeyThumbprint),
-        turnedOff,
-      ),
-    ).pipe(Effect.ignoreCause);
-    return HttpServerResponse.empty();
-  }).pipe(
-    Effect.scoped,
-    Effect.catchTags({
-      PreviewTunnelDisabledError: (error) =>
-        Effect.succeed(
-          HttpServerResponse.text(error.message, { status: 403, headers: DISABLED_HEADERS }),
+  return yield* trackManagedSocket(
+    session,
+    sessions,
+    Effect.gen(function* () {
+      const turnedOff = yield* tunnel.watchTurnedOff;
+      // Dialled before the upgrade so a dead port fails the handshake instead of an open socket.
+      const upstream = yield* tunnel.connect({ port, servedPort });
+      const client = yield* request.upgrade;
+      const clientReader = yield* client.reader;
+      const clientWriter = yield* client.writer;
+      // A tunnel is raw TCP into the host, so it closes with its session like the RPC socket.
+      // So does switching the tunnel off.
+      yield* Effect.raceFirst(
+        Effect.raceFirst(
+          pump(upstream.reader, clientWriter, drained(connection)),
+          pump(clientReader, upstream.writer),
         ),
-      PreviewTunnelPortRefusedError: (error) =>
-        Effect.succeed(
-          HttpServerResponse.text(error.message, { status: 403, headers: PORT_REFUSED_HEADERS }),
+        Effect.raceFirst(
+          sessions.awaitInvalidation(session.sessionId, session.proofKeyThumbprint),
+          turnedOff,
         ),
-      // Not 502: Cloudflare, in front of T3 Connect, swaps an origin 502 for its own page.
-      PreviewTunnelConnectError: (error) =>
-        Effect.succeed(
-          HttpServerResponse.text(error.message, { status: 403, headers: PORT_REFUSED_HEADERS }),
-        ),
-    }),
+      ).pipe(Effect.ignoreCause);
+      return HttpServerResponse.empty();
+    }).pipe(
+      Effect.scoped,
+      Effect.catchTags({
+        PreviewTunnelDisabledError: (error) =>
+          Effect.succeed(
+            HttpServerResponse.text(error.message, { status: 403, headers: DISABLED_HEADERS }),
+          ),
+        PreviewTunnelPortRefusedError: (error) =>
+          Effect.succeed(
+            HttpServerResponse.text(error.message, { status: 403, headers: PORT_REFUSED_HEADERS }),
+          ),
+        // Not 502: Cloudflare, in front of T3 Connect, swaps an origin 502 for its own page.
+        PreviewTunnelConnectError: (error) =>
+          Effect.succeed(
+            HttpServerResponse.text(error.message, { status: 403, headers: PORT_REFUSED_HEADERS }),
+          ),
+      }),
+    ),
   );
 });
 

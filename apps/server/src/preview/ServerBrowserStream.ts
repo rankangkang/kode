@@ -20,12 +20,16 @@ import {
 } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
-import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
+import {
+  authenticateMediaRequest,
+  failEnvironmentInternal,
+  trackManagedSocket,
+} from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { assetResponseHeaders } from "../http.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { localRequestUrl } from "../requestUrl.ts";
 
 const PREVIEW_STREAM_ROUTE_PREFIX = "/api/preview-stream";
 const TAB_GONE_CODE = 4404;
@@ -55,7 +59,7 @@ const parseMessage = (chunk: Uint8Array | string): unknown => {
 // Request middleware owns tracing, including long-lived WebSocket sessions.
 const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBrowser["Service"]) {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const url = requestUrl(request);
+  const url = localRequestUrl(request);
   if (Option.isNone(url)) return HttpServerResponse.text("Bad Request", { status: 400 });
   if (url.value.pathname === `${PREVIEW_STREAM_ROUTE_PREFIX}/download`) {
     return yield* serveDownload(browser, url.value.searchParams);
@@ -215,14 +219,18 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
     }),
     Effect.orElseSucceed(() => HttpServerResponse.empty()),
   );
-  return yield* Effect.raceFirst(
-    stream,
-    sessions.awaitInvalidation(session.sessionId).pipe(
-      Effect.as(HttpServerResponse.empty()),
-      Effect.catchTags({
-        SessionCredentialVerificationError: (error) =>
-          failEnvironmentInternal("internal_error", error),
-      }),
+  return yield* trackManagedSocket(
+    session,
+    sessions,
+    Effect.raceFirst(
+      stream,
+      sessions.awaitInvalidation(session.sessionId).pipe(
+        Effect.as(HttpServerResponse.empty()),
+        Effect.catchTags({
+          SessionCredentialVerificationError: (error) =>
+            failEnvironmentInternal("internal_error", error),
+        }),
+      ),
     ),
   );
 });

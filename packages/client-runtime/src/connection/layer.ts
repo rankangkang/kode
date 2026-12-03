@@ -15,6 +15,9 @@ import * as PlatformConnectionSource from "../platform/source.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
+import * as KodeConnectInstances from "../connect/instances.ts";
+import * as ConnectRuntime from "../connect/runtime.ts";
+import * as T3ConnectAccess from "../connect/t3Access.ts";
 
 export const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
   function* () {
@@ -95,9 +98,11 @@ export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
       );
     }).pipe(Effect.withSpan("clientRuntime.connection.application.start")),
   );
-  return layerConnectionStartup.pipe(
+  return Layer.merge(layerConnectionStartup, ConnectRuntime.layer).pipe(
     Layer.provideMerge(layerConnectionServices),
     Layer.provideMerge(RemoteEnvironmentAuthorization.layer),
+    Layer.provideMerge(KodeConnectInstances.layer),
+    Layer.provideMerge(T3ConnectAccess.layer),
   );
 }
 

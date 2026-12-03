@@ -230,7 +230,9 @@ export function EnvironmentRoutesSection({
           />
         );
       })}
-      <SettingsActionRow icon="plus" label={gt("Add route")} onPress={onAddRoute} />
+      {entry?.target._tag !== "KodeConnectConnectionTarget" ? (
+        <SettingsActionRow icon="plus" label={gt("Add route")} onPress={onAddRoute} />
+      ) : null}
     </SettingsSection>
   );
 }

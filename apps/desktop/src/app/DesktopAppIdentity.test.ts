@@ -203,6 +203,7 @@ describe("DesktopAppIdentity", () => {
         assert.equal(runtimeName, `Kode ${stage}`);
         assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
         assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `Kode (${stage})`);
+        assert.include(calls.setAboutPanelOptions[0]?.credits ?? "", "Based on T3 Code ");
       }),
       { calls, environment },
     );

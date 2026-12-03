@@ -599,8 +599,15 @@ if ! t3_runtime_ready; then
     printf 'The archive does not contain the requested Kode runtime (%s).\\n' "$T3_ARCHIVE_VERSION" >&2
     exit 1
   fi
-  if [ "$("$T3_STAGING/t3" --version 2>/dev/null || true)" != "t3 v$T3_ARCHIVE_VERSION" ]; then
-    printf 'The t3 %s executable does not run on this host.\\n' "$T3_ARCHIVE_VERSION" >&2; exit 1
+  T3_REPORTED_VERSION="$("$T3_STAGING/t3" --version 2>/dev/null || true)"
+  if [ "$T3_REPORTED_VERSION" != "t3 v$T3_ARCHIVE_VERSION" ]; then
+    case "$T3_REPORTED_VERSION" in
+      "t3 v"*)
+        printf 'The t3 %s executable reported "%s" instead of "t3 v%s".\\n' "$T3_ARCHIVE_VERSION" "$T3_REPORTED_VERSION" "$T3_ARCHIVE_VERSION" >&2 ;;
+      *)
+        printf 'The t3 %s executable does not run on this host.\\n' "$T3_ARCHIVE_VERSION" >&2 ;;
+    esac
+    exit 1
   fi
   printf '%s\\n' "$T3_ARCHIVE_VERSION" > "$T3_STAGING/.install-complete"
   kode_publish_runtime "$T3_STAGING" "$T3_RUNTIME_DIR" "$T3_ARCHIVE_VERSION"

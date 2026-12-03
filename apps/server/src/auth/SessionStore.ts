@@ -10,6 +10,7 @@ import {
   RuntimeMode,
   type ServerAuthSessionMethod,
 } from "@t3tools/contracts";
+import { isKodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -405,6 +406,7 @@ export class SessionStore extends Context.Service<
     readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
       readonly ttl?: Duration.Duration;
+      readonly notAfter?: DateTime.Utc;
       readonly subject?: string;
       readonly method?: ServerAuthSessionMethod;
       readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
@@ -447,6 +449,7 @@ export class SessionStore extends Context.Service<
       sessionId: AuthSessionId,
       input?: {
         readonly ttl?: Duration.Duration;
+        readonly notAfter?: DateTime.Utc;
         readonly audience?: AuthWebSocketTicketUse;
         readonly proofKeyThumbprint?: string;
       },
@@ -476,6 +479,9 @@ export class SessionStore extends Context.Service<
     readonly revokeAllExcept: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
+    readonly subjectOf: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<Option.Option<string>, SessionCredentialInternalError>;
     readonly proofKeyThumbprintOf: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<Option.Option<string>, SessionCredentialInternalError>;
@@ -483,7 +489,11 @@ export class SessionStore extends Context.Service<
     readonly revokeByProofKey: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
-    readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
+    readonly revokeBySource: (input: {
+      readonly subject: string;
+      readonly proofKeyThumbprint?: string;
+    }) => Effect.Effect<number, SessionCredentialInternalError>;
+    readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<boolean, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
   }
 >()("t3/auth/SessionStore") {}
@@ -628,7 +638,10 @@ const make = Effect.gen(function* () {
     const connectedSessions = yield* Ref.get(connectedSessionsRef);
     const connected = connectedSessions.has(row.value.sessionId);
     const now = yield* DateTime.now;
-    if (!connected && row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds) {
+    if (
+      (!connected || isKodeConnectBindingSubject(row.value.subject)) &&
+      row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds
+    ) {
       return Option.none<AuthClientSession>();
     }
     return Option.some(
@@ -667,7 +680,9 @@ const make = Effect.gen(function* () {
       ),
       Effect.flatMap(() => loadActiveSession(sessionId)),
       Effect.flatMap((session) =>
-        Option.isSome(session) ? emitUpsert(session.value) : Effect.void,
+        Option.isSome(session)
+          ? emitUpsert(session.value).pipe(Effect.as(true))
+          : Effect.succeed(false),
       ),
       Effect.catchCause((cause) =>
         Effect.logError("Failed to publish connected-session auth update.").pipe(
@@ -675,6 +690,7 @@ const make = Effect.gen(function* () {
             sessionId,
             cause,
           }),
+          Effect.as(false),
         ),
       ),
       Effect.withSpan("SessionStore.markConnected"),
@@ -732,12 +748,16 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ cause }))),
       );
       const issuedAt = yield* DateTime.now;
-      const expiresAt = DateTime.add(issuedAt, {
+      const expiry = DateTime.add(issuedAt, {
         milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_SESSION_TTL),
       });
-      const sessionExpiresAt = input?.renewalWindow
+      const expiresAt = input?.notAfter ? DateTime.min(expiry, input.notAfter) : expiry;
+      const sessionExpiry = input?.renewalWindow
         ? DateTime.add(issuedAt, { milliseconds: Duration.toMillis(input.renewalWindow) })
         : expiresAt;
+      const sessionExpiresAt = input?.notAfter
+        ? DateTime.min(sessionExpiry, input.notAfter)
+        : sessionExpiry;
       const claims: SessionClaims = {
         v: 1,
         kind: "session",
@@ -783,7 +803,9 @@ const make = Effect.gen(function* () {
             })
           : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
       ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
-      if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
+      if (claims.jkt && !isKodeConnectBindingSubject(claims.sub)) {
+        latestSessionByProofKey.set(claims.jkt, sessionId);
+      }
       if (replacedSessionIds.length > 0) {
         yield* Ref.update(connectedSessionsRef, (current) => {
           const next = new Map(current);
@@ -1050,9 +1072,10 @@ const make = Effect.gen(function* () {
     "SessionStore.issueWebSocketToken",
   )(function* (sessionId, input) {
     const issuedAt = yield* DateTime.now;
-    const expiresAt = DateTime.add(issuedAt, {
+    const expiry = DateTime.add(issuedAt, {
       milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_WEBSOCKET_TOKEN_TTL),
     });
+    const expiresAt = input?.notAfter ? DateTime.min(expiry, input.notAfter) : expiry;
     const claims: WebSocketClaims = {
       v: 1,
       kind: "websocket",
@@ -1202,6 +1225,12 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const subjectOf: SessionStore["Service"]["subjectOf"] = (sessionId) =>
+    authSessions.getById({ sessionId }).pipe(
+      Effect.map(Option.map((row) => row.subject)),
+      Effect.mapError((cause) => new SessionCredentialVerificationError({ sessionId, cause })),
+    );
+
   const proofKeyThumbprintOf: SessionStore["Service"]["proofKeyThumbprintOf"] = (sessionId) =>
     authSessions
       .getProofKeyThumbprint({ sessionId })
@@ -1222,6 +1251,44 @@ const make = Effect.gen(function* () {
     yield* Effect.forEach(revokedSessionIds, emitRemoved, { discard: true });
     return revokedSessionIds.length;
   });
+
+  const revokeBySource: SessionStore["Service"]["revokeBySource"] = Effect.fn(
+    "SessionStore.revokeBySource",
+  )(function* (input) {
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(changesPubSub);
+        const revokedAt = yield* DateTime.now;
+        const ids = yield* authSessions.revokeBySource({ ...input, revokedAt });
+        yield* Effect.forEach(ids, emitRemoved, { discard: true });
+
+        // Acknowledgment must wait for socket finalizers, including a prior delivery whose
+        // acknowledgment was lost. The connected map is not cleared on this revocation path.
+        const connected = yield* Ref.get(connectedSessionsRef);
+        const relevant = yield* Effect.filter([...connected.keys()], (sessionId) =>
+          Effect.gen(function* () {
+            const row = yield* authSessions.getById({ sessionId });
+            if (Option.isNone(row) || row.value.subject !== input.subject) return false;
+            return (
+              input.proofKeyThumbprint === undefined ||
+              Option.getOrUndefined(yield* authSessions.getProofKeyThumbprint({ sessionId })) ===
+                input.proofKeyThumbprint
+            );
+          }),
+        );
+        yield* Effect.gen(function* () {
+          let connectedSessionsSnapshot = yield* Ref.get(connectedSessionsRef);
+          while (relevant.some((id) => connectedSessionsSnapshot.has(id))) {
+            yield* PubSub.take(subscription);
+            connectedSessionsSnapshot = yield* Ref.get(connectedSessionsRef);
+          }
+        }).pipe(Effect.timeout("5 seconds"), Effect.interruptible);
+        return ids.length;
+      }).pipe(
+        Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })),
+      ),
+    );
+  }, Effect.uninterruptible);
 
   const revokeAllExcept: SessionStore["Service"]["revokeAllExcept"] = Effect.fn(
     "SessionStore.revokeAllExcept",
@@ -1319,6 +1386,7 @@ const make = Effect.gen(function* () {
             current = latest.value;
             continue;
           }
+          if (isKodeConnectBindingSubject(original.value.subject)) return;
           const successorId =
             renewalKey === undefined ? undefined : latestSessionByProofKey.get(renewalKey);
           if (successorId === undefined || successorId === current.sessionId) return;
@@ -1354,8 +1422,10 @@ const make = Effect.gen(function* () {
     },
     revoke,
     revokeAllExcept,
+    subjectOf,
     proofKeyThumbprintOf,
     revokeByProofKey,
+    revokeBySource,
     markConnected,
     markDisconnected,
   });

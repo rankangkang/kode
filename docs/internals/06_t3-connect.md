@@ -36,6 +36,18 @@ Deployment and Clerk configuration live in the [Connect setup runbook](../operat
   under a different key until unlinked, resolves endpoints only from its own managed allocations,
   and never follows redirects on health or mint requests.
 
+## Experimental Kode Connect profile
+
+The [V1 host profile](../connect/experimental-v1.md) is a separate, explicit owner binding to an
+approved HTTPS/WSS origin, using the existing environment signing key and environment auth.
+It does not make T3's publish-only links into managed endpoints or weaken allocation checks.
+The two host binding paths share the link-state lock: there must not be two active trusted
+brokers. A new V1 binding retires leftover official managed trust and sessions, not independent
+pairings. V1 has a durable binding ID and a hard lease deadline so losing contact with the
+controller cannot keep a managed socket alive forever. Its optional relayed profile carries
+environment traffic through the selected service. Unlike the direct profile, this makes
+transport confidentiality depend on that service; host-local device approval is mandatory.
+
 ## Link, allocation, and tunnel lifetimes
 
 - CLI authorization, desired exposure, and a running connector have separate lifetimes: linking can

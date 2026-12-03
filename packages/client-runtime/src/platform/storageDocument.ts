@@ -62,6 +62,7 @@ function connectionIdOf(target: ConnectionTarget): string | null {
   switch (target._tag) {
     case "PrimaryConnectionTarget":
     case "RelayConnectionTarget":
+    case "KodeConnectConnectionTarget":
       return null;
     case "BearerConnectionTarget":
     case "SshConnectionTarget":

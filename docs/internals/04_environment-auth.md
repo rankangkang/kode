@@ -25,6 +25,13 @@ model.
   bearer auth. Plain paired DPoP sessions renew in place so live sockets and Sharing & access rows
   stay stable; T3 Connect, CLI, and desktop sessions never self-renew so revoking/unlinking cuts
   them off.
+- **Experimental Kode Connect leases.** A V1 managed grant uses its binding generation as the
+  auth subject, including mandatory device approval for relayed bindings. Its signed absolute deadline survives bootstrap
+  redemption and limits both access tokens and tickets; sockets close at that deadline instead
+  of following the proof key's legacy successor chain. Source revocation uses the subject plus
+  optional proof key, not the installation key alone, so an independent pairing remains
+  independent. See the [experimental host profile](../connect/experimental-v1.md).
+
 - **WebSocket tickets and per-RPC authorization.** Bearer and DPoP clients mint short-lived tickets
   over authenticated HTTP so long-lived tokens never appear in socket URLs. DPoP RPC tickets stay
   proof-key bound at upgrade. A successful handshake grants no extra authority: every RPC declares

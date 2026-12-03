@@ -19,7 +19,7 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionCredential,
   type ConnectionProfile,
-  type ConnectionRegistration,
+  type RuntimeConnectionRegistration,
   type ConnectionRoute,
   type PlatformConnectionRegistration,
   SshConnectionProfile,
@@ -33,9 +33,19 @@ import type {
   ConnectionTarget,
   NetworkStatus,
   PersistedConnectionTarget,
+  KodeConnectConnectionTarget,
   SupervisorConnectionState,
 } from "./model.ts";
 import { ConnectionBlockedError } from "./model.ts";
+import { KodeConnectInstances } from "../connect/instances.ts";
+import {
+  ConnectCatalogStore,
+  type StoredConnectSelection,
+  ownsConnectSource,
+} from "../connect/catalogStore.ts";
+import { T3ConnectAccess } from "../connect/t3Access.ts";
+import { makeEphemeralEnvironmentCache, scopeLegacyCache } from "../connect/ephemeralCache.ts";
+import { EnvironmentQueryStore } from "../state/queryPersistence.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionDriver from "./driver.ts";
@@ -54,6 +64,10 @@ import {
   hasRelayRoute,
   hasSavedBearerRoute,
   mergeLearnedRoutes,
+  routeAuthorizationKey,
+  selectedAuthorizationKey,
+  prioritizeAuthorization,
+  usableRoutes,
   routesAfterRemoving,
   targetWithLabel,
   upsertRoute,
@@ -110,11 +124,12 @@ export class EnvironmentRegistry extends Context.Service<
      * environment keeps the saved label unless `useRegistrationLabel` marks it as a requested edit.
      */
     readonly register: (
-      registration: ConnectionRegistration,
+      registration: RuntimeConnectionRegistration,
       options?: {
         readonly knownAddressOnly?: boolean;
         readonly useRegistrationLabel?: boolean;
         readonly sshTunnelClaim?: string;
+        readonly restoreSelection?: StoredConnectSelection;
       },
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /**
@@ -129,6 +144,7 @@ export class EnvironmentRegistry extends Context.Service<
     ) => Effect.Effect<void>;
     readonly remove: (
       environmentId: EnvironmentId,
+      expectedManagedTarget?: KodeConnectConnectionTarget,
     ) => Effect.Effect<
       void,
       | Persistence.ConnectionPersistenceError
@@ -143,6 +159,10 @@ export class EnvironmentRegistry extends Context.Service<
     readonly removeRoute: (
       environmentId: EnvironmentId,
       routeId: string,
+      options?: {
+        readonly isCurrent?: Effect.Effect<boolean>;
+        readonly preserveOwnedData?: boolean;
+      },
     ) => Effect.Effect<
       void,
       | Persistence.ConnectionPersistenceError
@@ -238,8 +258,64 @@ export const make = Effect.gen(function* () {
   const connectivity = yield* Connectivity.Connectivity;
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
+  const officialAccess = yield* Effect.serviceOption(T3ConnectAccess);
+  const supervisorWakeups = Option.isNone(officialAccess)
+    ? wakeups
+    : ConnectionWakeups.ConnectionWakeups.of({
+        changes: Stream.merge(
+          wakeups.changes,
+          SubscriptionRef.changes(officialAccess.value).pipe(
+            Stream.drop(1),
+            Stream.map(() => "credentials-changed" as const),
+          ),
+        ),
+      });
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
-  const persistedTargets = yield* storage.list;
+  const kodeConnect = yield* Effect.serviceOption(KodeConnectInstances);
+  const connectCatalog = yield* Effect.serviceOption(ConnectCatalogStore);
+  const savedConnect = Option.isSome(connectCatalog) ? yield* connectCatalog.value.read : undefined;
+  const managedPins = new Map<EnvironmentId, string>(
+    savedConnect?.hostPins.map((pin) => [pin.environmentId, pin.hostKeyId]) ?? [],
+  );
+  const isolatedIds = new Set(savedConnect?.isolatedEnvironmentIds ?? []);
+  const persistenceFailure =
+    (operation: Persistence.ConnectionPersistenceError["operation"]) =>
+    (error: ConnectionAttemptError) =>
+      new Persistence.ConnectionPersistenceError({ operation, message: error.message });
+  const saveConnect = (
+    operation: Persistence.ConnectionPersistenceError["operation"],
+    transform: Parameters<ConnectCatalogStore["Service"]["update"]>[0],
+  ) =>
+    Option.isSome(connectCatalog)
+      ? connectCatalog.value.update(transform).pipe(Effect.mapError(persistenceFailure(operation)))
+      : Effect.undefined;
+  const matchesSelection = (
+    selection: StoredConnectSelection,
+    target: KodeConnectConnectionTarget,
+  ) =>
+    selection.environmentId === target.environmentId &&
+    Equal.equals(selection.source, target.source) &&
+    Equal.equals(selection.endpoint, target.endpoint);
+
+  const queryStore = yield* EnvironmentQueryStore;
+  const scopedCaches = new WeakMap<
+    EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+    {
+      readonly store: Persistence.EnvironmentCacheStore["Service"];
+      readonly queryStore: typeof EnvironmentQueryStore.Service;
+    }
+  >();
+  let authorityGeneration = 0;
+  const newAuthorityKey = () => `legacy-selection:${++authorityGeneration}`;
+  const publishAuthority = (environmentId: EnvironmentId, key: string) =>
+    Option.isSome(kodeConnect)
+      ? SubscriptionRef.update(kodeConnect.value.authorities, (current) =>
+          new Map(current).set(environmentId, key),
+        )
+      : Effect.void;
+  const persistedTargets = (yield* storage.list).filter(
+    (target) => target._tag !== "KodeConnectConnectionTarget",
+  );
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
     target: ConnectionTarget,
@@ -270,6 +346,13 @@ export const make = Effect.gen(function* () {
         });
         const routes = usable.length > 0 ? usable : loaded.slice(0, 1);
         const first = routes[0]!;
+        const mixed = new Set(routes.map(routeAuthorizationKey)).size > 1;
+        const authorityKey =
+          (mixed || isolatedIds.has(environmentId) || managedPins.has(environmentId)) &&
+          Option.isSome(kodeConnect)
+            ? newAuthorityKey()
+            : undefined;
+        if (authorityKey !== undefined) yield* publishAuthority(environmentId, authorityKey);
         return [
           environmentId,
           entryWithRoutes(
@@ -277,6 +360,7 @@ export const make = Effect.gen(function* () {
               target: first.target,
               profile: first.profile,
               enabled: !disabledEnvironmentIds.has(environmentId),
+              ...(authorityKey === undefined ? {} : { authorityKey }),
             },
             routes,
           ),
@@ -390,10 +474,19 @@ export const make = Effect.gen(function* () {
           }).pipe(
             Effect.provideService(Connectivity.Connectivity, connectivity),
             Effect.provideService(ConnectionDriver.ConnectionDriver, driver),
-            Effect.provideService(ConnectionWakeups.ConnectionWakeups, wakeups),
+            Effect.provideService(ConnectionWakeups.ConnectionWakeups, supervisorWakeups),
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),
           );
+          if (targetIsManaged(entry.target) || entry.authorityKey !== undefined) {
+            const owned = makeEphemeralEnvironmentCache();
+            scopedCaches.set(supervisor, { store: owned.store, queryStore: null });
+            yield* Scope.addFinalizer(scope, owned.close);
+          } else if (Option.isSome(kodeConnect)) {
+            const owned = yield* scopeLegacyCache(cache, queryStore);
+            scopedCaches.set(supervisor, owned);
+            yield* Scope.addFinalizer(scope, owned.close);
+          }
           yield* SubscriptionRef.update(serviceScopes, (current) => {
             const next = new Map(current);
             next.set(environmentId, { entry, supervisor, scope });
@@ -431,11 +524,39 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const targetIsManaged = (target: ConnectionTarget): target is KodeConnectConnectionTarget =>
+    target._tag === "KodeConnectConnectionTarget";
+
+  const withAuthorityCache = <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+    supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+  ) => {
+    const managed = scopedCaches.get(supervisor);
+    return managed === undefined
+      ? effect
+      : effect.pipe(
+          Effect.provideService(Persistence.EnvironmentCacheStore, managed.store),
+          Effect.provideService(EnvironmentQueryStore, managed.queryStore),
+        );
+  };
+  const withAuthorityCacheStream = <A, E, R>(
+    stream: Stream.Stream<A, E, R>,
+    supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+  ) => {
+    const managed = scopedCaches.get(supervisor);
+    return managed === undefined
+      ? stream
+      : stream.pipe(
+          Stream.provideService(Persistence.EnvironmentCacheStore, managed.store),
+          Stream.provideService(EnvironmentQueryStore, managed.queryStore),
+        );
+  };
+
   const run: EnvironmentRegistry["Service"]["run"] = Effect.fn("EnvironmentRegistry.run")(
     function* <A, E, R>(environmentId: EnvironmentId, effect: Effect.Effect<A, E, R>) {
       const supervisor = yield* acquireSupervisor(environmentId);
       return yield* Effect.provideService(
-        effect,
+        withAuthorityCache(effect, supervisor),
         EnvironmentSupervisor.EnvironmentSupervisor,
         supervisor,
       );
@@ -449,7 +570,11 @@ export const make = Effect.gen(function* () {
     Stream.unwrap(
       acquireSupervisor(environmentId).pipe(
         Effect.map((supervisor) =>
-          Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Stream.provideService(
+            withAuthorityCacheStream(stream, supervisor),
+            EnvironmentSupervisor.EnvironmentSupervisor,
+            supervisor,
+          ),
         ),
       ),
     );
@@ -479,7 +604,11 @@ export const make = Effect.gen(function* () {
         Option.match({
           onNone: () => Stream.empty,
           onSome: (supervisor) =>
-            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Stream.provideService(
+              withAuthorityCacheStream(stream, supervisor),
+              EnvironmentSupervisor.EnvironmentSupervisor,
+              supervisor,
+            ),
         }),
       ),
     );
@@ -503,7 +632,10 @@ export const make = Effect.gen(function* () {
 
   const installEntryLocked = Effect.fn("EnvironmentRegistry.installEntryLocked")(function* (
     entry: ConnectionCatalogEntry,
-    options?: { readonly retainEquivalentRuntime?: boolean },
+    options?: {
+      readonly retainEquivalentRuntime?: boolean;
+      readonly retainSelectedRuntime?: boolean;
+    },
   ) {
     const target = entry.target;
     const previous = (yield* SubscriptionRef.get(entries)).get(target.environmentId);
@@ -518,7 +650,26 @@ export const make = Effect.gen(function* () {
       return;
     }
 
+    if (
+      options?.retainSelectedRuntime &&
+      previous &&
+      existingScope &&
+      previous.enabled === entry.enabled &&
+      previous.authorityKey === entry.authorityKey &&
+      Equal.equals(usableRoutes(previous), usableRoutes(entry)) &&
+      previous.unsupportedReason === entry.unsupportedReason
+    ) {
+      yield* SubscriptionRef.update(serviceScopes, (current) =>
+        new Map(current).set(target.environmentId, { ...existingScope, entry }),
+      );
+      yield* SubscriptionRef.update(entries, (current) =>
+        new Map(current).set(target.environmentId, entry),
+      );
+      return;
+    }
     yield* closeServiceScope(target.environmentId);
+    if (entry.authorityKey !== undefined)
+      yield* publishAuthority(target.environmentId, entry.authorityKey);
     yield* SubscriptionRef.update(entries, (current) => {
       const next = new Map(current);
       next.set(target.environmentId, entry);
@@ -542,7 +693,9 @@ export const make = Effect.gen(function* () {
     );
 
   const persistedRoutes = (entry: ConnectionCatalogEntry) =>
-    connectionRoutes(entry).map((route) => route.target as PersistedConnectionTarget);
+    connectionRoutes(entry).flatMap((route) =>
+      targetIsManaged(route.target) ? [] : [route.target as PersistedConnectionTarget],
+    );
 
   /**
    * Pull request routing trust and an unsupported verdict both belong to the saved addresses: a changed set may
@@ -579,14 +732,181 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  const managedConflict = () =>
+    new ConnectionBlockedError({
+      reason: "configuration",
+      detail: "This environment id is already saved without matching verified host identity.",
+    });
+
+  const registerKodeConnect = Effect.fn("EnvironmentRegistry.registerKodeConnect")(function* (
+    target: KodeConnectConnectionTarget,
+    restoreSelection?: StoredConnectSelection,
+  ) {
+    if (Option.isNone(kodeConnect))
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        detail: "Kode Connect runtime is unavailable.",
+      });
+    const instances = kodeConnect.value;
+    return yield* withLeaseLock(
+      target.environmentId,
+      Effect.gen(function* () {
+        if ((yield* Ref.get(platformEnvironmentIds)).has(target.environmentId)) {
+          return false;
+        }
+        const previous = (yield* SubscriptionRef.get(entries)).get(target.environmentId);
+        const pin = managedPins.get(target.environmentId);
+        if (
+          (pin !== undefined && pin !== target.source.hostKeyId) ||
+          (previous !== undefined &&
+            (!targetIsManaged(previous.target) ||
+              previous.target.source.hostKeyId !== target.source.hostKeyId))
+        )
+          return yield* managedConflict();
+        if (!(yield* instances.isCurrent(target)))
+          return yield* new ConnectionBlockedError({
+            reason: "authentication",
+            detail: "Kode Connect authorization changed.",
+          });
+        if (
+          previous &&
+          targetIsManaged(previous.target) &&
+          previous.target.generation === target.generation &&
+          Equal.equals(previous.target.source, target.source) &&
+          Equal.equals(previous.target.endpoint, target.endpoint)
+        )
+          return true;
+        const verified = yield* instances
+          .verifiedTarget(target.source.instanceId, target.environmentId)
+          .pipe(
+            Effect.mapError((error) =>
+              error._tag === "ConnectionBlockedError"
+                ? error
+                : new ConnectionBlockedError({ reason: "configuration", detail: error.detail }),
+            ),
+          );
+        if (
+          !Equal.equals(verified.source, target.source) ||
+          verified.generation !== target.generation ||
+          !Equal.equals(verified.endpoint, target.endpoint)
+        )
+          return yield* managedConflict();
+        yield* forgetRoutingTrust(target.environmentId, "register-connection");
+        if (!(yield* instances.isCurrent(verified)))
+          return yield* new ConnectionBlockedError({
+            reason: "authentication",
+            detail: "Kode Connect authorization changed.",
+          });
+        yield* Effect.gen(function* () {
+          let enabled = previous?.enabled ?? true;
+          const saved = yield* saveConnect("register-connection", (document) => {
+            const current = document.selections.find(
+              (selection) => selection.environmentId === target.environmentId,
+            );
+            const savedPin = document.hostPins.find(
+              (pin) => pin.environmentId === target.environmentId,
+            );
+            if (
+              (restoreSelection !== undefined && !Equal.equals(current, restoreSelection)) ||
+              (savedPin && savedPin.hostKeyId !== target.source.hostKeyId) ||
+              document.connections.targets.some(
+                (value) => value.environmentId === target.environmentId,
+              ) ||
+              !document.instances.some((value) => ownsConnectSource(value, target.source))
+            )
+              return document;
+            const selection: StoredConnectSelection = {
+              environmentId: target.environmentId,
+              label: verified.label,
+              source: verified.source,
+              endpoint: verified.endpoint,
+              enabled: restoreSelection?.enabled ?? current?.enabled ?? enabled,
+            };
+            return {
+              ...document,
+              selections: [
+                ...document.selections.filter(
+                  (value) => value.environmentId !== target.environmentId,
+                ),
+                selection,
+              ],
+              hostPins: [
+                ...document.hostPins.filter(
+                  (value) => value.environmentId !== target.environmentId,
+                ),
+                {
+                  environmentId: target.environmentId,
+                  hostKeyId: target.source.hostKeyId,
+                },
+              ],
+              isolatedEnvironmentIds: [
+                ...new Set([...document.isolatedEnvironmentIds, target.environmentId]),
+              ],
+            };
+          });
+          if (saved) {
+            const selection = saved.selections.find((value) => matchesSelection(value, verified));
+            if (!selection) return yield* managedConflict();
+            enabled = selection.enabled;
+          }
+          const selected = yield* instances
+            .activate(verified)
+            .pipe(
+              Effect.mapError((error) =>
+                error._tag === "ConnectionBlockedError"
+                  ? error
+                  : new ConnectionBlockedError({ reason: "configuration", detail: error.detail }),
+              ),
+            );
+          managedPins.set(target.environmentId, target.source.hostKeyId);
+          isolatedIds.add(target.environmentId);
+          yield* installEntryLocked({
+            target: selected,
+            profile: Option.none(),
+            enabled,
+          });
+        }).pipe(Effect.uninterruptible);
+        return true;
+      }),
+    );
+  });
+
+  const prepareAuthoritySwitch = Effect.fn("EnvironmentRegistry.prepareAuthoritySwitch")(function* (
+    previous: ConnectionCatalogEntry | undefined,
+    entry: ConnectionCatalogEntry,
+  ) {
+    if (Option.isNone(kodeConnect)) return entry;
+    const id = entry.target.environmentId;
+    const known =
+      (yield* SubscriptionRef.get(kodeConnect.value.authorities)).has(id) ||
+      isolatedIds.has(id) ||
+      managedPins.has(id);
+    const changed =
+      previous !== undefined &&
+      selectedAuthorizationKey(previous) !== selectedAuthorizationKey(entry);
+    const officialNeedsIsolation =
+      Option.isSome(connectCatalog) &&
+      selectedAuthorizationKey(entry) === RELAY_ROUTE_ID &&
+      entry.authorityKey === undefined;
+    if (!changed && !officialNeedsIsolation && !(previous === undefined && known)) return entry;
+    yield* closeServiceScope(id);
+    yield* cache.clear(id);
+    const authorityKey = newAuthorityKey();
+    isolatedIds.add(id);
+    return { ...entry, authorityKey };
+  });
+
   const register = Effect.fn("EnvironmentRegistry.register")(function* (
-    registration: ConnectionRegistration,
+    registration: RuntimeConnectionRegistration,
     options?: {
       readonly knownAddressOnly?: boolean;
       readonly useRegistrationLabel?: boolean;
       readonly sshTunnelClaim?: string;
+      readonly restoreSelection?: StoredConnectSelection;
     },
   ) {
+    if (registration._tag === "KodeConnectConnectionRegistration")
+      return yield* registerKodeConnect(registration.target, options?.restoreSelection);
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
     const incoming: ConnectionRoute = { target: registered.target, profile: registered.profile };
@@ -602,6 +922,7 @@ export const make = Effect.gen(function* () {
         const previous = (yield* SubscriptionRef.get(entries)).get(environmentId);
         let entry = registered;
         if (previous !== undefined) {
+          if (targetIsManaged(previous.target)) return yield* managedConflict();
           // Keep the saved label (a local rename) unless T3 Connect, which owns relay labels, sent it.
           const route =
             incoming.target._tag === "RelayConnectionTarget" ||
@@ -613,14 +934,23 @@ export const make = Effect.gen(function* () {
           const routes = existing.filter(
             (existing) =>
               existing !== sameAddress ||
-              connectionRouteId(existing.target) === connectionRouteId(route.target),
+              connectionRouteId(existing.target) === connectionRouteId(route.target) ||
+              (routeAuthorizationKey(existing) !== routeAuthorizationKey(route) &&
+                (routeAuthorizationKey(existing) === RELAY_ROUTE_ID ||
+                  routeAuthorizationKey(route) === RELAY_ROUTE_ID)),
           );
-          const next = withRoutes(previous, upsertRoute(routes, route));
+          const merged = upsertRoute(routes, route);
+          // A user pairing/registration selects that credential. Learned routes never do.
+          const next = withRoutes(
+            previous,
+            prioritizeAuthorization(merged, routeAuthorizationKey(route)),
+          );
           if (next.addressesChanged) {
             yield* forgetRoutingTrust(environmentId, "register-connection");
           }
           entry = next.entry;
         }
+        entry = yield* prepareAuthoritySwitch(previous, entry);
         yield* registrations.register(
           registration,
           persistedRoutes(entry),
@@ -638,14 +968,31 @@ export const make = Effect.gen(function* () {
   const replaceRoutesLocked = Effect.fn("EnvironmentRegistry.replaceRoutesLocked")(function* (
     previous: ConnectionCatalogEntry,
     routes: ReadonlyArray<ConnectionRoute>,
+    preventSourceSwitch = false,
   ) {
     const environmentId = previous.target.environmentId;
-    const next = withRoutes(previous, routes);
+    const previousSource = selectedAuthorizationKey(previous);
+    const next = withRoutes(
+      previous,
+      preventSourceSwitch ? prioritizeAuthorization(routes, previousSource) : routes,
+    );
     if (next.addressesChanged) {
       yield* forgetRoutingTrust(environmentId, "set-connection-routes");
     }
-    yield* registrations.setRoutes(environmentId, persistedRoutes(next.entry));
-    yield* installEntryLocked(next.entry);
+    const changedSource = previousSource !== selectedAuthorizationKey(next.entry);
+    const staged = yield* prepareAuthoritySwitch(previous, next.entry);
+    const entry = preventSourceSwitch && changedSource ? { ...staged, enabled: false } : staged;
+    if (
+      !changedSource &&
+      previous.authorityKey !== undefined &&
+      new Set(connectionRoutes(previous).map(routeAuthorizationKey)).size > 1 &&
+      new Set(routes.map(routeAuthorizationKey)).size === 1
+    )
+      yield* cache.clear(environmentId);
+    if (entry.enabled !== previous.enabled)
+      yield* registrations.setEnabled(environmentId, entry.enabled);
+    yield* registrations.setRoutes(environmentId, persistedRoutes(entry));
+    yield* installEntryLocked(entry, { retainSelectedRuntime: true });
   });
 
   const userEntry = Effect.fn("EnvironmentRegistry.userEntry")(function* (
@@ -659,14 +1006,17 @@ export const make = Effect.gen(function* () {
 
   const installPlatformRegistration = Effect.fn("EnvironmentRegistry.installPlatformRegistration")(
     function* (registration: PlatformConnectionRegistration) {
-      const registered = connectionRegistrationCatalogEntry(registration);
+      const registered: ConnectionCatalogEntry = {
+        ...connectionRegistrationCatalogEntry(registration),
+        platformManaged: true,
+      };
       const target = registered.target;
       return yield* withLeaseLock(
         target.environmentId,
         Effect.gen(function* () {
           let applied = true;
           const previous = (yield* SubscriptionRef.get(entries)).get(target.environmentId);
-          const entry: ConnectionCatalogEntry =
+          let entry: ConnectionCatalogEntry =
             previous?.unsupportedReason !== undefined &&
             pullRequestRoutingConnectionKey(previous) ===
               pullRequestRoutingConnectionKey(registered)
@@ -692,6 +1042,7 @@ export const make = Effect.gen(function* () {
             );
             if (Exit.isFailure(revoked)) return false;
           }
+          const wasPlatform = (yield* Ref.get(platformEnvironmentIds)).has(target.environmentId);
           yield* Ref.update(platformEnvironmentIds, (current) => {
             const next = new Set(current);
             next.add(target.environmentId);
@@ -753,6 +1104,20 @@ export const make = Effect.gen(function* () {
             applied &&= written;
           }
 
+          if (previous && targetIsManaged(previous.target) && Option.isSome(kodeConnect))
+            yield* kodeConnect.value.deactivate(previous.target);
+          if (
+            Option.isSome(kodeConnect) &&
+            (managedPins.has(target.environmentId) ||
+              isolatedIds.has(target.environmentId) ||
+              (yield* SubscriptionRef.get(kodeConnect.value.authorities)).has(target.environmentId))
+          ) {
+            entry = {
+              ...entry,
+              authorityKey:
+                wasPlatform && previous?.authorityKey ? previous.authorityKey : newAuthorityKey(),
+            };
+          }
           yield* installEntryLocked(entry, { retainEquivalentRuntime: true });
 
           if (
@@ -827,6 +1192,7 @@ export const make = Effect.gen(function* () {
             next.delete(environmentId);
             return next;
           });
+          yield* publishAuthority(environmentId, `retired:${newAuthorityKey()}`);
           if (entry !== undefined && entry.target._tag === "BearerConnectionTarget") {
             yield* credentials.remove(entry.target.connectionId).pipe(
               Effect.catch((error) =>
@@ -891,6 +1257,7 @@ export const make = Effect.gen(function* () {
   /** Callers hold its lease lock. */
   const removeLocked = Effect.fn("EnvironmentRegistry.removeLocked")(function* (
     environmentId: EnvironmentId,
+    preserveOwnedData = false,
   ) {
     if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
       return yield* new PlatformEnvironmentRemovalError({
@@ -898,6 +1265,22 @@ export const make = Effect.gen(function* () {
       });
     }
     const entry = yield* getEntry(environmentId);
+    // Removing a V1 selection must not touch a legacy credential or client-owned thread data.
+    if (targetIsManaged(entry.target)) {
+      if (Option.isSome(kodeConnect)) yield* kodeConnect.value.deactivate(entry.target);
+      yield* closeServiceScope(environmentId);
+      yield* SubscriptionRef.update(entries, (current) => {
+        const next = new Map(current);
+        next.delete(environmentId);
+        return next;
+      });
+      const target = entry.target;
+      yield* saveConnect("remove-connection", (document) => ({
+        ...document,
+        selections: document.selections.filter((selection) => !matchesSelection(selection, target)),
+      }));
+      return;
+    }
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
     yield* registrations.remove(environmentId);
@@ -906,6 +1289,7 @@ export const make = Effect.gen(function* () {
       next.delete(environmentId);
       return next;
     });
+    yield* publishAuthority(environmentId, `retired:${newAuthorityKey()}`);
     yield* closeServiceScope(environmentId);
     yield* SubscriptionRef.update(entries, (current) => {
       const next = new Map(current);
@@ -922,7 +1306,7 @@ export const make = Effect.gen(function* () {
             }),
           ),
         ),
-        ownedDataCleanup.clear(environmentId),
+        preserveOwnedData ? Effect.void : ownedDataCleanup.clear(environmentId),
       ],
       { concurrency: "unbounded", discard: true },
     );
@@ -935,8 +1319,26 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const remove = Effect.fn("EnvironmentRegistry.remove")(function* (environmentId: EnvironmentId) {
-    return yield* withLeaseLock(environmentId, removeLocked(environmentId));
+  const remove = Effect.fn("EnvironmentRegistry.remove")(function* (
+    environmentId: EnvironmentId,
+    expectedManagedTarget?: KodeConnectConnectionTarget,
+  ) {
+    return yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        if (expectedManagedTarget !== undefined) {
+          const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
+          if (entry === undefined || !Equal.equals(entry.target, expectedManagedTarget)) return;
+          // A delayed invalidation must not remove an authorization which became current again.
+          if (
+            Option.isSome(kodeConnect) &&
+            (yield* kodeConnect.value.isCurrent(expectedManagedTarget))
+          )
+            return;
+        }
+        yield* removeLocked(environmentId);
+      }),
+    );
   });
 
   const disconnectSsh = Effect.fn("EnvironmentRegistry.disconnectSsh")(function* (
@@ -976,8 +1378,13 @@ export const make = Effect.gen(function* () {
   });
 
   // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
-  const allowInsecureRoutes =
-    typeof globalThis.location === "undefined" || globalThis.location.protocol !== "https:";
+  const pageLocation: unknown = Reflect.get(globalThis, "location");
+  const allowInsecureRoutes = !(
+    typeof pageLocation === "object" &&
+    pageLocation !== null &&
+    "protocol" in pageLocation &&
+    pageLocation.protocol === "https:"
+  );
 
   /**
    * Learned routes reuse the active route's credential, so they do not revoke pull request routing
@@ -1047,19 +1454,22 @@ export const make = Effect.gen(function* () {
   const removeRoute = Effect.fn("EnvironmentRegistry.removeRoute")(function* (
     environmentId: EnvironmentId,
     routeId: string,
+    options?: { readonly isCurrent?: Effect.Effect<boolean>; readonly preserveOwnedData?: boolean },
   ) {
     // One lock for the whole decision: a route registered between "this was
     // the last route" and the removal must not be deleted with it.
     yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
+        if (options?.isCurrent !== undefined && !(yield* options.isCurrent)) return;
         const entry = yield* userEntry(environmentId);
         const routes = connectionRoutes(entry);
         const route = routes.find((candidate) => connectionRouteId(candidate.target) === routeId);
         if (route === undefined) return;
         const remaining = routesAfterRemoving(routes, routeId);
-        if (remaining.length === 0) return yield* removeLocked(environmentId);
-        yield* replaceRoutesLocked(entry, remaining);
+        if (remaining.length === 0)
+          return yield* removeLocked(environmentId, options?.preserveOwnedData);
+        yield* replaceRoutesLocked(entry, remaining, true);
         const profile = Option.getOrNull(route.profile);
         if (profile !== null && isSshConnectionProfile(profile)) {
           yield* disconnectSsh(environmentId, profile);
@@ -1107,7 +1517,7 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const entry = yield* userEntry(environmentId);
         // T3 Connect owns the label of relay environments and would overwrite a local rename.
-        if (hasRelayRoute(entry)) {
+        if (hasRelayRoute(entry) || targetIsManaged(entry.target)) {
           return yield* new ConnectionBlockedError({
             reason: "unsupported",
             ...translatableDetail(msg("T3 Connect environments cannot be renamed here.")),
@@ -1170,7 +1580,17 @@ export const make = Effect.gen(function* () {
         if (entry.enabled === enabled && !retryUnsupported) {
           return;
         }
-        if (!(yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+        if (targetIsManaged(entry.target)) {
+          const target = entry.target;
+          const saved = yield* saveConnect("set-connection-enabled", (document) => ({
+            ...document,
+            selections: document.selections.map((selection) =>
+              matchesSelection(selection, target) ? { ...selection, enabled } : selection,
+            ),
+          }));
+          if (saved && !saved.selections.some((selection) => matchesSelection(selection, target)))
+            return yield* managedConflict();
+        } else if (!(yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
           yield* registrations.setEnabled(environmentId, enabled);
         }
         // A cached rejection can outlive a server update.
@@ -1282,6 +1702,31 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  if (Option.isSome(kodeConnect)) {
+    const instances = kodeConnect.value;
+    yield* Stream.merge(
+      SubscriptionRef.changes(instances.state).pipe(Stream.map(() => undefined)),
+      SubscriptionRef.changes(instances.authorities).pipe(Stream.map(() => undefined)),
+    ).pipe(
+      Stream.runForEach(() =>
+        Effect.gen(function* () {
+          const current = yield* SubscriptionRef.get(entries);
+          for (const entry of current.values()) {
+            if (targetIsManaged(entry.target) && !(yield* instances.isCurrent(entry.target))) {
+              yield* remove(entry.target.environmentId, entry.target).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("Could not remove inactive Kode Connect authorization.", {
+                    error,
+                  }),
+                ),
+              );
+            }
+          }
+        }),
+      ),
+      Effect.forkScoped,
+    );
+  }
   return EnvironmentRegistry.of({
     entries,
     networkStatus,

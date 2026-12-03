@@ -3,11 +3,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   authScopeResponse,
   AuthAdministrativeClientScopes,
+  AuthStandardClientScopes,
   connectDeviceVerificationCode,
 } from "@t3tools/contracts";
+import { kodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
@@ -422,6 +426,138 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             (yield* serverAuth.listPairingLinks()).some((link) => link.connectDeviceRequest),
           ).toBe(false);
         }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect(
+      "scopes Connect trust and grants to a binding and caps redemption at the signed deadline",
+      () =>
+        Effect.gen(function* () {
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const proofKeyThumbprint = "same-device-key";
+          const exchange = (credential: string) =>
+            auth.exchangeBootstrapCredentialForAccessToken(credential, undefined, requestMetadata, {
+              proofKeyThumbprint,
+            });
+          // Existing T3 trust is not approval for a new binding, even for the same device.
+          yield* exchange(
+            (yield* auth.issueConnectCredential({ proofKeyThumbprint, requireApproval: false }))
+              .credential,
+          );
+          const now = yield* DateTime.now;
+          const grantNotAfter = DateTime.add(now, { seconds: 60 });
+          const mint = (deadline = grantNotAfter) =>
+            auth.issueConnectCredential({
+              proofKeyThumbprint,
+              requireApproval: true,
+              binding: { id: "binding-a", grantNotAfter: deadline },
+            });
+          const pending = yield* mint();
+          expect(pending.expiresAt).toEqual(grantNotAfter);
+          expect((yield* Effect.flip(exchange(pending.credential)))._tag).toBe(
+            "ServerAuthConnectApprovalPendingError",
+          );
+          yield* TestClock.adjust("20 seconds");
+          const retry = yield* mint(DateTime.add(grantNotAfter, { minutes: 1 }));
+          expect(retry).toEqual(pending);
+          const link = (yield* auth.listPairingLinks()).find(
+            (link) => link.subject === kodeConnectBindingSubject("binding-a"),
+          );
+          expect(yield* auth.approveConnectDevice(link!.id)).toBe(true);
+          const token = yield* exchange(pending.credential);
+          expect(token.token_type).toBe("DPoP");
+          expect(token.expires_in).toBe(40);
+          const session = yield* sessions.verify(token.access_token);
+          expect(session.subject).toBe(kodeConnectBindingSubject("binding-a"));
+          expect(session.scopes).toEqual(AuthStandardClientScopes);
+          const ticket = yield* auth.issueWebSocketTicket(session, { use: "rpc" });
+          expect(ticket.expiresAt).toEqual(grantNotAfter);
+          expect(
+            (yield* Effect.flip(
+              auth.renewAccessToken(token.access_token, proofKeyThumbprint, Effect.void),
+            ))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+
+          const closed = yield* Deferred.make<void>();
+          const watcher = yield* sessions
+            .awaitInvalidation(session.sessionId, proofKeyThumbprint)
+            .pipe(
+              Effect.andThen(Deferred.succeed(closed, undefined)),
+              Effect.forkScoped({ startImmediately: true }),
+            );
+          // A later grant does not silently extend the first socket.
+          yield* exchange((yield* mint(DateTime.add(grantNotAfter, { minutes: 1 }))).credential);
+          yield* TestClock.adjust("39 seconds");
+          expect(yield* Deferred.isDone(closed)).toBe(false);
+          yield* TestClock.adjust("1 second");
+          yield* Fiber.join(watcher);
+          expect((yield* Effect.flip(sessions.verify(token.access_token)))._tag).toBe(
+            "SessionTokenExpiredError",
+          );
+          expect(
+            (yield* Effect.flip(sessions.verifyWebSocketToken(Redacted.value(ticket.ticket))))._tag,
+          ).toBe("WebSocketTokenExpiredError");
+        }).pipe(Effect.scoped, Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect(
+      "revokes a specific Connect binding and waits for connected sockets without revoking independent pairing",
+      () =>
+        Effect.gen(function* () {
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const proofKeyThumbprint = "same-device-key";
+          const exchange = (credential: string, key = proofKeyThumbprint) =>
+            auth.exchangeBootstrapCredentialForAccessToken(credential, undefined, requestMetadata, {
+              proofKeyThumbprint: key,
+            });
+          const independent = yield* exchange((yield* auth.issuePairingCredential()).credential);
+          const deadline = DateTime.add(yield* DateTime.now, { hours: 1 });
+          const mint = (key: string, requireApproval = false) =>
+            auth.issueConnectCredential({
+              proofKeyThumbprint: key,
+              requireApproval,
+              binding: { id: "binding-a", grantNotAfter: deadline },
+            });
+          const managed = yield* exchange((yield* mint(proofKeyThumbprint)).credential);
+          const another = yield* exchange(
+            (yield* mint("another-device")).credential,
+            "another-device",
+          );
+          const unspent = yield* mint(proofKeyThumbprint);
+          const pending = yield* mint("pending-device", true);
+          const managedSession = yield* sessions.verify(managed.access_token);
+          const ticket = yield* auth.issueWebSocketTicket(managedSession, { use: "rpc" });
+          yield* sessions.markConnected(managedSession.sessionId);
+          const socket = yield* sessions
+            .awaitInvalidation(managedSession.sessionId, proofKeyThumbprint)
+            .pipe(
+              Effect.ensuring(sessions.markDisconnected(managedSession.sessionId)),
+              Effect.forkScoped({ startImmediately: true }),
+            );
+          const subject = kodeConnectBindingSubject("binding-a");
+          expect(yield* auth.revokeConnectSource({ subject, proofKeyThumbprint })).toBe(1);
+          yield* Fiber.join(socket);
+          expect(yield* sessions.markConnected(managedSession.sessionId)).toBe(false);
+          yield* sessions.markDisconnected(managedSession.sessionId);
+          expect((yield* Effect.flip(exchange(unspent.credential)))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect((yield* Effect.flip(sessions.verify(managed.access_token)))._tag).toBe(
+            "SessionTokenRevokedError",
+          );
+          expect(
+            (yield* Effect.flip(sessions.verifyWebSocketToken(Redacted.value(ticket.ticket))))._tag,
+          ).toBe("WebSocketSessionRevokedError");
+          expect((yield* sessions.verify(another.access_token)).subject).toBe(subject);
+          expect((yield* sessions.verify(independent.access_token)).subject).toBe("one-time-token");
+          expect(yield* auth.revokeConnectSource({ subject })).toBe(1);
+          expect((yield* Effect.flip(exchange(pending.credential, "pending-device")))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect((yield* sessions.verify(independent.access_token)).subject).toBe("one-time-token");
+          expect(yield* auth.revokeConnectSource({ subject })).toBe(0);
+        }).pipe(Effect.scoped, Effect.provide(layerEnvironmentAuth())),
     );
 
     it.effect("renews a pairing-link DPoP session in place while its device keeps using it", () =>

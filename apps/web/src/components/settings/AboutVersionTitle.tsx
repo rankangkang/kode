@@ -1,12 +1,18 @@
 import { msg, T, useGT } from "gt-react";
 
-import { APP_VERSION } from "../../branding";
+import { APP_VERSION, T3_UPSTREAM_VERSION } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { InlineButton } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-export function AboutVersionTitle() {
+function VersionTitle({
+  label,
+  version,
+}: {
+  readonly label: React.ReactNode;
+  readonly version: string;
+}) {
   const gt = useGT();
   const { copyToClipboard } = useCopyToClipboard<void>({
     target: {
@@ -27,18 +33,16 @@ export function AboutVersionTitle() {
 
   return (
     <span className="inline-flex items-baseline gap-2">
-      <span>
-        <T>Version</T>
-      </span>
+      <span>{label}</span>
       <code className="text-2xs font-medium">
         <SharedTooltipTrigger
           render={
             <InlineButton
               tone="muted"
-              aria-label={gt("Copy version {version}", { version: APP_VERSION })}
-              onClick={() => copyToClipboard(APP_VERSION, undefined)}
+              aria-label={gt("Copy version {version}", { version })}
+              onClick={() => copyToClipboard(version, undefined)}
             >
-              {APP_VERSION}
+              {version}
             </InlineButton>
           }
           label={
@@ -50,4 +54,12 @@ export function AboutVersionTitle() {
       </code>
     </span>
   );
+}
+
+export function AboutVersionTitle() {
+  return <VersionTitle label={<T>Version</T>} version={APP_VERSION} />;
+}
+
+export function AboutUpstreamVersionTitle() {
+  return <VersionTitle label="T3 Code" version={T3_UPSTREAM_VERSION} />;
 }

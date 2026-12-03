@@ -51,6 +51,7 @@ import {
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
 import { credentialConnectionId } from "./routes.ts";
+import { KodeConnectInstances } from "../connect/instances.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 
 export class ConnectionResolver extends Context.Service<
@@ -280,6 +281,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const kodeConnect = yield* Effect.serviceOption(KodeConnectInstances);
   const primary = yield* makePrimaryBroker();
   const bearer = yield* makeBearerBroker();
   const relay = yield* makeRelayBroker();
@@ -304,6 +306,17 @@ export const make = Effect.gen(function* () {
           return bearer({ ...entry, target });
         case "RelayConnectionTarget":
           return relay(target);
+        case "KodeConnectConnectionTarget":
+          return Option.isSome(kodeConnect)
+            ? kodeConnect.value
+                .authorize(target)
+                .pipe(Effect.map((authorized) => ({ ...authorized, target })))
+            : Effect.fail(
+                new ConnectionBlockedError({
+                  reason: "configuration",
+                  detail: "Kode Connect instance runtime is unavailable.",
+                }),
+              );
         case "SshConnectionTarget":
           return ssh({ ...entry, target });
       }
@@ -323,7 +336,13 @@ export const make = Effect.gen(function* () {
         actual: descriptor.environmentId,
       });
     }
-    return { prepared, descriptor };
+    return {
+      prepared: {
+        ...prepared,
+        ...(entry.authorityKey === undefined ? {} : { authorityKey: entry.authorityKey }),
+      },
+      descriptor,
+    };
   });
 
   const prepare = Effect.fn("clientRuntime.connection.broker.prepare")(function* (

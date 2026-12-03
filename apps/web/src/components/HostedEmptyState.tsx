@@ -60,6 +60,9 @@ export function HostedEmptyState() {
                 {cloudEnabled ? <T3ConnectSteps /> : <PairingSteps />}
               </ol>
             )}
+            <Button render={<Link to="/connect-services" />} variant="outline" size="sm">
+              <T>Manage Connect services</T>
+            </Button>
           </EmptyContent>
         </Empty>
       </div>

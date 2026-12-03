@@ -1,0 +1,2924 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Experimental Kode Connect V1 wire",
+  "$defs": {
+    "KodeConnectBinding": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "hostIdentity": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+            }
+          },
+          "required": ["keyId", "publicKey"],
+          "additionalProperties": true
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "serviceId": {
+          "type": "string",
+          "pattern": "^https:\\/\\/[^/?#\\s]+$"
+        },
+        "owner": {
+          "type": "object",
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "subject": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          },
+          "required": ["issuer", "subject"],
+          "additionalProperties": true
+        },
+        "serviceIdentity": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+            }
+          },
+          "required": ["keyId", "publicKey"],
+          "additionalProperties": true
+        },
+        "hostTunnelUrl": {
+          "type": "string",
+          "pattern": "^wss:\\/\\/[^?#\\s]+$"
+        }
+      },
+      "required": [
+        "environmentId",
+        "label",
+        "hostIdentity",
+        "endpoint",
+        "bindingId",
+        "serviceId",
+        "owner",
+        "serviceIdentity"
+      ],
+      "additionalProperties": true
+    },
+    "KodeConnectDirectory": {
+      "type": "object",
+      "properties": {
+        "snapshotId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "environmentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "hostIdentity": {
+                "type": "object",
+                "properties": {
+                  "keyId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "publicKey": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                  }
+                },
+                "required": ["keyId", "publicKey"],
+                "additionalProperties": true
+              },
+              "endpoint": {
+                "type": "object",
+                "properties": {
+                  "httpBaseUrl": {
+                    "type": "string",
+                    "pattern": "^https:\\/\\/[^?#\\s]+$"
+                  },
+                  "wsBaseUrl": {
+                    "type": "string",
+                    "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                  }
+                },
+                "required": ["httpBaseUrl", "wsBaseUrl"],
+                "additionalProperties": true
+              },
+              "bindingId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "status": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "environmentId",
+              "label",
+              "hostIdentity",
+              "endpoint",
+              "bindingId",
+              "status"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "nextCursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["snapshotId", "environments", "nextCursor"],
+      "additionalProperties": true
+    },
+    "KodeConnectDiscovery": {
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "type": "string",
+          "enum": ["kode-connect"]
+        },
+        "serviceId": {
+          "type": "string",
+          "pattern": "^https:\\/\\/[^/?#\\s]+$"
+        },
+        "signingIdentity": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+            }
+          },
+          "required": ["keyId", "publicKey"],
+          "additionalProperties": true
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "major": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "apiBaseUrl": {
+                "type": "string",
+                "pattern": "^https:\\/\\/[^?#\\s]+$"
+              },
+              "authentication": {
+                "type": "object",
+                "properties": {
+                  "profile": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "issuer": {
+                    "type": "string",
+                    "pattern": "^https:\\/\\/[^?#\\s]+$"
+                  },
+                  "resourceMetadataUrl": {
+                    "type": "string",
+                    "pattern": "^https:\\/\\/[^?#\\s]+$"
+                  },
+                  "clientIds": {
+                    "type": "object",
+                    "properties": {
+                      "cli": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                      },
+                      "web": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                      },
+                      "desktop": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                      },
+                      "mobile": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024
+                      }
+                    },
+                    "additionalProperties": true
+                  }
+                },
+                "required": ["profile", "issuer", "resourceMetadataUrl", "clientIds"],
+                "additionalProperties": true
+              },
+              "environmentAccessProfile": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              },
+              "hostTunnelUrl": {
+                "type": "string",
+                "pattern": "^wss:\\/\\/[^?#\\s]+$"
+              }
+            },
+            "required": [
+              "major",
+              "apiBaseUrl",
+              "authentication",
+              "environmentAccessProfile",
+              "capabilities"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": ["protocol", "serviceId", "signingIdentity", "versions"],
+      "additionalProperties": true
+    },
+    "KodeConnectEndpoint": {
+      "type": "object",
+      "properties": {
+        "httpBaseUrl": {
+          "type": "string",
+          "pattern": "^https:\\/\\/[^?#\\s]+$"
+        },
+        "wsBaseUrl": {
+          "type": "string",
+          "pattern": "^wss:\\/\\/[^?#\\s]+$"
+        }
+      },
+      "required": ["httpBaseUrl", "wsBaseUrl"],
+      "additionalProperties": true
+    },
+    "KodeConnectGrant": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "hostKeyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        },
+        "credential": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "expiresAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+        },
+        "grantNotAfter": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+        },
+        "hostProof": {
+          "type": "string",
+          "maxLength": 16384,
+          "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": [
+        "environmentId",
+        "bindingId",
+        "hostKeyId",
+        "endpoint",
+        "credential",
+        "expiresAt",
+        "grantNotAfter",
+        "hostProof"
+      ],
+      "additionalProperties": true
+    },
+    "KodeConnectHostCommand": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "iss": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "aud": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "jti": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "iat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "binding": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "hostIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "endpoint": {
+                  "type": "object",
+                  "properties": {
+                    "httpBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "wsBaseUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": ["httpBaseUrl", "wsBaseUrl"],
+                  "additionalProperties": true
+                },
+                "bindingId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "serviceId": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": ["issuer", "subject"],
+                  "additionalProperties": true
+                },
+                "serviceIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": [
+                "environmentId",
+                "label",
+                "hostIdentity",
+                "endpoint",
+                "bindingId",
+                "serviceId",
+                "owner",
+                "serviceIdentity"
+              ],
+              "additionalProperties": true
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["activate", "health"]
+            }
+          },
+          "required": ["iss", "aud", "jti", "iat", "exp", "binding", "operation"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "iss": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "aud": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "jti": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "iat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "binding": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "hostIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "endpoint": {
+                  "type": "object",
+                  "properties": {
+                    "httpBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "wsBaseUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": ["httpBaseUrl", "wsBaseUrl"],
+                  "additionalProperties": true
+                },
+                "bindingId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "serviceId": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": ["issuer", "subject"],
+                  "additionalProperties": true
+                },
+                "serviceIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": [
+                "environmentId",
+                "label",
+                "hostIdentity",
+                "endpoint",
+                "bindingId",
+                "serviceId",
+                "owner",
+                "serviceIdentity"
+              ],
+              "additionalProperties": true
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["mint"]
+            },
+            "clientKeyThumbprint": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "nonce": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "grantNotAfter": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+            }
+          },
+          "required": [
+            "iss",
+            "aud",
+            "jti",
+            "iat",
+            "exp",
+            "binding",
+            "operation",
+            "clientKeyThumbprint",
+            "nonce",
+            "grantNotAfter"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "iss": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "aud": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "jti": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "iat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "binding": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "hostIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "endpoint": {
+                  "type": "object",
+                  "properties": {
+                    "httpBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "wsBaseUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": ["httpBaseUrl", "wsBaseUrl"],
+                  "additionalProperties": true
+                },
+                "bindingId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "serviceId": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": ["issuer", "subject"],
+                  "additionalProperties": true
+                },
+                "serviceIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": [
+                "environmentId",
+                "label",
+                "hostIdentity",
+                "endpoint",
+                "bindingId",
+                "serviceId",
+                "owner",
+                "serviceIdentity"
+              ],
+              "additionalProperties": true
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["revoke"]
+            },
+            "revocationId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["device"]
+                    },
+                    "clientKeyThumbprint": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    }
+                  },
+                  "required": ["kind", "clientKeyThumbprint"],
+                  "additionalProperties": true
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["account"]
+                    }
+                  },
+                  "required": ["kind"],
+                  "additionalProperties": true
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["binding"]
+                    }
+                  },
+                  "required": ["kind"],
+                  "additionalProperties": true
+                }
+              ]
+            }
+          },
+          "required": [
+            "iss",
+            "aud",
+            "jti",
+            "iat",
+            "exp",
+            "binding",
+            "operation",
+            "revocationId",
+            "target"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "KodeConnectHostIdentityClaims": {
+      "type": "object",
+      "properties": {
+        "iss": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "aud": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "jti": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "iat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "exp": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "hostKeyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "required": [
+        "iss",
+        "aud",
+        "jti",
+        "iat",
+        "exp",
+        "environmentId",
+        "bindingId",
+        "hostKeyId",
+        "endpoint",
+        "nonce"
+      ],
+      "additionalProperties": true
+    },
+    "KodeConnectHostLinkClaims": {
+      "type": "object",
+      "properties": {
+        "iss": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "aud": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "jti": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "iat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "exp": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "binding": {
+          "type": "object",
+          "properties": {
+            "environmentId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "hostIdentity": {
+              "type": "object",
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                }
+              },
+              "required": ["keyId", "publicKey"],
+              "additionalProperties": true
+            },
+            "endpoint": {
+              "type": "object",
+              "properties": {
+                "httpBaseUrl": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "wsBaseUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": ["httpBaseUrl", "wsBaseUrl"],
+              "additionalProperties": true
+            },
+            "bindingId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "serviceId": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+            },
+            "owner": {
+              "type": "object",
+              "properties": {
+                "issuer": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "subject": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              },
+              "required": ["issuer", "subject"],
+              "additionalProperties": true
+            },
+            "serviceIdentity": {
+              "type": "object",
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                }
+              },
+              "required": ["keyId", "publicKey"],
+              "additionalProperties": true
+            },
+            "hostTunnelUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": [
+            "environmentId",
+            "label",
+            "hostIdentity",
+            "endpoint",
+            "bindingId",
+            "serviceId",
+            "owner",
+            "serviceIdentity"
+          ],
+          "additionalProperties": true
+        },
+        "challengeId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "required": ["iss", "aud", "jti", "iat", "exp", "binding", "challengeId"],
+      "additionalProperties": true
+    },
+    "KodeConnectHostReceipt": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "iss": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "aud": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "jti": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "iat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "binding": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "hostIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "endpoint": {
+                  "type": "object",
+                  "properties": {
+                    "httpBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "wsBaseUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": ["httpBaseUrl", "wsBaseUrl"],
+                  "additionalProperties": true
+                },
+                "bindingId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "serviceId": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": ["issuer", "subject"],
+                  "additionalProperties": true
+                },
+                "serviceIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": [
+                "environmentId",
+                "label",
+                "hostIdentity",
+                "endpoint",
+                "bindingId",
+                "serviceId",
+                "owner",
+                "serviceIdentity"
+              ],
+              "additionalProperties": true
+            },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["activate", "health"]
+            },
+            "state": {
+              "type": "string",
+              "enum": ["active", "pending", "revoked"]
+            }
+          },
+          "required": [
+            "iss",
+            "aud",
+            "jti",
+            "iat",
+            "exp",
+            "binding",
+            "requestId",
+            "operation",
+            "state"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "iss": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "aud": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "jti": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "iat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "binding": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "hostIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "endpoint": {
+                  "type": "object",
+                  "properties": {
+                    "httpBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "wsBaseUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": ["httpBaseUrl", "wsBaseUrl"],
+                  "additionalProperties": true
+                },
+                "bindingId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "serviceId": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": ["issuer", "subject"],
+                  "additionalProperties": true
+                },
+                "serviceIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": [
+                "environmentId",
+                "label",
+                "hostIdentity",
+                "endpoint",
+                "bindingId",
+                "serviceId",
+                "owner",
+                "serviceIdentity"
+              ],
+              "additionalProperties": true
+            },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["mint"]
+            },
+            "clientKeyThumbprint": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "nonce": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "environmentId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "bindingId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "hostKeyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "endpoint": {
+              "type": "object",
+              "properties": {
+                "httpBaseUrl": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "wsBaseUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": ["httpBaseUrl", "wsBaseUrl"],
+              "additionalProperties": true
+            },
+            "credential": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "expiresAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+            },
+            "grantNotAfter": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+            }
+          },
+          "required": [
+            "iss",
+            "aud",
+            "jti",
+            "iat",
+            "exp",
+            "binding",
+            "requestId",
+            "operation",
+            "clientKeyThumbprint",
+            "nonce",
+            "environmentId",
+            "bindingId",
+            "hostKeyId",
+            "endpoint",
+            "credential",
+            "expiresAt",
+            "grantNotAfter"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "iss": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "aud": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "jti": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "iat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "binding": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "hostIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "endpoint": {
+                  "type": "object",
+                  "properties": {
+                    "httpBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "wsBaseUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": ["httpBaseUrl", "wsBaseUrl"],
+                  "additionalProperties": true
+                },
+                "bindingId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "serviceId": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": ["issuer", "subject"],
+                  "additionalProperties": true
+                },
+                "serviceIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": [
+                "environmentId",
+                "label",
+                "hostIdentity",
+                "endpoint",
+                "bindingId",
+                "serviceId",
+                "owner",
+                "serviceIdentity"
+              ],
+              "additionalProperties": true
+            },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["revoke"]
+            },
+            "revocationId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["device"]
+                    },
+                    "clientKeyThumbprint": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    }
+                  },
+                  "required": ["kind", "clientKeyThumbprint"],
+                  "additionalProperties": true
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["account"]
+                    }
+                  },
+                  "required": ["kind"],
+                  "additionalProperties": true
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": ["binding"]
+                    }
+                  },
+                  "required": ["kind"],
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": ["confirmed"]
+            }
+          },
+          "required": [
+            "iss",
+            "aud",
+            "jti",
+            "iat",
+            "exp",
+            "binding",
+            "requestId",
+            "operation",
+            "revocationId",
+            "target",
+            "status"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "KodeConnectHostRegistration": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "hostIdentity": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+            }
+          },
+          "required": ["keyId", "publicKey"],
+          "additionalProperties": true
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["environmentId", "label", "hostIdentity", "endpoint"],
+      "additionalProperties": true
+    },
+    "KodeConnectHostState": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "hostIdentity": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+            }
+          },
+          "required": ["keyId", "publicKey"],
+          "additionalProperties": true
+        },
+        "link": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "binding": {
+                  "type": "object",
+                  "properties": {
+                    "environmentId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "hostIdentity": {
+                      "type": "object",
+                      "properties": {
+                        "keyId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{43}$"
+                        },
+                        "publicKey": {
+                          "type": "string",
+                          "maxLength": 512,
+                          "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                        }
+                      },
+                      "required": ["keyId", "publicKey"],
+                      "additionalProperties": true
+                    },
+                    "endpoint": {
+                      "type": "object",
+                      "properties": {
+                        "httpBaseUrl": {
+                          "type": "string",
+                          "pattern": "^https:\\/\\/[^?#\\s]+$"
+                        },
+                        "wsBaseUrl": {
+                          "type": "string",
+                          "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                        }
+                      },
+                      "required": ["httpBaseUrl", "wsBaseUrl"],
+                      "additionalProperties": true
+                    },
+                    "bindingId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                    },
+                    "serviceId": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                    },
+                    "owner": {
+                      "type": "object",
+                      "properties": {
+                        "issuer": {
+                          "type": "string",
+                          "pattern": "^https:\\/\\/[^?#\\s]+$"
+                        },
+                        "subject": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        }
+                      },
+                      "required": ["issuer", "subject"],
+                      "additionalProperties": true
+                    },
+                    "serviceIdentity": {
+                      "type": "object",
+                      "properties": {
+                        "keyId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{43}$"
+                        },
+                        "publicKey": {
+                          "type": "string",
+                          "maxLength": 512,
+                          "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                        }
+                      },
+                      "required": ["keyId", "publicKey"],
+                      "additionalProperties": true
+                    },
+                    "hostTunnelUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": [
+                    "environmentId",
+                    "label",
+                    "hostIdentity",
+                    "endpoint",
+                    "bindingId",
+                    "serviceId",
+                    "owner",
+                    "serviceIdentity"
+                  ],
+                  "additionalProperties": true
+                },
+                "state": {
+                  "type": "string",
+                  "enum": ["pending", "active", "revoked"]
+                },
+                "revocations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "revocationId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "target": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["device"]
+                              },
+                              "clientKeyThumbprint": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{43}$"
+                              }
+                            },
+                            "required": ["kind", "clientKeyThumbprint"],
+                            "additionalProperties": true
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["account"]
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": true
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": ["binding"]
+                              }
+                            },
+                            "required": ["kind"],
+                            "additionalProperties": true
+                          }
+                        ]
+                      },
+                      "bindingId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": ["pending", "confirmed"]
+                      }
+                    },
+                    "required": ["revocationId", "target", "bindingId", "status"],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": ["binding", "state", "revocations"],
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "officialBound": {
+          "type": "boolean"
+        },
+        "connectAllowed": {
+          "type": "boolean"
+        }
+      },
+      "required": ["environmentId", "hostIdentity", "link"],
+      "additionalProperties": true
+    },
+    "KodeConnectHostTunnelClaims": {
+      "type": "object",
+      "properties": {
+        "iss": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "aud": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "jti": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "iat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "exp": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "hostKeyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "iss",
+        "aud",
+        "jti",
+        "iat",
+        "exp",
+        "environmentId",
+        "bindingId",
+        "hostKeyId",
+        "endpoint"
+      ],
+      "additionalProperties": true
+    },
+    "KodeConnectLinkChallenge": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "type": "object",
+          "properties": {
+            "environmentId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "hostIdentity": {
+              "type": "object",
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                }
+              },
+              "required": ["keyId", "publicKey"],
+              "additionalProperties": true
+            },
+            "endpoint": {
+              "type": "object",
+              "properties": {
+                "httpBaseUrl": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "wsBaseUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": ["httpBaseUrl", "wsBaseUrl"],
+              "additionalProperties": true
+            },
+            "bindingId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "serviceId": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+            },
+            "owner": {
+              "type": "object",
+              "properties": {
+                "issuer": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "subject": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              },
+              "required": ["issuer", "subject"],
+              "additionalProperties": true
+            },
+            "serviceIdentity": {
+              "type": "object",
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                }
+              },
+              "required": ["keyId", "publicKey"],
+              "additionalProperties": true
+            },
+            "hostTunnelUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": [
+            "environmentId",
+            "label",
+            "hostIdentity",
+            "endpoint",
+            "bindingId",
+            "serviceId",
+            "owner",
+            "serviceIdentity"
+          ],
+          "additionalProperties": true
+        },
+        "transactionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "challenge": {
+          "type": "string",
+          "maxLength": 16384,
+          "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": ["binding", "transactionId", "challenge"],
+      "additionalProperties": true
+    },
+    "KodeConnectLinkChallengeClaims": {
+      "type": "object",
+      "properties": {
+        "iss": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "aud": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "jti": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "iat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "exp": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "binding": {
+          "type": "object",
+          "properties": {
+            "environmentId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "hostIdentity": {
+              "type": "object",
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                }
+              },
+              "required": ["keyId", "publicKey"],
+              "additionalProperties": true
+            },
+            "endpoint": {
+              "type": "object",
+              "properties": {
+                "httpBaseUrl": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "wsBaseUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": ["httpBaseUrl", "wsBaseUrl"],
+              "additionalProperties": true
+            },
+            "bindingId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "serviceId": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+            },
+            "owner": {
+              "type": "object",
+              "properties": {
+                "issuer": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "subject": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              },
+              "required": ["issuer", "subject"],
+              "additionalProperties": true
+            },
+            "serviceIdentity": {
+              "type": "object",
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                }
+              },
+              "required": ["keyId", "publicKey"],
+              "additionalProperties": true
+            },
+            "hostTunnelUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": [
+            "environmentId",
+            "label",
+            "hostIdentity",
+            "endpoint",
+            "bindingId",
+            "serviceId",
+            "owner",
+            "serviceIdentity"
+          ],
+          "additionalProperties": true
+        },
+        "transactionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "required": ["iss", "aud", "jti", "iat", "exp", "binding", "transactionId"],
+      "additionalProperties": true
+    },
+    "KodeConnectLinkChallengeRequest": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "hostIdentity": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+            }
+          },
+          "required": ["keyId", "publicKey"],
+          "additionalProperties": true
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        },
+        "transactionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "required": ["environmentId", "label", "hostIdentity", "transactionId"],
+      "additionalProperties": true
+    },
+    "KodeConnectLinkCompletion": {
+      "type": "object",
+      "properties": {
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "proof": {
+          "type": "string",
+          "maxLength": 16384,
+          "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": ["bindingId", "proof"],
+      "additionalProperties": true
+    },
+    "KodeConnectLinkState": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "type": "object",
+          "properties": {
+            "environmentId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "hostIdentity": {
+              "type": "object",
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                }
+              },
+              "required": ["keyId", "publicKey"],
+              "additionalProperties": true
+            },
+            "endpoint": {
+              "type": "object",
+              "properties": {
+                "httpBaseUrl": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "wsBaseUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": ["httpBaseUrl", "wsBaseUrl"],
+              "additionalProperties": true
+            },
+            "bindingId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "serviceId": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^/?#\\s]+$"
+            },
+            "owner": {
+              "type": "object",
+              "properties": {
+                "issuer": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^?#\\s]+$"
+                },
+                "subject": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              },
+              "required": ["issuer", "subject"],
+              "additionalProperties": true
+            },
+            "serviceIdentity": {
+              "type": "object",
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                }
+              },
+              "required": ["keyId", "publicKey"],
+              "additionalProperties": true
+            },
+            "hostTunnelUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": [
+            "environmentId",
+            "label",
+            "hostIdentity",
+            "endpoint",
+            "bindingId",
+            "serviceId",
+            "owner",
+            "serviceIdentity"
+          ],
+          "additionalProperties": true
+        },
+        "state": {
+          "type": "string",
+          "enum": ["pending", "active", "revoked"]
+        },
+        "revocations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "revocationId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": ["device"]
+                      },
+                      "clientKeyThumbprint": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{43}$"
+                      }
+                    },
+                    "required": ["kind", "clientKeyThumbprint"],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": ["account"]
+                      }
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": ["binding"]
+                      }
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "bindingId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["pending", "confirmed"]
+              }
+            },
+            "required": ["revocationId", "target", "bindingId", "status"],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": ["binding", "state", "revocations"],
+      "additionalProperties": true
+    },
+    "KodeConnectMintGrant": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "hostKeyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        },
+        "credential": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "expiresAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+        },
+        "grantNotAfter": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+        }
+      },
+      "required": [
+        "environmentId",
+        "bindingId",
+        "hostKeyId",
+        "endpoint",
+        "credential",
+        "expiresAt",
+        "grantNotAfter"
+      ],
+      "additionalProperties": true
+    },
+    "KodeConnectOrigin": {
+      "type": "string",
+      "pattern": "^https:\\/\\/[^/?#\\s]+$"
+    },
+    "KodeConnectOwner": {
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "pattern": "^https:\\/\\/[^?#\\s]+$"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": ["issuer", "subject"],
+      "additionalProperties": true
+    },
+    "KodeConnectProblem": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "required": ["type", "title", "status", "code"],
+      "additionalProperties": true
+    },
+    "KodeConnectProblemCode": {
+      "type": "string",
+      "enum": [
+        "invalid_request",
+        "invalid_token",
+        "invalid_dpop_proof",
+        "use_dpop_nonce",
+        "insufficient_scope",
+        "environment_access_denied",
+        "not_found",
+        "binding_conflict",
+        "identity_conflict",
+        "snapshot_expired",
+        "proof_replayed",
+        "device_revoked",
+        "connect_disabled",
+        "rate_limited",
+        "host_unreachable",
+        "service_unavailable"
+      ]
+    },
+    "KodeConnectProofEnvelope": {
+      "type": "object",
+      "properties": {
+        "proof": {
+          "type": "string",
+          "maxLength": 16384,
+          "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": ["proof"],
+      "additionalProperties": true
+    },
+    "KodeConnectRequest": {
+      "type": "object",
+      "properties": {
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "required": ["bindingId", "nonce"],
+      "additionalProperties": true
+    },
+    "KodeConnectRevocation": {
+      "type": "object",
+      "properties": {
+        "revocationId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["device"]
+                },
+                "clientKeyThumbprint": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              },
+              "required": ["kind", "clientKeyThumbprint"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["account"]
+                }
+              },
+              "required": ["kind"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["binding"]
+                }
+              },
+              "required": ["kind"],
+              "additionalProperties": true
+            }
+          ]
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed"]
+        }
+      },
+      "required": ["revocationId", "target", "bindingId", "status"],
+      "additionalProperties": true
+    },
+    "KodeConnectRevocationRequest": {
+      "type": "object",
+      "properties": {
+        "revocationId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["device"]
+                },
+                "clientKeyThumbprint": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              },
+              "required": ["kind", "clientKeyThumbprint"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["account"]
+                }
+              },
+              "required": ["kind"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["binding"]
+                }
+              },
+              "required": ["kind"],
+              "additionalProperties": true
+            }
+          ]
+        }
+      },
+      "required": ["revocationId", "target"],
+      "additionalProperties": true
+    },
+    "KodeConnectRevocationTarget": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["device"]
+            },
+            "clientKeyThumbprint": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          },
+          "required": ["kind", "clientKeyThumbprint"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["account"]
+            }
+          },
+          "required": ["kind"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["binding"]
+            }
+          },
+          "required": ["kind"],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "KodeConnectSession": {
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "pattern": "^https:\\/\\/[^?#\\s]+$"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "serviceId": {
+          "type": "string",
+          "pattern": "^https:\\/\\/[^/?#\\s]+$"
+        },
+        "clientKeyThumbprint": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "expiresAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+        }
+      },
+      "required": ["issuer", "subject", "serviceId", "clientKeyThumbprint", "scopes", "expiresAt"],
+      "additionalProperties": true
+    },
+    "KodeConnectSigningIdentity": {
+      "type": "object",
+      "properties": {
+        "keyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "publicKey": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+        }
+      },
+      "required": ["keyId", "publicKey"],
+      "additionalProperties": true
+    },
+    "KodeConnectStatus": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "hostIdentity": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+            }
+          },
+          "required": ["keyId", "publicKey"],
+          "additionalProperties": true
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "checkedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "environmentId",
+        "label",
+        "hostIdentity",
+        "endpoint",
+        "bindingId",
+        "status",
+        "checkedAt"
+      ],
+      "additionalProperties": true
+    }
+  }
+}

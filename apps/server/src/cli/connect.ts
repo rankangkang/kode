@@ -56,6 +56,8 @@ import {
 } from "../serverRuntimeState.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as RunningServer from "./runningServer.ts";
+import * as KodeConnectCli from "./kodeConnect.ts";
+import { hasLiveKodeConnectBinding } from "../cloud/kodeConnectBindingState.ts";
 import { resolveHostCliHint } from "./invocation.ts";
 import * as CliService from "./service.ts";
 
@@ -577,6 +579,12 @@ const linkEnvironmentForConnect = Effect.fn("cloud.cli.link_environment")(functi
   /** For `kode up`, where the user already chose T3 Connect: install it quietly, without asking. */
   readonly installRelayClient?: boolean;
 }) {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  if (yield* hasLiveKodeConnectBinding(secrets))
+    return yield* new CliTokenManager.CloudCliAuthorizationError({
+      cause:
+        "Unlink the current Kode Connect V1 binding (t3 connect unlink-v1) before linking T3 Connect.",
+    });
   const publishOnly = options.publishOnly ?? false;
   if (!publishOnly) {
     const relayClient = yield* RelayClient.RelayClient;
@@ -821,7 +829,101 @@ const connectLogoutCommand = Command.make("logout", {
   ),
 );
 
+const v1LoginFlags = {
+  headless: Flag.Boolean("headless").pipe(
+    Flag.withDescription(
+      "Print the browser URL; requires --owner. Uses a local loopback or explicitly forwarded callback, not device code.",
+    ),
+    Flag.withDefault(false),
+  ),
+  owner: Flag.String("owner").pipe(
+    Flag.withDescription("Expected account subject."),
+    Flag.optional,
+  ),
+  callbackPort: Flag.Int("callback-port").pipe(
+    Flag.withDescription("Registered loopback port; 0 chooses a free port."),
+    Flag.withDefault(0),
+  ),
+};
+const v1Discovery = Command.make("discover-v1", {
+  ...projectLocationFlags,
+  service: Flag.String("service"),
+}).pipe(
+  Command.withDescription("Review a V1 service's origin, issuer and signing identity."),
+  Command.withHandler((flags) =>
+    runCloudCommand(
+      flags,
+      KodeConnectCli.discover(flags.service).pipe(
+        Effect.tap((service) =>
+          Console.log(
+            JSON.stringify(
+              {
+                serviceId: service.discovery.serviceId,
+                issuer: service.version.authentication.issuer,
+                signingKey: service.discovery.signingIdentity.keyId,
+              },
+              null,
+              2,
+            ),
+          ),
+        ),
+        Effect.provide(KodeConnectCli.cryptoLayer),
+      ),
+    ),
+  ),
+);
+const v1Link = Command.make("link-v1", {
+  ...projectLocationFlags,
+  ...v1LoginFlags,
+  service: Flag.String("service"),
+  serviceKey: Flag.String("service-key"),
+  endpoint: Flag.optional(Flag.String("endpoint")),
+  label: Flag.String("label"),
+}).pipe(
+  Command.withDescription("Link this running host to a confirmed Kode Connect V1 service."),
+  Command.withHandler((flags) =>
+    runCloudCommand(
+      flags,
+      requireConnectAllowed.pipe(
+        Effect.andThen(KodeConnectCli.link(flags)),
+        Effect.provide(KodeConnectCli.cryptoLayer),
+      ),
+    ),
+  ),
+);
+const v1Status = Command.make("status-v1", { ...projectLocationFlags }).pipe(
+  Command.withDescription("Show this host's Kode Connect V1 binding and official link state."),
+  Command.withHandler((flags) =>
+    runCloudCommand(
+      flags,
+      KodeConnectCli.status.pipe(
+        Effect.flatMap((status) => Console.log(JSON.stringify(status, null, 2))),
+      ),
+      { quietLogs: true },
+    ),
+  ),
+);
+const v1Unlink = Command.make("unlink-v1", {
+  ...projectLocationFlags,
+  ...v1LoginFlags,
+  remote: Flag.Boolean("remote").pipe(
+    Flag.withDescription("Also confirm remote unlink with the binding's owner account."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription(
+    "Revoke the current V1 host binding locally, even if Connect is offline.",
+  ),
+  Command.withHandler((flags) =>
+    runCloudCommand(
+      flags,
+      KodeConnectCli.unlink(flags).pipe(Effect.provide(KodeConnectCli.cryptoLayer)),
+    ),
+  ),
+);
+
 // `kode connect` itself is `kode up --connect`, in up.ts.
+export const kodeConnectSubcommands = [v1Discovery, v1Link, v1Status, v1Unlink] as const;
 export const connectSubcommands = [
   connectLoginCommand,
   connectLinkCommand,
@@ -829,4 +931,5 @@ export const connectSubcommands = [
   connectStatusCommand,
   connectUnlinkCommand,
   connectLogoutCommand,
+  ...kodeConnectSubcommands,
 ] as const;

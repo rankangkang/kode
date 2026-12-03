@@ -316,8 +316,9 @@ function useFleetGraph() {
       routes: connectionRoutes(environment.entry).map((route) => ({
         id: connectionRouteId(route.target),
         kind: connectionRouteKind(route),
-        ...(connectionRouteKind(route) === "tailnet" &&
-        routeHttpBaseUrl(route)?.startsWith("https:") === true
+        ...(route.target._tag === "KodeConnectConnectionTarget" ||
+        (connectionRouteKind(route) === "tailnet" &&
+          routeHttpBaseUrl(route)?.startsWith("https:") === true)
           ? { label: connectionRouteLabelText(route, m) }
           : {}),
       })),
