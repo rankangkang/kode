@@ -109,6 +109,8 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
+import * as ReversePeerRegistry from "./peer/ReversePeerRegistry.ts";
+import * as ReversePeerHttp from "./peer/reversePeerHttp.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
@@ -938,6 +940,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    ReversePeerHttp.routeLayer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -999,7 +1002,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
-  Layer.provide(layerServerSettings),
+  Layer.provide(Layer.merge(ReversePeerRegistry.layer, layerServerSettings)),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ReaderLanguageServers.layer.pipe(Layer.provide(layerServerSettings))),

@@ -34,6 +34,132 @@ const decodeCdpMessage = Schema.decodeUnknownSync(
 );
 const key = { threadId: "thread-1", tabId: "tab-1" };
 
+it.effect("revokes a remote tab locally and keeps CDP off the backend's local pipe", () =>
+  Effect.gen(function* () {
+    const created = yield* Queue.unbounded<FakeSocket>();
+    const frames = yield* Queue.unbounded<DesktopBrowserEvent>();
+    class FakeSocket extends EventTarget {
+      static OPEN = 1;
+      readyState = 0;
+      bufferedAmount = 0;
+      constructor(_url: string) {
+        super();
+        Queue.offerUnsafe(created, this);
+      }
+      send(data: string) {
+        Queue.offerUnsafe(frames, decodeEvent(data));
+      }
+      close() {
+        this.readyState = 3;
+        this.dispatchEvent(new Event("close"));
+      }
+      open() {
+        this.readyState = 1;
+        this.dispatchEvent(new Event("open"));
+      }
+      receive(data: string) {
+        this.dispatchEvent(new MessageEvent("message", { data }));
+      }
+    }
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.stubGlobal("WebSocket", FakeSocket)),
+      () => Effect.sync(() => vi.unstubAllGlobals()),
+    );
+    const host = yield* DesktopBrowserHost.make;
+    const target = makeDebuggee();
+    let allowed = true;
+    host.attach(key, { ...target.tab, remoteAllowed: () => allowed });
+    const run = yield* host
+      .connectRemote(key, "wss://host/api/preview-stream/desktop?threadId=thread-1&tabId=tab-1")
+      .pipe(Effect.scoped, Effect.forkChild);
+    const socket = yield* Queue.take(created);
+    socket.open();
+    expect((yield* Queue.take(frames)).type).toBe("attached");
+    expect((yield* Queue.take(frames)).type).toBe("shown");
+    // A new local backend subscriber must leave the remote tab's relay alone.
+    const local = yield* host.events.pipe(Stream.runDrain, Effect.forkChild);
+    socket.receive(
+      encodeJson({
+        type: "cdp",
+        ...key,
+        message: encodeJson({ id: 1, method: "Browser.getVersion" }),
+      }),
+    );
+    const reply = yield* Queue.take(frames);
+    expect(reply.type).toBe("cdp");
+    if (reply.type === "cdp")
+      expect(JSON.parse(reply.message)).toMatchObject({ id: 1, result: { product: "Electron" } });
+    socket.receive(
+      encodeJson({
+        type: "cdp",
+        ...key,
+        message: encodeJson({ id: 2, method: "Target.setAutoAttach" }),
+      }),
+    );
+    yield* Queue.take(frames);
+    yield* Queue.take(frames);
+    socket.receive(
+      encodeJson({
+        type: "cdp",
+        ...key,
+        message: encodeJson({
+          id: 3,
+          method: "Browser.setDownloadBehavior",
+          params: { behavior: "allow", downloadPath: "/remote/downloads", eventsEnabled: true },
+        }),
+      }),
+    );
+    yield* Queue.take(frames);
+    target.emit("Page.downloadProgress", {
+      guid: "download",
+      state: "completed",
+      filePath: "/Users/local/Downloads/private.txt",
+    });
+    const progress = yield* Queue.take(frames);
+    expect(progress.type).toBe("cdp");
+    if (progress.type === "cdp") {
+      expect(progress.message).toContain("Browser.downloadProgress");
+      expect(progress.message).not.toContain("filePath");
+      expect(progress.message).not.toContain("/Users/local");
+    }
+    for (const method of ["DOM.setFileInputFiles", "Network.getAllCookies", "Browser.close"]) {
+      socket.receive(
+        encodeJson({
+          type: "cdp",
+          ...key,
+          message: encodeJson({
+            id: 10,
+            method,
+            params: { files: ["/remote/path"] },
+            sessionId: "t3-preview-page",
+          }),
+        }),
+      );
+      const denied = yield* Queue.take(frames);
+      expect(denied.type).toBe("cdp");
+      if (denied.type === "cdp")
+        expect(decodeCdpError(denied.message).error?.message).toContain("unavailable");
+      expect(target.methods).not.toContain(method);
+    }
+    allowed = false;
+    socket.receive(
+      encodeJson({
+        type: "cdp",
+        ...key,
+        message: encodeJson({
+          id: 2,
+          method: "Runtime.evaluate",
+          params: { expression: "submit()" },
+        }),
+      }),
+    );
+    yield* Fiber.join(run);
+    expect(socket.readyState).toBe(3);
+    expect(target.methods).not.toContain("Runtime.evaluate");
+    yield* Fiber.interrupt(local);
+  }).pipe(Effect.scoped),
+);
+
 /** A host whose client already draws `key` at full detail, so its screenshots go out at once. */
 const makeDrawnHost = Effect.tap(DesktopBrowserHost.make, (host) =>
   Effect.sync(() => host.setCaptureDrawn(key, true)),

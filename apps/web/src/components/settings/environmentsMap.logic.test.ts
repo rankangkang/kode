@@ -485,6 +485,15 @@ describe("fleetLinkOffer", () => {
         target: { kind: "machine", environmentId: id(target) },
       });
     }
+    const reverseGraph = build([
+      environment("vps", [], { reversePeerHost: true }),
+      environment("mac", [], { hasLinkAddress: false, reversePeerTarget: true }),
+    ]);
+    expect(fleetLinkOffer(reverseGraph, node("vps"), node("mac"))).toMatchObject({
+      kind: "link",
+      path: "code-less",
+      target: { kind: "machine", environmentId: id("mac") },
+    });
   });
 
   it("links to a machine known only through a link by its address, with a code", () => {

@@ -6,6 +6,9 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
+import * as Exit from "effect/Exit";
 import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
@@ -17,6 +20,75 @@ vi.mock("node:net", () => ({
     destroy() {}
   },
 }));
+
+it.effect("binds remote desktop messages to one tab and disconnects when its lease ends", () =>
+  Effect.gen(function* () {
+    const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+    const key = { threadId: "thread-1", tabId: "tab-1" };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const connection = Option.getOrThrow(yield* channel.connectRemote(key, "desktop-1"));
+        expect(Option.isNone(yield* channel.connectRemote(key, "desktop-2"))).toBe(true);
+        yield* connection.receive({ type: "attached", threadId: "other", tabId: key.tabId });
+        expect(yield* channel.isAttached(key)).toBe(false);
+        yield* connection.receive({ type: "attached", ...key });
+        expect(yield* channel.isAttached(key)).toBe(true);
+        expect(channel.remoteAccess(key)).toEqual({ hostId: "desktop-1", state: "available" });
+        yield* channel.pointer(key, { phase: "click", x: 1, y: 2 });
+        expect(yield* Queue.take(connection.commands)).toMatchObject({ type: "pointer", ...key });
+      }),
+    );
+    expect(yield* channel.isAttached(key)).toBe(false);
+    expect(channel.remoteAccess(key)).toEqual({ hostId: "desktop-1", state: "disconnected" });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      DesktopBrowserChannel.layer.pipe(
+        Layer.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "remote-desktop-channel-" }).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+it.effect("ignores stale messages after a desktop reconnects", () =>
+  Effect.gen(function* () {
+    const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+    const key = { threadId: "thread", tabId: "tab" };
+    const lease = yield* Scope.make();
+    const first = Option.getOrThrow(
+      yield* channel.connectRemote(key, "first").pipe(Effect.provideService(Scope.Scope, lease)),
+    );
+    yield* first.receive({ type: "attached", ...key });
+    const endpointScope = yield* Scope.make();
+    yield* channel.endpoint(key).pipe(Effect.provideService(Scope.Scope, endpointScope));
+    yield* Scope.close(lease, Exit.void);
+    const second = Option.getOrThrow(yield* channel.connectRemote(key, "second"));
+    yield* second.receive({ type: "attached", ...key });
+    yield* Scope.close(endpointScope, Exit.void);
+    yield* channel.pointer(key, { phase: "move", x: 1, y: 2 });
+    expect((yield* Queue.take(second.commands)).type).toBe("pointer");
+    yield* first.receive({ type: "detached", ...key });
+    expect(yield* channel.isAttached(key)).toBe(true);
+    expect(channel.remoteAccess(key)?.hostId).toBe("second");
+    yield* second.receive({ type: "detached", ...key });
+    expect(channel.remoteAccess(key)?.state).toBe("human_controlled");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      DesktopBrowserChannel.layer.pipe(
+        Layer.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "desktop-stale-" }).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
 
 it.effect("protects unknown desktop visibility until an explicit hidden report arrives", () =>
   Effect.gen(function* () {

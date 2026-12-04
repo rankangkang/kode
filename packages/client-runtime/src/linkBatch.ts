@@ -60,7 +60,7 @@ export const linkBatchCandidates = (
             ? "not_connected"
             : !writable.has(machine.environmentId)
               ? "no_access"
-              : machine.urls.length === 0
+              : machine.urls.length === 0 && !machine.viaReverseTunnel
                 ? "no_address"
                 : null,
   }));
@@ -118,6 +118,7 @@ export const linkBackOffer = (input: {
     /** The client's session there may create pairing codes: `access:write`. */
     readonly writable: boolean;
     readonly urls: ReadonlyArray<string>;
+    readonly viaReverseTunnel?: boolean;
   };
 }): LinkBackOffer => {
   const { target, source } = input;
@@ -125,7 +126,8 @@ export const linkBackOffer = (input: {
   if (!target.offersLinks) return { kind: "blocked", reason: "target_links_off" };
   if (!target.writable) return { kind: "blocked", reason: "target_no_access" };
   if (!source.writable) return { kind: "blocked", reason: "source_no_access" };
-  if (source.urls.length === 0) return { kind: "blocked", reason: "source_no_address" };
+  if (source.urls.length === 0 && !source.viaReverseTunnel)
+    return { kind: "blocked", reason: "source_no_address" };
   // Unknown or already there: offering it could replace a working token.
   if (
     target.links === null ||
@@ -212,7 +214,7 @@ const linkFailure = (failure: unknown): LinkAttemptOutcome & { readonly kind: "f
   return { kind: "failed", failure: "other", detail: null };
 };
 
-type BatchMachine = Pick<LinkableMachine, "environmentId" | "label" | "urls">;
+type BatchMachine = Pick<LinkableMachine, "environmentId" | "label" | "urls" | "viaReverseTunnel">;
 
 type MintPairingCode = (
   environmentId: EnvironmentId,
@@ -230,13 +232,15 @@ export async function linkWithMintedCode(input: {
   readonly link: (input: PeerLinkCreateInput) => Promise<Result.Result<unknown, unknown>>;
 }): Promise<LinkAttemptOutcome> {
   const { machine } = input;
-  const [url, ...alternateUrls] = machine.urls;
-  if (url === undefined) return { kind: "failed", failure: "unreachable", detail: null };
+  const [url, ...alternateUrls] = machine.viaReverseTunnel ? [] : machine.urls;
+  if (url === undefined && !machine.viaReverseTunnel)
+    return { kind: "failed", failure: "unreachable", detail: null };
   try {
     const minted = await input.mint(machine.environmentId, input.access);
     if (Result.isFailure(minted)) return { kind: "failed", failure: "no_code", detail: null };
     const linked = await input.link({
-      url,
+      ...(url === undefined ? {} : { url }),
+      ...(machine.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
       ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
       expectedEnvironmentId: machine.environmentId,
       expectedLabel: machine.label,
@@ -265,7 +269,7 @@ export async function runLinkBatch(input: {
    * the link on that machine. A failure here is reported beside the link it follows.
    */
   readonly back?: {
-    readonly source: BatchMachine;
+    readonly source: (targetId: EnvironmentId) => BatchMachine;
     readonly targets: ReadonlySet<EnvironmentId>;
     readonly link: (
       environmentId: EnvironmentId,
@@ -284,7 +288,7 @@ export async function runLinkBatch(input: {
     return {
       kind: "linked",
       back: await linkWithMintedCode({
-        machine: back.source,
+        machine: back.source(machine.environmentId),
         access,
         mint,
         link: (create) => back.link(machine.environmentId, create),

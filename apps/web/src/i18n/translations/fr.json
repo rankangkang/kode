@@ -13291,6 +13291,10 @@
   "41ac21fdaa637d6d": "L’annotation a été conservée sans la capture d’écran.",
   "9549a160004549ab": "La page ne s’est pas chargée. La sélection est indisponible tant que la page n’est pas affichée",
   "770d6036de8dbcb7": "Cet onglet est ouvert dans l’app desktop T3 Code.",
+  "fd031bd21a14c517": "Autoriser les agents de cette conversation à lire et utiliser ses onglets sur cet appareil. Interagir avec la page suspend le partage.",
+  "c2960843360d0550": "Impossible de modifier le partage du navigateur",
+  "339354144e3f5b33": "Suspendre l’accès de l’agent",
+  "515174d2baa7d4ef": "Partager avec l’agent",
   "f106196e1bc1a00a": "Impossible de détacher l’aperçu",
   "0e3e43dd1a4b9723": "Aperçu flottant du navigateur",
   "8e68e7854bab1b9f": "Fermer l’aperçu détaché",
@@ -16540,6 +16544,13 @@
     " min. Les agents en cours s’arrêtent au redémarrage."
   ],
   "c56b618d212bf018": "Redémarrer et récupérer",
+  "d0afe6d4bffed42c": "Canaux de bureau",
+  "795d6d20d4777405": ["Canal de bureau · ", ["name"]],
+  "f73b7d3b7f982908": "Connecté. Les agents de cet environnement peuvent accéder à cet ordinateur via votre application de bureau.",
+  "8f7a0964642b5f59": "Hors ligne. Reconnectez cette application de bureau à l’environnement distant.",
+  "8586e147df5e7f39": "Cet ordinateur connectera les agents à cette machine tant que l'application est ouverte. Les environnements liés seront activés ici. Vous pouvez désactiver le canal de bureau dans Paramètres → Environnements.",
+  "26d92ee3ec45c999": "Désactiver le canal",
+  "81015763467894e8": "Impossible de désactiver le canal de bureau. Réessayez.",
   "2f712bd044f73b7d": "Vérification des environnements…",
   "3da1c6c4ef6f1238": [["failed"], " sur ", ["total"], " en échec"],
   "9687446be04c134d": "Vérifications de connexion réussies",
@@ -17008,6 +17019,7 @@
       }
     ]
   ],
+  "4871790a906bb3d9": "Via le canal de bureau",
   "373403872e2cdd1e": ["Expire le ", ["date"]],
   "ed8940c1a077d62a": [
     [
@@ -17093,6 +17105,7 @@
       }
     ]
   ],
+  "76d72621f2af8f32": "Via le canal de bureau",
   "fef2638aa5e797f4": "Afficher l’erreur complète",
   "66900542779613c5": ["« ", ["font"], " » n’est pas à chasse fixe"],
   "dda62607690bac8e": "Le code et le terminal nécessitent une police à chasse fixe, la police actuelle a donc été conservée.",

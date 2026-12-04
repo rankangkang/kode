@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../config.ts";
+import * as ServerBrowser from "../../../preview/ServerBrowser.ts";
 import * as Preview from "../../../preview/Manager.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -66,6 +67,7 @@ it.effect.each([
         Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       ),
       Layer.succeed(Preview.PreviewManager, manager),
+      Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined }),
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
       McpToolAccessTestkit.liveThreadsLayer,
       Layer.mock(ServerSettings.ServerSettingsService)({

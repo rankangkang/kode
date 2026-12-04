@@ -39,6 +39,7 @@ import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassifi
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ReversePeerRegistry from "./ReversePeerRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 const PeerHttpApi = HttpApi.make(EnvironmentHttpApi.identifier)
@@ -80,6 +81,7 @@ export interface ResolvedPeerLink {
   /** The first address that answered as this peer. */
   readonly url: string;
   readonly token: string;
+  readonly httpClient: HttpClient.HttpClient;
   /** What the peer said it can do when it answered. */
   readonly capabilities: ExecutionEnvironmentCapabilities;
 }
@@ -148,6 +150,7 @@ interface PeerLinkRow {
   readonly last_reached_at: string | null;
   readonly last_error: string | null;
   readonly fenced: number;
+  readonly reverse_tunnel: number;
 }
 
 const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -248,6 +251,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const httpClient = yield* HttpClient.HttpClient;
+  const reverse = yield* ReversePeerRegistry.ReversePeerRegistry;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
@@ -268,15 +272,15 @@ const make = Effect.gen(function* () {
     Effect.provideService(response, FetchHttpClient.RequestInit, { redirect: "manual" }),
   );
 
-  const clientFor = (origin: string) =>
+  const clientFor = (origin: string, transport = peerHttpClient) =>
     HttpApiClient.make(PeerHttpApi, { baseUrl: origin }).pipe(
-      Effect.provideService(HttpClient.HttpClient, peerHttpClient),
+      Effect.provideService(HttpClient.HttpClient, transport),
     );
 
   /** The environment answering at `origin`, or why nothing there answers as T3 Code. */
-  const probe = (origin: string) => {
+  const probe = (origin: string, transport = peerHttpClient) => {
     const timeout = probeTimeout(origin);
-    return clientFor(origin).pipe(
+    return clientFor(origin, transport).pipe(
       Effect.flatMap((client) => client.metadata.descriptor()),
       // A brief network drop must not list a live peer as down; the timeout still bounds both tries.
       Effect.retry({
@@ -304,6 +308,7 @@ const make = Effect.gen(function* () {
       environmentId: EnvironmentId.make(row.environment_id),
       label: row.label,
       urls: yield* decodeUrls(row.urls_json),
+      viaReverseTunnel: row.reverse_tunnel === 1,
       access: yield* decodeAccess(row.access),
       linkedAt: DateTime.makeUnsafe(row.linked_at),
       // Its token predates link fencing, so the peer would not fence its work:
@@ -329,8 +334,13 @@ const make = Effect.gen(function* () {
 
   /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
   const signIn = Effect.fn("PeerLinks.signIn")(
-    function* (origin: string, input: PeerLinkCreateInput, clientName: string) {
-      const client = yield* clientFor(origin);
+    function* (
+      origin: string,
+      input: PeerLinkCreateInput,
+      clientName: string,
+      transport: HttpClient.HttpClient,
+    ) {
+      const client = yield* clientFor(origin, transport);
       // Only the peer's own refusals are rejections. A dropped connection or
       // an answer this version cannot read is classified below.
       const registered = yield* client.mcpOAuth
@@ -357,7 +367,8 @@ const make = Effect.gen(function* () {
         yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier)).pipe(Effect.orDie),
       );
       const state = Base64Url.encode(yield* random.randomBytes(16));
-      const resource = `${origin}/mcp`;
+      // The desktop rewrites Host to its backend; OAuth infers the resource there.
+      const resource = input.viaReverseTunnel ? {} : { resource: `${origin}/mcp` };
       const decided = yield* client.mcpOAuth
         .decision({
           headers: {},
@@ -369,7 +380,7 @@ const make = Effect.gen(function* () {
               code_challenge: challenge,
               code_challenge_method: "S256",
               state: Redacted.make(state),
-              resource,
+              ...resource,
             },
             decision: { _tag: "pairing-code", access: input.access, code: input.pairingCode },
           },
@@ -406,7 +417,7 @@ const make = Effect.gen(function* () {
             redirect_uri: LINK_REDIRECT_URI,
             client_id: registered.client_id,
             code_verifier: Redacted.make(verifier),
-            resource,
+            ...resource,
           },
         })
         .pipe(
@@ -514,17 +525,44 @@ const make = Effect.gen(function* () {
     if (!(yield* enabled)) {
       return yield* new PeerLinkError({ reason: "disabled", message: LINKED_ENVIRONMENTS_OFF });
     }
-    const urls = [input.url, ...(input.alternateUrls ?? [])];
-    // The user picked a machine: link through the addresses that answer as
-    // it, so one that now answers as another never receives the pairing code.
-    const { primary, peer, origins } =
-      input.expectedEnvironmentId === undefined
-        ? yield* answeringAt(urls)
-        : yield* answeringAs(
-            urls,
-            input.expectedEnvironmentId,
-            input.expectedLabel ?? input.expectedEnvironmentId,
-          );
+    const routing = yield* Effect.gen(function* () {
+      if (input.viaReverseTunnel) {
+        if (
+          input.expectedEnvironmentId === undefined ||
+          input.url !== undefined ||
+          (input.alternateUrls?.length ?? 0) > 0
+        ) {
+          return yield* new PeerLinkError({
+            reason: "unreachable",
+            message: "A desktop channel requires an environment id and no direct addresses.",
+          });
+        }
+        const route = yield* reverse.resolve(input.expectedEnvironmentId);
+        const peer = yield* probe(route.url, route.httpClient);
+        if (peer.environmentId !== input.expectedEnvironmentId)
+          return yield* new PeerLinkError({
+            reason: "unreachable",
+            message: "Another environment answered through the desktop channel.",
+          });
+        return { primary: route.url, peer, origins: [], transport: route.httpClient };
+      }
+      if (input.url === undefined)
+        return yield* new PeerLinkError({
+          reason: "unreachable",
+          message: "A direct link requires an address.",
+        });
+      const urls = [input.url, ...(input.alternateUrls ?? [])];
+      const found =
+        input.expectedEnvironmentId === undefined
+          ? yield* answeringAt(urls)
+          : yield* answeringAs(
+              urls,
+              input.expectedEnvironmentId,
+              input.expectedLabel ?? input.expectedEnvironmentId,
+            );
+      return { ...found, transport: peerHttpClient };
+    });
+    const { primary, peer, origins, transport } = routing;
     const row = yield* readRow(peer.environmentId);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
     const current =
@@ -557,12 +595,18 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a T3 Code version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
-    const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
+    const issued = yield* signIn(
+      primary,
+      input,
+      `${LINK_CLIENT_NAME_PREFIX}${self.label}`,
+      transport,
+    );
     const now = yield* DateTime.now;
     const linked: PeerLink = {
       environmentId: peer.environmentId,
       label: peer.label,
       urls: origins,
+      viaReverseTunnel: input.viaReverseTunnel === true,
       access: input.access,
       linkedAt: now,
       expiresAt: DateTime.add(now, { seconds: issued.expires_in }),
@@ -582,15 +626,16 @@ const make = Effect.gen(function* () {
       yield* sql`
         INSERT INTO peer_environment_links (
           environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
-          last_reached_at, last_error, fenced
+          last_reached_at, last_error, fenced, reverse_tunnel
         ) VALUES (
           ${linked.environmentId}, ${secretName}, ${linked.label}, ${urlsJson}, ${linked.access},
           ${DateTime.formatIso(linked.linkedAt)}, ${DateTime.formatIso(linked.expiresAt)},
-          ${DateTime.formatIso(now)}, NULL, 1
+          ${DateTime.formatIso(now)}, NULL, 1, ${linked.viaReverseTunnel ? 1 : 0}
         )
         ON CONFLICT (environment_id) DO UPDATE SET
           secret_name = excluded.secret_name,
           fenced = excluded.fenced,
+          reverse_tunnel = excluded.reverse_tunnel,
           label = excluded.label,
           urls_json = excluded.urls_json,
           access = excluded.access,
@@ -628,6 +673,16 @@ const make = Effect.gen(function* () {
     now: DateTime.Utc,
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
+    if (link.viaReverseTunnel) {
+      const answered = yield* reverse.resolve(link.environmentId).pipe(
+        Effect.flatMap((route) => probe(route.url, route.httpClient)),
+        Effect.timeout(LIST_PROBE_TIMEOUT),
+        Effect.option,
+      );
+      return Option.isSome(answered) && answered.value.environmentId === link.environmentId
+        ? { ...(yield* withLabel(link, answered.value.label)), status: "reachable" }
+        : { ...link, status: "unreachable" };
+    }
     // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
     const answered = yield* Effect.raceAll(
@@ -669,7 +724,22 @@ const make = Effect.gen(function* () {
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
-    function* (environmentId: EnvironmentId, urlsJson: string, token: string) {
+    function* (
+      environmentId: EnvironmentId,
+      urlsJson: string,
+      token: string,
+      viaReverseTunnel: boolean,
+    ) {
+      if (viaReverseTunnel) {
+        const route = yield* reverse.resolve(environmentId);
+        const peer = yield* probe(route.url, route.httpClient);
+        if (peer.environmentId !== environmentId) return false;
+        const client = yield* clientFor(route.url, route.httpClient);
+        yield* client.mcpOAuth
+          .revoke({ payload: { token: Redacted.make(token) } })
+          .pipe(Effect.timeout(LIST_PROBE_TIMEOUT));
+        return true;
+      }
       const urls = yield* decodeUrls(urlsJson);
       // A race over no addresses never settles.
       if (urls.length === 0) return false;
@@ -698,9 +768,13 @@ const make = Effect.gen(function* () {
 
   const unlink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
     function* (environmentId) {
-      const deleted = yield* sql<{ secret_name: string; urls_json: string }>`
+      const deleted = yield* sql<{
+        secret_name: string;
+        urls_json: string;
+        reverse_tunnel: number;
+      }>`
         DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
-        RETURNING secret_name, urls_json
+        RETURNING secret_name, urls_json, reverse_tunnel
       `.pipe(Effect.catch(failStorage));
       let endedThere = false;
       for (const row of deleted) {
@@ -720,9 +794,11 @@ const make = Effect.gen(function* () {
             environmentId,
             row.urls_json,
             new TextDecoder().decode(token.value),
+            row.reverse_tunnel === 1,
           );
         }
       }
+      if (deleted.some((row) => row.reverse_tunnel === 1)) yield* reverse.forget(environmentId);
       return { removed: deleted.length > 0, endedThere };
     },
   );
@@ -754,17 +830,26 @@ const make = Effect.gen(function* () {
       // The token goes only to an address that still answers as this peer,
       // so one that now answers as another machine never receives it. The
       // addresses race, so a silent one never delays one that answers.
+      const reversed = link.viaReverseTunnel ? yield* reverse.resolve(environmentId) : undefined;
       const answered =
-        link.urls.length === 0
-          ? Option.none()
-          : yield* Effect.raceAll(
-              link.urls.map((url) =>
-                answersAs(url, environmentId).pipe(
-                  Effect.flatMap(Effect.fromOption),
-                  Effect.map((peer) => ({ url, peer })),
-                ),
+        reversed !== undefined
+          ? yield* probe(reversed.url, reversed.httpClient).pipe(
+              Effect.map((peer) =>
+                peer.environmentId === environmentId
+                  ? Option.some({ url: reversed.url, peer })
+                  : Option.none(),
               ),
-            ).pipe(Effect.option);
+            )
+          : link.urls.length === 0
+            ? Option.none()
+            : yield* Effect.raceAll(
+                link.urls.map((url) =>
+                  answersAs(url, environmentId).pipe(
+                    Effect.flatMap(Effect.fromOption),
+                    Effect.map((peer) => ({ url, peer })),
+                  ),
+                ),
+              ).pipe(Effect.option);
       if (Option.isNone(answered)) {
         return yield* new PeerLinkError({
           reason: "unreachable",
@@ -785,6 +870,7 @@ const make = Effect.gen(function* () {
         url,
         token: new TextDecoder().decode(stored.value),
         capabilities: peer.capabilities,
+        httpClient: reversed?.httpClient ?? peerHttpClient,
       };
     },
   );

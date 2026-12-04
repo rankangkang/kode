@@ -380,6 +380,17 @@ export type ProfileReporter = (input: PreviewReportProfilesInput) => Effect.Effe
 export class ServerBrowser extends Context.Service<
   ServerBrowser,
   {
+    readonly desktopAccess: DesktopBrowserChannel.DesktopBrowserChannel["Service"]["remoteAccess"];
+    readonly connectDesktopRelay: (
+      key: DesktopBrowserChannel.DesktopTabKey,
+      hostId: string,
+    ) => Effect.Effect<
+      Effect.Success<
+        ReturnType<DesktopBrowserChannel.DesktopBrowserChannel["Service"]["connectRemote"]>
+      >,
+      ServerBrowserTabNotFoundError,
+      Scope.Scope
+    >;
     readonly attachViewer: (input: {
       readonly threadId: string;
       readonly tabId: string;
@@ -829,7 +840,7 @@ const make = Effect.gen(function* () {
       if (tab.isolatedContext) await tab.page.context().close().catch(constVoid);
       const { sessions } = await runPromise(manager.list({ threadId: tab.threadId }));
       const snapshot = sessions.find(
-        (session) => session.tabId === tab.tabId && session.runtime === "server",
+        (session) => session.tabId === tab.tabId && isAutomatable(session),
       );
       if (!snapshot) {
         throw new ServerBrowserTabNotFoundError({ threadId: tab.threadId, tabId: tab.tabId });
@@ -1280,8 +1291,11 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const isAutomatable = (snapshot: PreviewSessionSnapshot) =>
+    snapshot.runtime === "server" || desktopChannel.remoteAccess(snapshot)?.state === "available";
   const desktopRenders = (snapshot: PreviewSessionSnapshot) =>
-    desktopChannel.available && !snapshot.headless
+    (desktopChannel.available || desktopChannel.remoteAccess(snapshot)?.state === "available") &&
+    !snapshot.headless
       ? runPromise(
           Effect.gen(function* () {
             const key = { threadId: snapshot.threadId, tabId: snapshot.tabId };
@@ -1305,7 +1319,10 @@ const make = Effect.gen(function* () {
           .endpoint({ threadId: snapshot.threadId, tabId: snapshot.tabId })
           .pipe(Scope.provide(scope)),
       );
-      const connected = await contexts.connectDesktopPage(endpoint);
+      const connected = await contexts.connectDesktopPage(
+        endpoint,
+        desktopChannel.remoteAccess(snapshot) === undefined,
+      );
       return {
         page: connected.page,
         close: async () => {
@@ -1344,6 +1361,12 @@ const make = Effect.gen(function* () {
       adopted === undefined && (await desktopRenders(snapshot))
         ? await connectDesktop(snapshot)
         : null;
+    if (snapshot.runtime !== "server" && !desktop) {
+      throw new ServerBrowserTabNotFoundError({
+        threadId: snapshot.threadId,
+        tabId: snapshot.tabId,
+      });
+    }
     if (desktop) opened.push(desktop.close);
     // Attaching over CDP emulates a light scheme; a tab on System follows the desktop's.
     if (desktop) await desktop.page.emulateMedia({ colorScheme: null });
@@ -1632,10 +1655,12 @@ const make = Effect.gen(function* () {
       };
       broadcastControl(tab);
     });
-    page.on("download", (download) => void saveDownload(tab, download));
     updateFileChooserInterception(tab);
-    // Popups become tabs and keep `window.opener`, so sign-in popups can report back.
-    page.on("popup", (popup) => void adoptPopup(tab, popup));
+    // A remote desktop owns its downloads and popups; this server has neither their disk nor their grants.
+    if (desktopChannel.remoteAccess(tab) === undefined) {
+      page.on("download", (download) => void saveDownload(tab, download));
+      page.on("popup", (popup) => void adoptPopup(tab, popup));
+    }
     const key = tabKey(tab.threadId, tab.tabId);
     if (closedPendingTabs.delete(key)) {
       if (desktop) {
@@ -2039,12 +2064,13 @@ const make = Effect.gen(function* () {
   };
 
   const findTab = Effect.fn("ServerBrowser.findTab")(function* (threadId: string, tabId: string) {
+    const remote = desktopChannel.remoteAccess({ threadId, tabId });
+    if (remote && remote.state !== "available")
+      return yield* new ServerBrowserTabNotFoundError({ threadId, tabId });
     const existing = tabs.get(tabKey(threadId, tabId));
     if (existing) return existing;
     const { sessions } = yield* manager.list({ threadId: ThreadId.make(threadId) });
-    const snapshot = sessions.find(
-      (session) => session.tabId === tabId && session.runtime === "server",
-    );
+    const snapshot = sessions.find((session) => session.tabId === tabId && isAutomatable(session));
     if (!snapshot) return yield* new ServerBrowserTabNotFoundError({ threadId, tabId });
     return yield* Effect.tryPromise({
       try: () => ensureTab(snapshot),
@@ -2815,9 +2841,33 @@ const make = Effect.gen(function* () {
       throw new BrowserControlInterrupted({
         message: "The agent session is missing. Reconnect the provider.",
       });
+    const remote =
+      request.tabId === undefined
+        ? undefined
+        : desktopChannel.remoteAccess({ threadId: request.threadId, tabId: request.tabId });
+    if (remote && remote.state !== "available")
+      throw new ServerBrowserPage.ServerBrowserOperationError({
+        tag: "PreviewAutomationUnsupportedClientError",
+        message:
+          "This desktop tab is disconnected or sharing is paused. Ask the user to restore agent access in its Browser panel, then take a fresh snapshot. Keep the existing tab.",
+      });
     const owned = [...tabs.values()].filter(
       (tab) => tab.threadId === request.threadId && tab.control.agentId === request.agentSessionId,
     );
+    if (!request.tabIdExplicit && owned.length === 0) {
+      const { sessions } = await runPromise(
+        manager.list({ threadId: ThreadId.make(request.threadId) }),
+      );
+      if (
+        sessions.filter((session) => desktopChannel.remoteAccess(session)?.state === "available")
+          .length > 1
+      )
+        throw new BrowserControlInterrupted({
+          message:
+            "Multiple shared desktop tabs are available. Pass a tabId from preview_status tabs.",
+          reason: "tabRequired",
+        });
+    }
     if (!request.tabIdExplicit && owned.length > 1)
       throw new BrowserControlInterrupted({
         message:
@@ -2828,9 +2878,20 @@ const make = Effect.gen(function* () {
       request.tabId === undefined
         ? latestThreadTab(request.threadId, request.agentSessionId)
         : await runPromise(
-            findTab(request.threadId, request.tabId).pipe(Effect.orElseSucceed(constVoid)),
+            findTab(request.threadId, request.tabId).pipe(Effect.orElseSucceed(() => undefined)),
           );
     if (!tab) {
+      const { sessions } = await runPromise(
+        manager.list({ threadId: ThreadId.make(request.threadId) }),
+      );
+      if (
+        sessions.some((session) => session.tabId === request.tabId && session.runtime !== "server")
+      )
+        throw new ServerBrowserPage.ServerBrowserOperationError({
+          tag: "PreviewAutomationUnsupportedClientError",
+          message:
+            "This desktop tab is not shared. Ask the user to enable agent access in its Browser panel, then take a fresh snapshot. Keep the existing tab.",
+        });
       throw new ServerBrowserPage.ServerBrowserOperationError({
         tag: "PreviewAutomationTabNotFoundError",
         message: "No server preview tab is open for this thread. Call preview_open first.",
@@ -2862,13 +2923,32 @@ const make = Effect.gen(function* () {
   ): Promise<unknown> => {
     const input = request.input;
     switch (request.operation) {
-      case "status":
-        return statusWithTitle(
+      case "status": {
+        const { sessions } = await runPromise(
+          manager.list({ threadId: ThreadId.make(request.threadId) }),
+        );
+        const selected =
           request.tabId === undefined
             ? latestThreadTab(request.threadId, request.agentSessionId)
-            : tabs.get(tabKey(request.threadId, request.tabId)),
-          request.agentSessionId,
-        );
+            : await runPromise(
+                findTab(request.threadId, request.tabId).pipe(
+                  Effect.orElseSucceed(() => undefined),
+                ),
+              );
+        const status = await statusWithTitle(selected, request.agentSessionId);
+        return {
+          ...status,
+          tabs: sessions.map((session) => ({
+            ...(status.tabs?.find((candidate) => candidate.tabId === session.tabId) ?? {
+              tabId: session.tabId,
+              url: session.navStatus._tag === "Idle" ? null : session.navStatus.url,
+            }),
+            ...(session.runtime === "server"
+              ? {}
+              : { automation: desktopChannel.remoteAccess(session) ?? { state: "unshared" } }),
+          })),
+        };
+      }
       case "open": {
         if (!request.agentSessionId)
           throw new BrowserControlInterrupted({
@@ -2910,7 +2990,7 @@ const make = Effect.gen(function* () {
           throw new ServerBrowserPage.ServerBrowserOperationError({
             tag: desktop ? "PreviewAutomationExecutionError" : "PreviewAutomationTabNotFoundError",
             message: desktop
-              ? "This tab belongs to the desktop runtime. This environment's server browser cannot control desktop tabs. Omit tabId to open a server tab instead."
+              ? "This desktop tab is not shared or its desktop is disconnected. Ask the user to enable agent access in that thread's Browser panel, then read preview_status again. Keep the existing tab; do not substitute a new server tab."
               : "The requested server preview tab does not exist.",
           });
         }
@@ -3042,6 +3122,15 @@ const make = Effect.gen(function* () {
       }
     }
     const tab = await requireTab(request);
+    if (
+      desktopChannel.remoteAccess(tab) !== undefined &&
+      ["upload", "recordingStart"].includes(request.operation)
+    ) {
+      throw new ServerBrowserPage.ServerBrowserOperationError({
+        tag: "PreviewAutomationUnsupportedClientError",
+        message: "File transfer and recording are not supported for a shared desktop tab.",
+      });
+    }
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId === null)
@@ -3105,6 +3194,15 @@ const make = Effect.gen(function* () {
         updateFileChooserInterception(tab);
         try {
           return await executeTabOperation(tab, request, deadlineMs);
+        } catch (cause) {
+          const remote = desktopChannel.remoteAccess(tab);
+          if (remote && remote.state !== "available")
+            throw new ServerBrowserPage.ServerBrowserOperationError({
+              tag: "PreviewAutomationExecutionError",
+              message:
+                "Desktop browser sharing disconnected or was paused. The action's result is unknown; do not replay it. Reconnect, then take a fresh snapshot before continuing.",
+            });
+          throw cause;
         } finally {
           tab.agentOperating = false;
           updateFileChooserInterception(tab);
@@ -3317,7 +3415,7 @@ const make = Effect.gen(function* () {
 
   const mirrorManagerEvent = (event: PreviewEvent) =>
     Effect.promise(async () => {
-      if (event.type === "opened" && event.snapshot.runtime === "server") {
+      if (event.type === "opened" && isAutomatable(event.snapshot)) {
         const key = tabKey(event.snapshot.threadId, event.snapshot.tabId);
         if (event.snapshot.automationOwner === undefined || pendingTabs.has(key) || tabs.has(key))
           await ensureTab(event.snapshot).catch(constVoid);
@@ -3325,6 +3423,8 @@ const make = Effect.gen(function* () {
       }
       const key = tabKey(event.threadId, event.tabId);
       const tab = tabs.get(key);
+      if (event.type === "closed")
+        desktopChannel.forgetRemote({ threadId: event.threadId, tabId: event.tabId });
       if (event.type === "closed" && !tab && pendingTabs.has(key)) closedPendingTabs.add(key);
       if (!tab) return;
       if (event.type === "closed") {
@@ -3958,7 +4058,7 @@ const make = Effect.gen(function* () {
         if (tabs.has(tabKey(key.threadId, key.tabId))) return;
         const { sessions } = yield* manager.list({ threadId: ThreadId.make(key.threadId) });
         const snapshot = sessions.find(
-          (session) => session.tabId === key.tabId && session.runtime === "server",
+          (session) => session.tabId === key.tabId && isAutomatable(session),
         );
         if (snapshot) yield* Effect.promise(() => ensureTab(snapshot).catch(constVoid));
       }).pipe(Effect.ignore),
@@ -4015,6 +4115,13 @@ const make = Effect.gen(function* () {
     });
 
   return ServerBrowser.of({
+    desktopAccess: desktopChannel.remoteAccess,
+    connectDesktopRelay: Effect.fn("ServerBrowser.connectDesktopRelay")(function* (key, hostId) {
+      const { sessions } = yield* manager.list({ threadId: ThreadId.make(key.threadId) });
+      if (!sessions.some((session) => session.tabId === key.tabId && session.runtime !== "server"))
+        return yield* new ServerBrowserTabNotFoundError(key);
+      return yield* desktopChannel.connectRemote(key, hostId);
+    }),
     attachViewer,
     clearProfile,
     profileReporter,

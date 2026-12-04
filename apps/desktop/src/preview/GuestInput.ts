@@ -3,6 +3,43 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+const injectedInputs = new WeakSet<Electron.WebContents>();
+const injectedPointers = new WeakMap<Electron.WebContents, Record<string, unknown>>();
+// Electron exposes Blink's kFromDebugger in _modifiers; DOM isTrusted includes debugger input too.
+const FROM_DEBUGGER = 1 << 23;
+export const isInjectedGuestInput = (contents: Electron.WebContents, input: object) => {
+  if (
+    injectedInputs.has(contents) ||
+    ("_modifiers" in input &&
+      typeof input._modifiers === "number" &&
+      (input._modifiers & FROM_DEBUGGER) !== 0)
+  )
+    return true;
+  const pointer = injectedPointers.get(contents);
+  if (
+    !pointer ||
+    !("type" in input) ||
+    input.type !== "mouseDown" ||
+    !("x" in input) ||
+    typeof input.x !== "number" ||
+    !("y" in input) ||
+    typeof input.y !== "number" ||
+    !("button" in input) ||
+    input.button !== pointer["button"] ||
+    typeof pointer["x"] !== "number" ||
+    typeof pointer["y"] !== "number"
+  )
+    return false;
+  const zoom = contents.getZoomFactor();
+  if (
+    Math.abs(input.x - pointer["x"] * zoom) > 0.01 ||
+    Math.abs(input.y - pointer["y"] * zoom) > 0.01
+  )
+    return false;
+  injectedPointers.delete(contents);
+  return true;
+};
+
 const FOCUS_ROUTED_INPUT = new Set([
   "Input.insertText",
   "Input.dispatchKeyEvent",
@@ -338,11 +375,19 @@ const sendPointerCommand = async (
     .catch(() => {})
     .then(async () => {
       const routed = route && sessionId === undefined ? await route(params) : null;
-      const dispatch = () => {
+      const dispatch = async () => {
         beforeDispatch?.();
-        return routed
-          ? sendToFrame(debuggee, method, routed)
-          : debuggee.sendCommand(method, params, sessionId);
+        // Electron omits mouse event sources; consume only this exact press, never an input time window.
+        const pointer = method === "Input.dispatchMouseEvent" && params["type"] === "mousePressed";
+        if (pointer) injectedPointers.set(webContents, params);
+        try {
+          return await (routed
+            ? sendToFrame(debuggee, method, routed)
+            : debuggee.sendCommand(method, params, sessionId));
+        } finally {
+          if (pointer && injectedPointers.get(webContents) === params)
+            injectedPointers.delete(webContents);
+        }
       };
       return params["type"] === "mousePressed" || params["type"] === "touchStart"
         ? sendPointerPress(webContents, dispatch)
@@ -418,7 +463,12 @@ export const sendPageCommand = async (
       await webContents.insertText(typeof params["text"] === "string" ? params["text"] : "");
       return {};
     case "Input.dispatchKeyEvent": {
-      for (const event of toKeyboardInputEvents(params)) webContents.sendInputEvent(event);
+      injectedInputs.add(webContents);
+      try {
+        for (const event of toKeyboardInputEvents(params)) webContents.sendInputEvent(event);
+      } finally {
+        injectedInputs.delete(webContents);
+      }
       const commands = editingCommands(params) ?? [];
       // Runs after the page handles the keys, so the reply also waits for them.
       await evaluate(

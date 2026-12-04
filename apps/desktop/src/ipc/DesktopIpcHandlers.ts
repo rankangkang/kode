@@ -102,6 +102,7 @@ import {
   setSnapShotAnimationDestination,
   setSnapShotShortcutSuppressed,
 } from "./methods/snapShot.ts";
+import * as PeerBridgeIpc from "./methods/peerBridge.ts";
 import * as PreviewIpc from "./methods/preview.ts";
 import * as AppActivationIpc from "./methods/appActivation.ts";
 import * as WebLinksIpc from "./methods/webLinks.ts";
@@ -119,6 +120,8 @@ import {
 
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
+  yield* ipc.handle(PeerBridgeIpc.list);
+  yield* ipc.handle(PeerBridgeIpc.update);
   yield* installNotificationBadge();
   yield* PreviewIpc.installPreviewEventForwarding();
 

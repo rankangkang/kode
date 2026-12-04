@@ -153,12 +153,17 @@ const responseJson = (contentType: string | undefined, text: string) =>
 
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
-  const httpClient = yield* HttpClient.HttpClient;
   // One MCP session per peer and address, reused across calls. The peer keeps
   // sessions in memory, so a restart there answers 404 and we start a new one.
   const sessions = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
 
-  const post = (url: string, token: string, body: unknown, headers: Record<string, string>) =>
+  const post = (
+    httpClient: HttpClient.HttpClient,
+    url: string,
+    token: string,
+    body: unknown,
+    headers: Record<string, string>,
+  ) =>
     httpClient.execute(
       HttpClientRequest.post(`${url}/mcp`).pipe(
         HttpClientRequest.setHeaders({
@@ -191,10 +196,11 @@ const make = Effect.gen(function* () {
 
   const openSession = Effect.fn("PeerMcpClient.openSession")(
     function* (
-      { link, url, token }: PeerLinks.ResolvedPeerLink,
+      { link, url, token, httpClient }: PeerLinks.ResolvedPeerLink,
       limitHeader: Record<string, string>,
     ) {
       const initialized = yield* post(
+        httpClient,
         url,
         token,
         {
@@ -225,6 +231,7 @@ const make = Effect.gen(function* () {
       }
       yield* recordLinkExpiry(link, initialized.headers);
       const notified = yield* post(
+        httpClient,
         url,
         token,
         { jsonrpc: "2.0", method: "notifications/initialized" },
@@ -269,6 +276,7 @@ const make = Effect.gen(function* () {
       const sessionKey = `${input.environmentId} ${resolved.url}`;
       const callOnce = (sessionId: string) =>
         post(
+          resolved.httpClient,
           resolved.url,
           resolved.token,
           {

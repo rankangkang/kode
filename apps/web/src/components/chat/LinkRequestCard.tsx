@@ -1,3 +1,5 @@
+import { prepareDesktopPeerBridge, finishDesktopPeerBridge } from "~/state/desktopPeerBridge";
+import { DesktopPeerBridgeNotice } from "../settings/DesktopPeerBridgeSettings";
 import { pipe } from "effect/Function";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -220,7 +222,8 @@ function LinkRequestDialog(props: {
   const connected = usePreparedConnection(targetId);
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   const needsAddress =
-    target.kind === "address" || (target.kind === "machine" && target.urls.length === 0);
+    target.kind === "address" ||
+    (target.kind === "machine" && target.urls.length === 0 && !target.viaReverseTunnel);
   // This client mints a code there when it is connected with a session that may
   // create pairing links, and only for its own addresses: anything can answer
   // as that machine at one typed in, so that one gets a code the user fetched.
@@ -266,9 +269,18 @@ function LinkRequestDialog(props: {
       });
     }
     let code = pairingCode;
+    if (target.kind === "machine" && target.viaReverseTunnel && targetId !== null) {
+      const prepared = await prepareDesktopPeerBridge(props.environmentId, targetId);
+      if (Result.isFailure(prepared)) {
+        setError(linkRequestFailureMessage(prepared.failure, messages));
+        return null;
+      }
+    }
     if (canMint && targetId !== null) {
       const minted = await mintPairingCodeOn(targetId, access);
       if (Result.isFailure(minted)) {
+        if (target.kind === "machine" && target.viaReverseTunnel)
+          finishDesktopPeerBridge(props.environmentId, { succeeded: false });
         setMintFailed((failed) => new Set(failed).add(targetId));
         setError(linkRequestFailureMessage(minted.failure, messages));
         return null;
@@ -277,7 +289,10 @@ function LinkRequestDialog(props: {
     }
     return linkRequestAnswerInput(item, {
       type: "link",
-      target: target.kind === "machine" && target.urls.length > 0 ? target : { url: address },
+      target:
+        target.kind === "machine" && (target.urls.length > 0 || target.viaReverseTunnel)
+          ? target
+          : { url: address },
       access,
       pairingCode: code,
     });
@@ -291,6 +306,7 @@ function LinkRequestDialog(props: {
     const input = await prepareAnswer();
     const result =
       input === null ? null : await answer({ environmentId: props.environmentId, input });
+    finishDesktopPeerBridge(props.environmentId, { succeeded: result?._tag === "Success" });
     inFlight.current = false;
     setBusy(false);
     if (result === null) return;
@@ -433,6 +449,9 @@ function LinkRequestDialog(props: {
                         </span>
                       </label>
                     )}
+                    <DesktopPeerBridgeNotice
+                      enabled={target.kind === "machine" && target.viaReverseTunnel === true}
+                    />
                     <LinkAccessPicker value={access} onChange={setAccess} disabled={busy} />
                   </>
                 )}

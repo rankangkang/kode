@@ -71,11 +71,11 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
     async scratchPage() {
       return encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
     }
-    async connectDesktopPage(endpoint: string) {
+    async connectDesktopPage(endpoint: string, sharedFilesystem = true) {
       const context = makeContext(undefined, desktopPageUrl);
       context.page.viewportSize.mockReturnValue(null);
       const browser = { close: vi.fn(async () => {}) };
-      desktopConnections.push({ endpoint, context, browser });
+      desktopConnections.push({ endpoint, context, browser, sharedFilesystem });
       desktopConnectionStarted?.resolve();
       await desktopConnectionGate?.promise;
       return { browser, page: context.page as unknown as Page };
@@ -417,6 +417,7 @@ let desktopSizeAnswer: (() => Promise<Record<string, unknown>>) | null = null;
 const desktopDetaches = new NodeEvents.EventEmitter();
 let desktopDetachReady = Promise.withResolvers<void>();
 let desktopReleased = Promise.withResolvers<void>();
+const remoteAccess = new Map<string, { hostId: string; state: "available" | "disconnected" }>();
 const desktopTabs = new Set<string>();
 const desktopRenders = (tabId: string) => {
   if (desktopRendersNext) {
@@ -442,6 +443,7 @@ const desktopLoadFailures = new Map<string, PreviewAutomationLoadError>();
 const desktopTurns = new NodeEvents.EventEmitter();
 const desktopConnections: Array<{
   endpoint: string;
+  sharedFilesystem: boolean;
   context: ReturnType<typeof makeContext>;
   browser: { close: ReturnType<typeof vi.fn> };
 }> = [];
@@ -475,6 +477,9 @@ const dependencies = Layer.mergeAll(
   }),
   Layer.succeed(DesktopChannel.DesktopBrowserChannel, {
     available: true,
+    remoteAccess: (key) => remoteAccess.get(key.tabId),
+    forgetRemote: () => {},
+    connectRemote: () => Effect.succeedNone,
     awaitAttached: (key, timeout) =>
       !desktopAttachesLate || desktopRenders(key.tabId)
         ? Effect.sync(() => desktopRenders(key.tabId))
@@ -622,6 +627,7 @@ beforeEach(() => {
   keyCopy = "";
   focusedFrame = null;
   desktopTabs.clear();
+  remoteAccess.clear();
   shownDesktopTabs.clear();
   desktopLoadFailures.clear();
   desktopRendersNext = false;
@@ -938,6 +944,65 @@ it.live("navigate fails when the page never commits within its timeout", () =>
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect("operates the shared native page without navigation or a server filesystem", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      const desktop = yield* manager.open({
+        threadId: scope.thread.threadId,
+        runtime: "desktop",
+        url: "https://example.com/form",
+      });
+      desktopTabs.add(desktop.tabId);
+      desktopPageUrl = "https://example.com/form";
+      remoteAccess.set(desktop.tabId, { hostId: "mac", state: "available" });
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId: PreviewTabId.make(desktop.tabId),
+        operation: "status",
+        input: {},
+      });
+      expect(status.tabId).toBe(desktop.tabId);
+      expect(status.tabs).toContainEqual(
+        expect.objectContaining({
+          tabId: desktop.tabId,
+          automation: { hostId: "mac", state: "available" },
+        }),
+      );
+      expect(desktopConnections).toHaveLength(1);
+      expect(desktopConnections[0]!.sharedFilesystem).toBe(false);
+      expect(desktopConnections[0]!.context.page.goto).not.toHaveBeenCalled();
+      expect(contexts).toHaveLength(1);
+      const denied = yield* broker
+        .invoke({
+          scope,
+          tabId: PreviewTabId.make(desktop.tabId),
+          operation: "upload",
+          input: { paths: ["/remote/config"] },
+        })
+        .pipe(Effect.flip, Effect.orDie);
+      expect(denied._tag).toBe("PreviewAutomationUnsupportedClientError");
+      remoteAccess.set(desktop.tabId, { hostId: "mac", state: "disconnected" });
+      const stopped = yield* broker
+        .invoke({
+          scope,
+          tabId: PreviewTabId.make(desktop.tabId),
+          operation: "evaluate",
+          input: { expression: "submit()" },
+        })
+        .pipe(Effect.flip, Effect.orDie);
+      expect(stopped._tag).toBe("PreviewAutomationUnsupportedClientError");
+      expect(contexts).toHaveLength(1);
+      expect(
+        (yield* manager.list({ threadId: scope.thread.threadId })).sessions.some(
+          (tab) => tab.tabId === desktop.tabId,
+        ),
+      ).toBe(true);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["desktop" as const, undefined])(
   "explicit desktop targets ($0 runtime) fail without creating a server tab",
   (runtime) =>
@@ -960,8 +1025,8 @@ it.effect.each(["desktop" as const, undefined])(
           })
           .pipe(Effect.flip);
         expect(error).toMatchObject({ _tag: "PreviewAutomationExecutionError" });
-        expect(error.message).toContain("desktop runtime");
-        expect(error.message).toContain("cannot control");
+        expect(error.message).toContain("not shared");
+        expect(error.message).toContain("enable agent access");
         expect(yield* manager.list({ threadId: scope.thread.threadId })).toEqual(before);
         expect(contexts).toHaveLength(1);
         const reused = yield* broker.invoke<PreviewAutomationStatus>({

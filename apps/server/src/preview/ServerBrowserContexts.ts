@@ -300,10 +300,13 @@ export class ServerBrowserContexts {
     }
   }
 
-  async connectDesktopPage(endpoint: string) {
+  async connectDesktopPage(endpoint: string, sharedFilesystem = true) {
     const { chromium } = loadPlaywright();
-    // Only a same-machine desktop backend gets the browser channel, so uploads can pass file paths.
-    const browser = await chromium.connectOverCDP(endpoint, { isLocal: true, timeout: 15_000 });
+    // Network-attached desktop tabs do not share paths with this backend.
+    const browser = await chromium.connectOverCDP(endpoint, {
+      isLocal: sharedFilesystem,
+      timeout: 15_000,
+    });
     const page = browser.contexts().flatMap((context) => context.pages())[0];
     if (!page) {
       await browser.close().catch(constVoid);

@@ -13215,6 +13215,10 @@
   "41ac21fdaa637d6d": "La anotación se conservó sin la captura de pantalla.",
   "9549a160004549ab": "La página no se cargó. Seleccionar no está disponible hasta que se renderice",
   "770d6036de8dbcb7": "Esta pestaña está abierta en la app de escritorio de T3 Code.",
+  "fd031bd21a14c517": "Permite que los agentes de este hilo lean y controlen sus pestañas en este dispositivo. Al interactuar con la página, se pausa el acceso.",
+  "c2960843360d0550": "No se pudo cambiar el acceso al navegador",
+  "339354144e3f5b33": "Pausar acceso del agente",
+  "515174d2baa7d4ef": "Compartir con el agente",
   "f106196e1bc1a00a": "No se puede separar la vista previa",
   "0e3e43dd1a4b9723": "Vista previa flotante del navegador",
   "8e68e7854bab1b9f": "Cerrar la vista previa separada",
@@ -16448,6 +16452,13 @@
     " min. Los agentes en ejecución se detienen al reiniciarse."
   ],
   "c56b618d212bf018": "Reiniciar y recuperar",
+  "d0afe6d4bffed42c": "Canales de escritorio",
+  "795d6d20d4777405": ["Canal de escritorio · ", ["name"]],
+  "f73b7d3b7f982908": "Conectado. Los agentes de este entorno pueden acceder a este equipo a través de tu aplicación de escritorio.",
+  "8f7a0964642b5f59": "Sin conexión. Vuelve a conectar esta aplicación de escritorio al entorno remoto.",
+  "8586e147df5e7f39": "Este escritorio conectará a los agentes con esta máquina mientras la app esté en ejecución. Los entornos vinculados se habilitarán aquí. Puedes desactivar el canal de escritorio en Configuración → Entornos.",
+  "26d92ee3ec45c999": "Desactivar canal",
+  "81015763467894e8": "No se pudo desactivar el canal de escritorio. Inténtalo de nuevo.",
   "2f712bd044f73b7d": "Comprobando entornos…",
   "3da1c6c4ef6f1238": [["failed"], " de ", ["total"], " fallaron"],
   "9687446be04c134d": "Comprobaciones de conexión superadas",
@@ -16912,6 +16923,7 @@
       }
     ]
   ],
+  "4871790a906bb3d9": "Mediante el canal de escritorio",
   "373403872e2cdd1e": ["Caduca el ", ["date"]],
   "ed8940c1a077d62a": [
     [
@@ -16997,6 +17009,7 @@
       }
     ]
   ],
+  "76d72621f2af8f32": "Mediante el canal de escritorio",
   "fef2638aa5e797f4": "Mostrar error completo",
   "66900542779613c5": ["\"", ["font"], "\" no es monoespaciada"],
   "dda62607690bac8e": "El código y la terminal necesitan una fuente de ancho fijo, así que se mantuvo la fuente actual.",

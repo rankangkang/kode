@@ -1,3 +1,4 @@
+import type { DesktopPeerBridgeInput, DesktopPeerBridgeState } from "./reversePeer.ts";
 import type { T3SettingsImportDesktopAppearance } from "./settingsImport.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
@@ -634,6 +635,7 @@ export interface DesktopPreviewTabState {
   controller: "human" | "agent" | "none";
   /** A screenshot or stream of the guest is pending, so the client keeps it painting while hidden. */
   capturing: boolean;
+  agentSharing?: boolean;
   /** A streamed viewer's panel size, which a fill tab takes while no desktop window shows it. */
   viewerSize: { readonly width: number; readonly height: number } | null;
   favicon?: DesktopPreviewFavicon;
@@ -971,6 +973,20 @@ export const PreviewAnnotationSubmissionResultSchema: Schema.Codec<PreviewAnnota
     screenshotFailed: Schema.optionalKey(Schema.Boolean),
   });
 
+export const DesktopBrowserSharingInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: TrimmedNonEmptyString,
+  enabled: Schema.optional(Schema.Boolean),
+});
+export const DesktopBrowserSharingState = Schema.Struct({
+  enabled: Schema.Boolean,
+  hostId: TrimmedNonEmptyString,
+});
+export const DesktopBrowserRelayInput = Schema.Struct({
+  tabId: TrimmedNonEmptyString,
+  url: Schema.optional(Schema.String.check(Schema.isMaxLength(8192))),
+});
+
 export const DesktopPreviewTabInputSchema = Schema.Struct({
   tabId: DesktopPreviewTabIdSchema,
 });
@@ -1163,6 +1179,10 @@ export interface DesktopBridge {
   getPreferredSystemLanguages: () => readonly string[];
   /** False when the OS turned off middle-click PRIMARY paste (`gtk-enable-primary-paste`). */
   getPrimaryPasteEnabled?: () => boolean;
+  peerBridge?: {
+    list: () => Promise<readonly DesktopPeerBridgeState[]>;
+    update: (input: DesktopPeerBridgeInput) => Promise<void>;
+  };
   getLocalEnvironmentBootstraps: () => readonly DesktopEnvironmentBootstrap[];
   getLocalEnvironmentEnabled: () => boolean;
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;
@@ -1391,6 +1411,10 @@ export const DesktopPreviewPickElementInputSchema = Schema.Struct({
 });
 
 export interface DesktopPreviewBridge {
+  remoteSharing: (
+    input: typeof DesktopBrowserSharingInput.Type,
+  ) => Promise<typeof DesktopBrowserSharingState.Type>;
+  connectRemoteBrowser: (tabId: string, url?: string) => Promise<void>;
   setForwardedShortcuts: (shortcuts: ReadonlyArray<PreviewForwardedShortcut>) => Promise<void>;
   createTab: (tabId: string, defaults?: DesktopPreviewTabDefaults) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;

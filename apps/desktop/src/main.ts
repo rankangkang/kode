@@ -1,3 +1,4 @@
+import * as PeerBridge from "./PeerBridge.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 
@@ -170,7 +171,7 @@ const layerDesktopServerExposure = DesktopServerExposure.layer.pipe(
 );
 
 const layerDesktopPreview = PreviewManager.layer.pipe(
-  Layer.provideMerge(LoopbackTunnel.layer),
+  Layer.provideMerge(LoopbackTunnel.layer.pipe(Layer.provide(layerDesktopSsh))),
   Layer.provideMerge(DesktopBrowserHost.layer),
   // IPC needs both services on the same BrowserSession.
   Layer.provideMerge(BrowserImport.layer.pipe(Layer.provide(LinuxBrowserSecret.layer))),
@@ -230,6 +231,7 @@ const layerDesktopApplication = Layer.mergeAll(
   Layer.provideMerge(layerDesktopSsh),
   Layer.provideMerge(layerDesktopWslBackend),
   Layer.provideMerge(layerDesktopLocalEnvironmentAuth),
+  Layer.provideMerge(PeerBridge.layer.pipe(Layer.provide(layerDesktopBackend))),
 );
 
 // Clerk resolves userData before Electron is ready, so it gets the synchronous FileSystem.

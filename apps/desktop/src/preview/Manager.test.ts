@@ -8,6 +8,7 @@ import type {
   PreviewAnnotationRect,
   PreviewForwardedShortcut,
 } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { app, shell } from "electron";
@@ -290,6 +291,116 @@ const withManager = <A>(
     const manager = yield* PreviewManager.PreviewManager;
     return yield* use(manager);
   }).pipe(Effect.provide(managerLayer(platform)), Effect.scoped);
+
+effectIt.effect("keeps browser sharing local, scoped to a thread, and revocable", () =>
+  withManager((manager) =>
+    Effect.gen(function* () {
+      const ref = { environmentId: EnvironmentId.make("remote"), threadId: "thread" };
+      const tabId = '["remote","thread",0,"tab"]';
+      yield* manager.createTab(tabId);
+      expect((yield* manager.remoteSharing(ref)).enabled).toBe(false);
+      const denied = yield* manager
+        .connectRemoteBrowser(
+          tabId,
+          "wss://remote/api/preview-stream/desktop?environmentId=remote&threadId=thread&tabId=tab",
+        )
+        .pipe(Effect.flip, Effect.orDie);
+      expect(denied._tag).toBe("PreviewOperationError");
+      const granted = yield* manager.remoteSharing({ ...ref, enabled: true });
+      expect(granted.enabled).toBe(true);
+      expect((yield* manager.remoteSharing({ ...ref, threadId: "other" })).enabled).toBe(false);
+      const revoked = yield* manager.remoteSharing({ ...ref, enabled: false });
+      expect(revoked).toEqual({ enabled: false, hostId: granted.hostId });
+    }),
+  ),
+);
+
+effectIt.effect("pauses sharing when the person interacts and keeps the native page", () =>
+  withManager((manager) =>
+    Effect.gen(function* () {
+      const ref = { environmentId: EnvironmentId.make("remote"), threadId: "thread" };
+      const tabId = '["remote","thread",0,"tab"]';
+      let humanInput: (() => void) | undefined;
+      const contents = makeTestPreviewWebContents(async () => makeStillImage());
+      contents.ipc.on = (channel, callback) => {
+        if (channel === "preview:human-input")
+          humanInput = () => callback({} as Electron.IpcMainEvent, { kind: "pointer", x: 1, y: 2 });
+        return contents.ipc;
+      };
+      fromId.mockReturnValue(contents);
+      yield* manager.createTab(tabId);
+      yield* manager.registerWebview(tabId, 42);
+      yield* manager.remoteSharing({ ...ref, enabled: true });
+      const paused = yield* Deferred.make<void>();
+      yield* manager.subscribeStateChanges((id, state) =>
+        id === tabId && state.agentSharing === false
+          ? Deferred.succeed(paused, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      expect(humanInput).toBeDefined();
+      humanInput!();
+      yield* Deferred.await(paused);
+      expect((yield* manager.remoteSharing(ref)).enabled).toBe(false);
+      expect(contents.getURL()).toBe("https://example.com");
+      expect(contents.debugger.sendCommand).not.toHaveBeenCalledWith(
+        "Page.close",
+        expect.anything(),
+      );
+    }),
+  ),
+);
+
+effectIt.effect("only native human input pauses a remotely bound page", () =>
+  withManager((manager) =>
+    Effect.gen(function* () {
+      const ref = { environmentId: EnvironmentId.make("remote"), threadId: "thread" };
+      const tabId = '["remote","thread",0,"tab"]';
+      const contents = makeTestPreviewWebContents(async () => makeStillImage());
+      Object.assign(contents, { isFocused: () => false, focusedFrame: null });
+      const listeners = new Map<string, (event: unknown, input: unknown) => void>();
+      Object.assign(contents, {
+        on: (name: string, listener: (event: unknown, input: unknown) => void) => {
+          listeners.set(name, listener);
+          return contents;
+        },
+      });
+      let domInput: (() => void) | undefined;
+      contents.ipc.on = (channel, callback) => {
+        if (channel === "preview:human-input")
+          domInput = () =>
+            callback({} as Electron.IpcMainEvent, { kind: "key", key: "a", code: "KeyA" });
+        return contents.ipc;
+      };
+      fromId.mockReturnValue(contents);
+      yield* manager.createTab(tabId, {
+        serverTab: { threadId: JSON.stringify([ref.environmentId, ref.threadId]), tabId },
+      });
+      yield* manager.registerWebview(tabId, 42);
+      yield* manager.remoteSharing({ ...ref, enabled: true });
+      const keyInput = listeners.get("before-input-event");
+      const mouseInput = listeners.get("before-mouse-event");
+      expect(domInput).toBeDefined();
+      expect(keyInput).toBeDefined();
+      expect(mouseInput).toBeDefined();
+      domInput!();
+      const event = { preventDefault: vi.fn() };
+      const key = { type: "keyDown", key: "a", code: "KeyA" };
+      keyInput!(event, { ...key, _modifiers: 1 << 23 });
+      mouseInput!(event, { type: "mouseDown", x: 1, y: 2, button: "left", _modifiers: 1 << 23 });
+      expect((yield* manager.remoteSharing(ref)).enabled).toBe(true);
+      const paused = yield* Deferred.make<void>();
+      yield* manager.subscribeStateChanges((id, state) =>
+        id === tabId && state.agentSharing === false
+          ? Deferred.succeed(paused, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      keyInput!(event, { ...key, _modifiers: 0 });
+      expect((yield* manager.remoteSharing(ref)).enabled).toBe(false);
+      yield* Deferred.await(paused);
+      expect(contents.getURL()).toBe("https://example.com");
+    }),
+  ),
+);
 
 interface TestCapturedPreviewImage {
   readonly toJPEG: () => Buffer;

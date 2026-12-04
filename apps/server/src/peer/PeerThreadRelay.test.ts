@@ -91,15 +91,21 @@ const makeLaptop = Effect.gen(function* () {
   const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
   const answered = yield* Queue.unbounded<number>();
   const relay = yield* PeerThreadRelay.layer.pipe(
-    Layer.provide(Layer.succeedContext(linking)),
     Layer.provide(
-      Layer.effect(
-        HttpClient.HttpClient,
-        Effect.map(
-          HttpClient.HttpClient,
-          HttpClient.tap((response) => Queue.offer(answered, response.status)),
-        ),
-      ).pipe(Layer.provide(FetchHttpClient.layer)),
+      Layer.succeed(PeerLinks.PeerLinks, {
+        ...Context.get(linking, PeerLinks.PeerLinks),
+        resolve: (id) =>
+          Context.get(linking, PeerLinks.PeerLinks)
+            .resolve(id)
+            .pipe(
+              Effect.map((resolved) => ({
+                ...resolved,
+                httpClient: HttpClient.tap(resolved.httpClient, (response) =>
+                  Queue.offer(answered, response.status),
+                ),
+              })),
+            ),
+      }),
     ),
     Layer.build,
   );

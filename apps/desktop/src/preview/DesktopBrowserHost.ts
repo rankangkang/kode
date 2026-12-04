@@ -2,6 +2,7 @@
 /** The manager owns the single debugger attachment; the relay shares it. */
 import {
   DesktopBrowserCommand,
+  DESKTOP_BROWSER_RELAY_MAX_BYTES,
   DesktopBrowserEvent,
   type DesktopBrowserEvent as DesktopBrowserEventType,
   type PreviewAutomationLoadError,
@@ -15,6 +16,8 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Scope from "effect/Scope";
+import * as Deferred from "effect/Deferred";
 
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import {
@@ -26,6 +29,7 @@ import {
 } from "./GuestInput.ts";
 
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(DesktopBrowserEvent));
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(DesktopBrowserCommand));
 const lineEncoder = new TextEncoder();
 const AGENT_INPUT_COMMAND =
@@ -63,6 +67,7 @@ export interface DesktopBrowserTabDebugger {
   readonly cookiesCleared?: () => Promise<void>;
   /** Whether the person at this window is annotating the page, whose overlay is theirs alone. */
   readonly annotating?: () => boolean;
+  readonly remoteAllowed?: () => boolean;
 }
 
 const keyOf = ({ threadId, tabId }: DesktopBrowserTabKey) => `${threadId}\u0000${tabId}`;
@@ -178,6 +183,10 @@ export class DesktopBrowserHost extends Context.Service<
   DesktopBrowserHost,
   {
     readonly events: Stream.Stream<Uint8Array>;
+    readonly connectRemote: (
+      key: DesktopBrowserTabKey,
+      url: string,
+    ) => Effect.Effect<void, never, Scope.Scope>;
     readonly handleCommandLine: (line: string) => Effect.Effect<void>;
     readonly attach: (key: DesktopBrowserTabKey, debuggee: DesktopBrowserTabDebugger) => void;
     readonly detach: (key: DesktopBrowserTabKey) => void;
@@ -212,7 +221,7 @@ export class DesktopBrowserHost extends Context.Service<
 >()("@t3tools/desktop/preview/DesktopBrowserHost") {}
 
 export const make = Effect.gen(function* () {
-  const outbox = yield* PubSub.unbounded<DesktopBrowserEventType>();
+  const outbox = yield* PubSub.unbounded<{ event: DesktopBrowserEventType; remote: boolean }>();
   const pointers = yield* PubSub.sliding<{
     readonly key: DesktopBrowserTabKey;
     readonly phase: "move" | "click";
@@ -236,7 +245,12 @@ export const make = Effect.gen(function* () {
   const shownTabs = new Map<string, boolean>();
   const drawnTabs = new Set<string>();
   const drawWaiters = new Map<string, Set<() => void>>();
-  const emit = (event: DesktopBrowserEventType) => runFork(PubSub.publish(outbox, event));
+  const publish = (
+    event: DesktopBrowserEventType,
+    remote = tabs.get(keyOf(event))?.debuggee.remoteAllowed !== undefined,
+  ) => PubSub.publish(outbox, { event, remote });
+  const emit = (event: DesktopBrowserEventType, remote?: boolean) =>
+    runFork(publish(event, remote));
 
   const nextScreenshot = (tab: AttachedTab) => {
     tab.screenshotTurn = null;
@@ -549,8 +563,19 @@ export const make = Effect.gen(function* () {
       // Asked again at each dispatch: an annotation can start while the input waits its turn.
       const refuseAnnotated = () => {
         if (annotated(method)) throw new Error(ANNOTATING_MESSAGE);
+        if (tab.debuggee.remoteAllowed && !tab.debuggee.remoteAllowed())
+          throw new Error("Desktop browser access was paused or revoked.");
       };
       refuseAnnotated();
+      if (
+        tab.debuggee.remoteAllowed &&
+        /^(?:Browser\.|DOM\.setFileInputFiles$|Page\.setDownloadBehavior$|Storage\.|Network\.(?:getCookies|getAllCookies|setCookie|setCookies|deleteCookies|clearBrowserCookies)$)/.test(
+          method,
+        )
+      ) {
+        if (method === "Page.setDownloadBehavior") return {};
+        throw new Error("This operation is unavailable through desktop browser sharing.");
+      }
       const result = await (method === "Page.getFrameTree" && received !== undefined
         ? debuggee.sendCommand(method, params, sessionId).then((result) => {
             received();
@@ -671,7 +696,7 @@ export const make = Effect.gen(function* () {
         title: () => webContents.getTitle(),
         userAgent: () => webContents.getUserAgent(),
         setDownloadDirectory: (directory) => {
-          tab.downloadDirectory = directory;
+          tab.downloadDirectory = tab.debuggee.remoteAllowed ? null : directory;
         },
       },
       (message) => {
@@ -757,7 +782,7 @@ export const make = Effect.gen(function* () {
     for (const listener of listeners) listener();
     syncPainting(tab);
     setViewerSize(tab, null);
-    if (announced) emit({ type: "detached", ...key });
+    if (announced) emit({ type: "detached", ...key }, tab.debuggee.remoteAllowed !== undefined);
   };
 
   const attach = (key: DesktopBrowserTabKey, debuggee: DesktopBrowserTabDebugger) => {
@@ -791,6 +816,17 @@ export const make = Effect.gen(function* () {
       focusReleasing: false,
       screencasts: new Map(),
       onMessage: (_event, method, params, sessionId) => {
+        if (
+          debuggee.remoteAllowed &&
+          method === "Page.downloadProgress" &&
+          typeof params === "object" &&
+          params !== null
+        ) {
+          const progress = { ...params } as Record<string, unknown>;
+          delete progress["filePath"];
+          tab.relay?.event(method, progress, sessionId);
+          return;
+        }
         if (method === "Page.downloadWillBegin") {
           const guid = (params as { guid?: unknown } | undefined)?.guid;
           tab.pendingDownloadGuid = typeof guid === "string" ? guid : null;
@@ -930,19 +966,24 @@ export const make = Effect.gen(function* () {
 
   const announceAll = Effect.suspend(() => {
     // A new backend: the old one's turns ended without telling us.
-    agentTurns.clear();
+    for (const threadId of agentTurns)
+      if (
+        ![...tabs.values()].some(
+          (tab) => tab.key.threadId === threadId && tab.debuggee.remoteAllowed,
+        )
+      )
+        agentTurns.delete(threadId);
     return Effect.forEach(
       [...tabs.values()],
       (tab) => {
+        if (tab.debuggee.remoteAllowed) return Effect.void;
         dropRelay(tab);
         // Announced once its first page is up.
         if (tab.stopWaiting !== null) return Effect.void;
         const shown = shownTabs.get(keyOf(tab.key));
-        return PubSub.publish(outbox, { type: "attached", ...tab.key }).pipe(
+        return publish({ type: "attached", ...tab.key }).pipe(
           Effect.andThen(
-            shown !== undefined
-              ? PubSub.publish(outbox, { type: "shown", ...tab.key, shown })
-              : Effect.void,
+            shown !== undefined ? publish({ type: "shown", ...tab.key, shown }) : Effect.void,
           ),
         );
       },
@@ -950,7 +991,103 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const connectRemote: DesktopBrowserHost["Service"]["connectRemote"] = Effect.fn(
+    "DesktopBrowserHost.connectRemote",
+  )(function* (key, url) {
+    const subscription = yield* PubSub.subscribe(outbox);
+    let active = true;
+    const closed = yield* Deferred.make<void>();
+    const opened = yield* Deferred.make<void>();
+    const socket = yield* Effect.acquireRelease(
+      Effect.sync(() => new WebSocket(url)),
+      (socket) => Effect.sync(() => socket.close()),
+    );
+    const send = (event: DesktopBrowserEventType) => {
+      if (event.type === "cdp" && !tabs.get(keyOf(key))?.debuggee.remoteAllowed?.()) return;
+      const parsed = new URL(url);
+      const message = JSON.stringify({
+        ...event,
+        threadId: parsed.searchParams.get("threadId"),
+        tabId: parsed.searchParams.get("tabId"),
+      });
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (
+        Buffer.byteLength(message) > DESKTOP_BROWSER_RELAY_MAX_BYTES ||
+        socket.bufferedAmount > 8 * 1024 * 1024
+      ) {
+        socket.close();
+        return;
+      }
+      socket.send(message);
+    };
+    socket.addEventListener("open", () => runFork(Deferred.succeed(opened, undefined)));
+    socket.addEventListener("close", () => runFork(Deferred.succeed(closed, undefined)));
+    socket.addEventListener("error", () => runFork(Deferred.succeed(closed, undefined)));
+    socket.addEventListener("message", (event) => {
+      if (!active || socket.readyState !== WebSocket.OPEN) return;
+      const tab = tabs.get(keyOf(key));
+      if (!tab?.debuggee.remoteAllowed?.()) {
+        socket.close();
+        return;
+      }
+      if (
+        typeof event.data !== "string" ||
+        Buffer.byteLength(event.data) > DESKTOP_BROWSER_RELAY_MAX_BYTES
+      ) {
+        socket.close();
+        return;
+      }
+      const decoded = decodeCommand(event.data);
+      if (Option.isNone(decoded)) {
+        socket.close();
+        return;
+      }
+      const command = decoded.value;
+      const target = new URL(url);
+      if (
+        command.threadId !== target.searchParams.get("threadId") ||
+        (command.type !== "turn" && command.tabId !== target.searchParams.get("tabId"))
+      ) {
+        socket.close();
+        return;
+      }
+      runFork(
+        Effect.suspend(() =>
+          active ? handleCommandLine(encodeJson({ ...command, ...key })) : Effect.void,
+        ),
+      );
+    });
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        active = false;
+        const tab = tabs.get(keyOf(key));
+        if (tab && !tab.debuggee.remoteAllowed?.()) send({ type: "detached", ...key });
+        if (tab) dropRelay(tab);
+      }),
+    );
+    const forward = Effect.gen(function* () {
+      yield* Deferred.await(opened);
+      const tab = tabs.get(keyOf(key));
+      if (tab && tab.stopWaiting === null) {
+        send({ type: "attached", ...key });
+        send({ type: "shown", ...key, shown: shownTabs.get(keyOf(key)) ?? true });
+      }
+      yield* Stream.fromSubscription(subscription).pipe(
+        Stream.runForEach(({ event, remote }) =>
+          Effect.sync(() => {
+            if (remote && keyOf(event) === keyOf(key)) {
+              send(event);
+              if (event.type === "detached") socket.close();
+            }
+          }),
+        ),
+      );
+    });
+    yield* Effect.raceFirst(forward, Deferred.await(closed));
+  });
+
   return DesktopBrowserHost.of({
+    connectRemote,
     pointers: Stream.fromPubSub(pointers),
     painting: Stream.fromPubSub(painting),
     viewerSizes: Stream.fromPubSub(viewerSizes),
@@ -959,7 +1096,10 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(outbox);
         yield* announceAll;
-        return Stream.fromSubscription(subscription);
+        return Stream.fromSubscription(subscription).pipe(
+          Stream.filter((item) => !item.remote),
+          Stream.map((item) => item.event),
+        );
       }),
     ).pipe(
       Stream.map((event) => lineEncoder.encode(`${encodeEvent(event)}\n`)),

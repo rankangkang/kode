@@ -2,7 +2,11 @@
 // connection per WebSocket. Raw bytes, so pages keep their own origin, HMR sockets and TLS.
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
-import { allowsPreviewTunnel, AuthTerminalOperateScope } from "@t3tools/contracts";
+import {
+  allowsPreviewTunnel,
+  AuthTerminalOperateScope,
+  PREVIEW_TUNNEL_CONTROL_READY,
+} from "@t3tools/contracts";
 import type * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -60,6 +64,10 @@ export class PreviewTunnelConnectError extends Schema.TaggedError<PreviewTunnelC
 export class PreviewTunnel extends Context.Service<
   PreviewTunnel,
   {
+    readonly authorize: (input: {
+      readonly port: number;
+      readonly servedPort: number | undefined;
+    }) => Effect.Effect<void, PreviewTunnelDisabledError | PreviewTunnelPortRefusedError>;
     /** Connects to a loopback port. `servedPort` is the port the request arrived on. */
     readonly connect: (input: {
       readonly port: number;
@@ -99,18 +107,27 @@ const make = Effect.gen(function* () {
   );
 
   const dial = Effect.fnUntraced(function* (host: string, port: number) {
-    const socket = yield* NodeSocket.makeNet({ host, port, openTimeout: CONNECT_TIMEOUT });
+    const socket = yield* NodeSocket.makeNet({
+      host,
+      port,
+      noDelay: true,
+      openTimeout: CONNECT_TIMEOUT,
+    });
     return { reader: yield* socket.reader, writer: yield* socket.writer };
   });
 
-  const connect: PreviewTunnel["Service"]["connect"] = Effect.fn("PreviewTunnel.connect")(
+  const authorize: PreviewTunnel["Service"]["authorize"] = Effect.fn("PreviewTunnel.authorize")(
     function* ({ port, servedPort }) {
-      yield* Effect.annotateCurrentSpan({ port });
       if (!(yield* enabled)) return yield* new PreviewTunnelDisabledError();
       // Tunnelling to this server would hand the page an unauthenticated loopback client.
-      if (port === servedPort) {
-        return yield* new PreviewTunnelPortRefusedError({ port });
-      }
+      if (port === servedPort) return yield* new PreviewTunnelPortRefusedError({ port });
+    },
+  );
+  const connect: PreviewTunnel["Service"]["connect"] = Effect.fn("PreviewTunnel.connect")(
+    function* (input) {
+      const { port } = input;
+      yield* Effect.annotateCurrentSpan({ port });
+      yield* authorize(input);
       return yield* dial("127.0.0.1", port).pipe(
         Effect.catch(() => dial("::1", port)),
         Effect.mapError((cause) => new PreviewTunnelConnectError({ port, cause })),
@@ -118,7 +135,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return PreviewTunnel.of({ connect, watchTurnedOff });
+  return PreviewTunnel.of({ authorize, connect, watchTurnedOff });
 });
 
 export const layer = Layer.effect(PreviewTunnel, make);
@@ -177,17 +194,24 @@ const handler = Effect.gen(function* () {
     Effect.gen(function* () {
       const turnedOff = yield* tunnel.watchTurnedOff;
       // Dialled before the upgrade so a dead port fails the handshake instead of an open socket.
-      const upstream = yield* tunnel.connect({ port, servedPort });
+      const controlOnly = Option.getOrUndefined(url)?.searchParams.get("control") === "1";
+      const upstream = controlOnly ? undefined : yield* tunnel.connect({ port, servedPort });
+      if (controlOnly) yield* tunnel.authorize({ port, servedPort });
+      // TLS and compressed HTTP bodies should not enter a second, separately buffered zlib queue.
+      delete NodeHttpServerRequest.toIncomingMessage(request).headers["sec-websocket-extensions"];
       const client = yield* request.upgrade;
       const clientReader = yield* client.reader;
       const clientWriter = yield* client.writer;
+      if (controlOnly) yield* clientWriter.write(PREVIEW_TUNNEL_CONTROL_READY);
       // A tunnel is raw TCP into the host, so it closes with its session like the RPC socket.
       // So does switching the tunnel off.
       yield* Effect.raceFirst(
-        Effect.raceFirst(
-          pump(upstream.reader, clientWriter, drained(connection)),
-          pump(clientReader, upstream.writer),
-        ),
+        upstream === undefined
+          ? clientReader.pull.pipe(Effect.forever)
+          : Effect.raceFirst(
+              pump(upstream.reader, clientWriter, drained(connection)),
+              pump(clientReader, upstream.writer),
+            ),
         Effect.raceFirst(
           sessions.awaitInvalidation(session.sessionId, session.proofKeyThumbprint),
           turnedOff,

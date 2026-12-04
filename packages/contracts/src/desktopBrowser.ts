@@ -7,6 +7,14 @@ const TabKey = {
   tabId: TrimmedNonEmptyString,
 };
 
+export const DESKTOP_BROWSER_RELAY_PATH = "/api/preview-stream/desktop";
+export const DESKTOP_BROWSER_RELAY_MAX_BYTES = 16 * 1024 * 1024;
+export const DesktopBrowserAccess = Schema.Struct({
+  hostId: Schema.optional(TrimmedNonEmptyString),
+  state: Schema.Literals(["available", "human_controlled", "disconnected", "unshared"]),
+});
+export type DesktopBrowserAccess = typeof DesktopBrowserAccess.Type;
+
 export const DesktopBrowserEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("attached"), ...TabKey }),
   /** Its `<webview>` went away: closed, crashed, swapped, or devtools took the debugger. */

@@ -32,8 +32,15 @@ describe("linkBatchCandidates", () => {
       machine("connect", { connected: false, connectOnly: true }),
       machine("viewer"),
       machine("loopback", { urls: [] }),
+      machine("desktop", { urls: [], viaReverseTunnel: true }),
     ];
-    const writable = new Set([id("ready"), id("linked"), id("offline"), id("loopback")]);
+    const writable = new Set([
+      id("ready"),
+      id("linked"),
+      id("offline"),
+      id("loopback"),
+      id("desktop"),
+    ]);
     expect(
       linkBatchCandidates(machines, writable, "loaded").map(({ machine, blocked }) => [
         machine.label,
@@ -46,6 +53,7 @@ describe("linkBatchCandidates", () => {
       ["connect", "not_connected"],
       ["viewer", "no_access"],
       ["loopback", "no_address"],
+      ["desktop", null],
     ]);
   });
 
@@ -196,7 +204,7 @@ describe("linkBackOffer", () => {
   };
   const target = { connected: true, offersLinks: true, writable: true, links: [] };
   const offer = (overrides: {
-    readonly source?: Partial<typeof source>;
+    readonly source?: Partial<Parameters<typeof linkBackOffer>[0]["source"]>;
     readonly target?: Partial<Parameters<typeof linkBackOffer>[0]["target"]> | null;
   }) =>
     linkBackOffer({
@@ -206,6 +214,7 @@ describe("linkBackOffer", () => {
 
   it("is offered only when the client can make the reverse link with no pasted code", () => {
     expect(offer({})).toEqual({ kind: "offered" });
+    expect(offer({ source: { urls: [], viaReverseTunnel: true } })).toEqual({ kind: "offered" });
     // An expired reverse link no longer counts: linking back renews it.
     expect(
       offer({ target: { links: [{ environmentId: id("source"), status: "expired" }] } }),
@@ -264,7 +273,7 @@ describe("runLinkBatch link back", () => {
       link: async (input) =>
         input.expectedLabel === "d" ? Result.fail(new Error("refused")) : Result.succeed(null),
       back: {
-        source,
+        source: () => source,
         targets: new Set([id("a"), id("b"), id("d")]),
         link: async (environmentId, input) => {
           reverse.push([environmentId, input]);
@@ -302,5 +311,58 @@ describe("runLinkBatch link back", () => {
     ]);
     expect(minted.filter((environmentId) => environmentId === id("source")).length).toBe(2);
     expect(linkBatchSummary(outcomes)).toEqual({ linked: 3, failed: [id("d")] });
+  });
+});
+
+it("selects the desktop channel per host and keeps direct addresses for older link-back hosts", async () => {
+  const modern = machine("modern", { viaReverseTunnel: true });
+  const legacy = machine("legacy");
+  const source = machine("desktop", { urls: ["http://192.168.1.10:3773"] });
+  const forward: Array<unknown> = [];
+  const backward: Array<unknown> = [];
+  const outcomes = await runLinkBatch({
+    machines: [modern, legacy],
+    access: "approval-required",
+    mint: async () => Result.succeed("code"),
+    link: async (input) => {
+      forward.push(input);
+      return Result.succeed(null);
+    },
+    back: {
+      source: (targetId) => ({ ...source, viaReverseTunnel: targetId === modern.environmentId }),
+      targets: new Set([modern.environmentId, legacy.environmentId]),
+      link: async (targetId, input) => {
+        backward.push({ targetId, ...input });
+        return Result.succeed(null);
+      },
+    },
+    refreshLinks: () => {},
+  });
+  expect([...outcomes.values()]).toEqual([
+    { kind: "linked", back: { kind: "linked" } },
+    { kind: "linked", back: { kind: "linked" } },
+  ]);
+  expect(forward).toContainEqual({
+    viaReverseTunnel: true,
+    expectedEnvironmentId: modern.environmentId,
+    expectedLabel: modern.label,
+    pairingCode: "code",
+    access: "approval-required",
+  });
+  expect(backward).toContainEqual({
+    targetId: modern.environmentId,
+    viaReverseTunnel: true,
+    expectedEnvironmentId: source.environmentId,
+    expectedLabel: source.label,
+    pairingCode: "code",
+    access: "approval-required",
+  });
+  expect(backward).toContainEqual({
+    targetId: legacy.environmentId,
+    url: "http://192.168.1.10:3773",
+    expectedEnvironmentId: source.environmentId,
+    expectedLabel: source.label,
+    pairingCode: "code",
+    access: "approval-required",
   });
 });

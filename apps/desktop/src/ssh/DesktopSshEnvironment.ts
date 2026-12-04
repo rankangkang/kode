@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
 import serverPackageJson from "../../../server/package.json" with { type: "json" };
 
 import type * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -69,6 +70,18 @@ export class DesktopSshEnvironment extends Context.Service<
       target: DesktopSshEnvironmentTarget,
       options?: DesktopSshEnvironmentEnsureOptions,
     ) => Effect.Effect<DesktopSshEnvironmentBootstrap, DesktopSshEnvironmentOperationError>;
+    readonly checkPortForward: (input: {
+      readonly origin: string;
+      readonly remotePort: number;
+    }) => Effect.Effect<"ready" | "unsupported" | "refused">;
+    readonly openPortForward: (input: {
+      readonly origin: string;
+      readonly remotePort: number;
+    }) => Effect.Effect<
+      Option.Option<{ readonly socketPath: string; readonly closed: Effect.Effect<void> }>,
+      DesktopSshEnvironmentOperationError,
+      Scope.Scope
+    >;
     readonly finishTunnelClaim: (claim: string, retain: boolean) => Effect.Effect<void>;
     readonly disconnectEnvironment: (
       target: DesktopSshEnvironmentTarget,
@@ -199,6 +212,14 @@ export const make = Effect.gen(function* () {
       },
       Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
       Effect.provide(runtimeContext),
+    ),
+    checkPortForward: manager.checkPortForward,
+    openPortForward: Effect.fn("desktop.ssh.openPortForward")(
+      function* (input) {
+        return yield* manager.openPortForward(input);
+      },
+      Effect.provide(runtimeContext),
+      Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
     ),
     finishTunnelClaim: manager.finishTunnelClaim,
     disconnectEnvironment: Effect.fn("desktop.ssh.disconnectEnvironment")(

@@ -1545,6 +1545,197 @@ describe("ssh tunnel scripts", () => {
       }),
   );
 
+  it.effect("adds and cancels a port forward only through the matching live SSH master", () =>
+    Effect.gen(function* () {
+      const commands: ReadonlyArray<string>[] = [];
+      let killed = 0;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          const args = commandArgs(command);
+          commands.push(args);
+          return args.includes("-N")
+            ? makeRunningProcess(() => {
+                killed++;
+              })
+            : makeSuccessfulProcess('{"remotePort":3773}');
+        }),
+      );
+      const layer = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, testHttpClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+      );
+      yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+        const connected = yield* manager.ensureEnvironment(target);
+        const origin = new URL(connected.httpBaseUrl).origin;
+        assert.equal(
+          yield* manager.checkPortForward({ origin: "http://127.0.0.1:9", remotePort: 8510 }),
+          "unsupported",
+        );
+        assert.isTrue(
+          Option.isNone(
+            yield* manager.openPortForward({ origin: "http://127.0.0.1:9", remotePort: 8510 }),
+          ),
+        );
+        if (HostProcess.Platform.defaultValue() === "win32") {
+          assert.equal(
+            yield* manager.checkPortForward({ origin, remotePort: 8510 }),
+            "unsupported",
+          );
+          assert.isTrue(
+            Option.isNone(yield* manager.openPortForward({ origin, remotePort: 8510 })),
+          );
+          return;
+        }
+        assert.equal(yield* manager.checkPortForward({ origin, remotePort: 3773 }), "refused");
+        assert.equal(yield* manager.checkPortForward({ origin, remotePort: 8510 }), "ready");
+        const master = commands.find((args) => args.includes("-N"))!;
+        const control = master.find((arg) => arg.startsWith("ControlPath="));
+        assert.include(master, "ControlMaster=yes");
+        const failure = yield* manager
+          .openPortForward({ origin, remotePort: 3773 })
+          .pipe(Effect.flip);
+        assert.equal(failure._tag, "SshLaunchError");
+        yield* Effect.gen(function* () {
+          const native = yield* manager.openPortForward({ origin, remotePort: 8510 });
+          assert.isTrue(Option.isSome(native));
+          if (Option.isNone(native)) return;
+          const added = commands.find((args) => args.includes("-O") && args.includes("forward"))!;
+          assert.include(added, control);
+          assert.include(added, "ProxyCommand=false");
+          assert.equal(added[added.indexOf("-L") + 1], `${native.value.socketPath}:localhost:8510`);
+        }).pipe(Effect.scoped);
+        const added = commands.find((args) => args.includes("-O") && args.includes("forward"))!;
+        const cancelled = commands.find((args) => args.includes("-O") && args.includes("cancel"))!;
+        assert.equal(cancelled[cancelled.indexOf("-L") + 1], added[added.indexOf("-L") + 1]);
+        assert.equal(killed, 0);
+        yield* manager.disconnectEnvironment(target);
+        assert.equal(killed, 1);
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("falls back to ControlMaster=no when the control socket cannot be bound", () =>
+    Effect.gen(function* () {
+      if (HostProcess.Platform.defaultValue() === "win32") return;
+      const tunnelAttempts: ReadonlyArray<string>[] = [];
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          const args = commandArgs(command);
+          if (args.includes("-N")) {
+            tunnelAttempts.push(args);
+            if (args.includes("ControlMaster=yes")) {
+              return {
+                ...makeSuccessfulProcess(""),
+                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(255)),
+                stderr: Stream.make(
+                  new TextEncoder().encode(
+                    "unix_listener: cannot bind to path /tmp/t3-ssh-test/cm: Operation not permitted\n",
+                  ),
+                ),
+              };
+            }
+            return makeRunningProcess(() => undefined);
+          }
+          return makeSuccessfulProcess('{"remotePort":3773}');
+        }),
+      );
+      const layer = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, testHttpClient),
+        Layer.succeed(NetService.NetService, {
+          ...testNetService,
+          hasListenerOnHost: () => Effect.sync(() => tunnelAttempts.length >= 2),
+        }),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+      );
+      yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+        const connected = yield* manager.ensureEnvironment(target);
+        const origin = new URL(connected.httpBaseUrl).origin;
+        assert.equal(tunnelAttempts.length, 2);
+        assert.include(tunnelAttempts[0]!, "ControlMaster=yes");
+        assert.include(tunnelAttempts[1]!, "ControlMaster=no");
+        assert.include(tunnelAttempts[1]!, "ControlPath=none");
+        assert.equal(yield* manager.checkPortForward({ origin, remotePort: 8510 }), "unsupported");
+        assert.isTrue(Option.isNone(yield* manager.openPortForward({ origin, remotePort: 8510 })));
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("skips ssh -O cancel when an owned ControlMaster has already exited", () =>
+    Effect.gen(function* () {
+      if (HostProcess.Platform.defaultValue() === "win32") return;
+      const commands: ReadonlyArray<string>[] = [];
+      let masterRunning = true;
+      const masterExited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          const args = commandArgs(command);
+          commands.push(args);
+          if (args.includes("-N")) {
+            return ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(456),
+              stdout: Stream.empty,
+              stderr: Stream.empty,
+              all: Stream.empty,
+              exitCode: Deferred.await(masterExited),
+              exitStatus: Effect.map(Deferred.await(masterExited), (code) => ({
+                _tag: "Exited",
+                code,
+              })),
+              isRunning: Effect.sync(() => masterRunning),
+              kill: () =>
+                Effect.sync(() => {
+                  masterRunning = false;
+                }).pipe(
+                  Effect.andThen(Deferred.succeed(masterExited, ChildProcessSpawner.ExitCode(0))),
+                  Effect.asVoid,
+                ),
+              stdin: Sink.drain,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+              unref: Effect.succeed(Effect.void),
+            });
+          }
+          return makeSuccessfulProcess('{"remotePort":3773}');
+        }),
+      );
+      const layer = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, testHttpClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+      );
+      yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+        const connected = yield* manager.ensureEnvironment(target);
+        const origin = new URL(connected.httpBaseUrl).origin;
+        yield* Effect.gen(function* () {
+          const native = yield* manager.openPortForward({ origin, remotePort: 8510 });
+          assert.isTrue(Option.isSome(native));
+          masterRunning = false;
+          yield* Deferred.succeed(masterExited, ChildProcessSpawner.ExitCode(255));
+        }).pipe(Effect.scoped);
+        assert.isUndefined(commands.find((args) => args.includes("-O") && args.includes("cancel")));
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }),
+  );
+
   it.effect.each([
     { name: "rides a live ControlMaster", masterLive: true },
     { name: "keeps the auth failure without a live ControlMaster", masterLive: false },
@@ -1577,7 +1768,12 @@ describe("ssh tunnel scripts", () => {
           }
           if (forward !== undefined) {
             // Only the signed-in master can pass the host's one-time-code prompt.
-            if (!masterLive || args.includes("ControlPath=none")) return failed(denied);
+            if (
+              !masterLive ||
+              args.includes("ControlPath=none") ||
+              args.includes("ControlMaster=yes")
+            )
+              return failed(denied);
             openedForwards.push(forward);
             return muxCommand === "forward"
               ? makeSuccessfulProcess("")

@@ -2,6 +2,9 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import {
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
+  DESKTOP_BROWSER_RELAY_PATH,
+  DESKTOP_BROWSER_RELAY_MAX_BYTES,
+  DesktopBrowserEvent,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PreviewStreamHostSetup,
 } from "@t3tools/contracts";
@@ -64,6 +67,9 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = localRequestUrl(request);
   if (Option.isNone(url)) return HttpServerResponse.text("Bad Request", { status: 400 });
+  if (url.value.pathname === DESKTOP_BROWSER_RELAY_PATH) {
+    return yield* desktopRelay(browser, url.value.searchParams);
+  }
   if (url.value.pathname === `${PREVIEW_STREAM_ROUTE_PREFIX}/download`) {
     return yield* serveDownload(browser, url.value.searchParams);
   }
@@ -241,6 +247,92 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         Effect.logWarning("server preview browser failed to start", { cause: error.cause }).pipe(
           Effect.as(HttpServerResponse.text("Service Unavailable", { status: 503 })),
         ),
+    }),
+    Effect.orElseSucceed(() => HttpServerResponse.empty()),
+  );
+  return yield* trackManagedSocket(
+    session,
+    sessions,
+    Effect.raceFirst(
+      stream,
+      sessions.awaitInvalidation(session.sessionId).pipe(
+        Effect.as(HttpServerResponse.empty()),
+        Effect.catchTags({
+          SessionCredentialVerificationError: (error) =>
+            failEnvironmentInternal("internal_error", error),
+        }),
+      ),
+    ),
+  );
+});
+
+// The outer request middleware owns this connection's span.
+const desktopRelay = Effect.fnUntraced(function* (
+  browser: ServerBrowser.ServerBrowser["Service"],
+  params: URLSearchParams,
+) {
+  const session = yield* authenticateMediaRequest(AuthPreviewOperateScope);
+  const sessions = yield* SessionStore.SessionStore;
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const key = { threadId: params.get("threadId") ?? "", tabId: params.get("tabId") ?? "" };
+  const hostId = params.get("hostId") ?? "";
+  if (
+    request.headers.upgrade?.toLowerCase() !== "websocket" ||
+    [key.threadId, key.tabId, hostId].some((value) => value.length === 0 || value.length > 128)
+  )
+    return HttpServerResponse.text("Invalid desktop browser relay", { status: 400 });
+  const stream = Effect.scoped(
+    Effect.gen(function* () {
+      const connected = yield* browser.connectDesktopRelay(key, hostId);
+      const incoming = NodeHttpServerRequest.toIncomingMessage(request);
+      delete incoming.headers["sec-websocket-extensions"];
+      const socket = yield* request.upgrade;
+      const writer = yield* socket.writer;
+      if (Option.isNone(connected)) {
+        yield* writer.write(new Socket.CloseEvent(4409, "This tab already has a desktop host"));
+        return HttpServerResponse.empty();
+      }
+      const connection = connected.value;
+      const reader = yield* socket.reader;
+      const decode = Schema.decodeUnknownOption(DesktopBrowserEvent);
+      const receive = reader.pull.pipe(
+        Effect.flatMap((frames) =>
+          Effect.forEach(
+            frames,
+            (frame) => {
+              const bytes = typeof frame === "string" ? Buffer.byteLength(frame) : frame.byteLength;
+              if (bytes > DESKTOP_BROWSER_RELAY_MAX_BYTES)
+                return Effect.sync(() => incoming.socket.destroy());
+              const event = decode(parseMessage(frame));
+              return Option.isSome(event)
+                ? connection.receive(event.value)
+                : Effect.sync(() => incoming.socket.destroy());
+            },
+            { discard: true },
+          ),
+        ),
+        Effect.forever,
+      );
+      const send = Queue.take(connection.commands).pipe(
+        Effect.flatMap((command) => {
+          const data = JSON.stringify(command);
+          if (
+            Buffer.byteLength(data) > DESKTOP_BROWSER_RELAY_MAX_BYTES ||
+            incoming.socket.writableLength + Buffer.byteLength(data) > MAX_SOCKET_BUFFER_BYTES
+          )
+            return Effect.sync(() => incoming.socket.destroy()).pipe(
+              Effect.andThen(Effect.interrupt),
+            );
+          return writer.write(data);
+        }),
+        Effect.forever,
+      );
+      return yield* Effect.raceFirst(receive, send);
+    }),
+  ).pipe(
+    Effect.catchTags({
+      ServerBrowserTabNotFoundError: () =>
+        Effect.succeed(HttpServerResponse.text("Tab not found", { status: 404 })),
     }),
     Effect.orElseSucceed(() => HttpServerResponse.empty()),
   );

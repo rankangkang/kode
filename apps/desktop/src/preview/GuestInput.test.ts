@@ -2,7 +2,12 @@ import * as NodeVM from "node:vm";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { routeMouseToFrame, sendPageCommand, toKeyboardInputEvents } from "./GuestInput.ts";
+import {
+  isInjectedGuestInput,
+  routeMouseToFrame,
+  sendPageCommand,
+  toKeyboardInputEvents,
+} from "./GuestInput.ts";
 
 const makeGuest = ({
   focused,
@@ -37,6 +42,51 @@ const makeGuest = ({
 };
 
 describe("preview guest input", () => {
+  it("distinguishes debugger and local fallback keys from a person's input", async () => {
+    const guest = makeGuest({ focused: false });
+    const contents = guest.webContents as unknown as Electron.WebContents;
+    expect(isInjectedGuestInput(contents, { _modifiers: 1 << 23 })).toBe(true);
+    expect(isInjectedGuestInput(contents, { _modifiers: 0 })).toBe(false);
+    guest.webContents.sendInputEvent.mockImplementation(() => {
+      expect(isInjectedGuestInput(contents, { _modifiers: 0 })).toBe(true);
+    });
+    await guest.send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key: "Backspace",
+      code: "Backspace",
+    });
+    expect(guest.webContents.sendInputEvent).toHaveBeenCalled();
+    expect(isInjectedGuestInput(contents, { _modifiers: 0 })).toBe(false);
+  });
+
+  it("matches only one injected pointer press while other input can interrupt", async () => {
+    const guest = makeGuest({ focused: true });
+    Object.assign(guest.webContents, { getZoomFactor: () => 2 });
+    const contents = guest.webContents as unknown as Electron.WebContents;
+    const entered = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    guest.sendCommand.mockImplementation(async () => {
+      entered.resolve();
+      await finish.promise;
+      return { result: {} };
+    });
+    const press = guest.send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x: 10,
+      y: 20,
+      button: "left",
+    });
+    await entered.promise;
+    const input = { type: "mouseDown", x: 20, y: 40, button: "left" };
+    expect(isInjectedGuestInput(contents, { ...input, x: 21 })).toBe(false);
+    expect(isInjectedGuestInput(contents, { ...input, button: "right" })).toBe(false);
+    expect(isInjectedGuestInput(contents, input)).toBe(true);
+    expect(isInjectedGuestInput(contents, input)).toBe(false);
+    finish.resolve();
+    await press;
+    expect(isInjectedGuestInput(contents, input)).toBe(false);
+  });
+
   it("types into an unfocused guest's own page, not the app's focused field", async () => {
     const guest = makeGuest({ focused: false });
     await guest.send("Input.insertText", { text: "pairing-code" });

@@ -153,6 +153,9 @@ export function ElectronBrowserHost() {
             pictureInPicture={pictureInPicture}
             profileId={snapshot.profileId}
             zoomFactor={zoomFactor}
+            remoteRelay={
+              snapshot.runtime !== "server" && threadRef.environmentId !== primaryEnvironmentId
+            }
             serverDriven={snapshot.runtime === "server"}
             {...(snapshot.runtime === "server"
               ? {

@@ -1,4 +1,7 @@
 import {
+  DesktopBrowserSharingInput,
+  DesktopBrowserSharingState,
+  DesktopBrowserRelayInput,
   DesktopPreviewAnnotationSendEnabledInputSchema,
   DesktopPreviewAnnotationThemeInputSchema,
   DesktopPreviewAnnotationVoiceStateSchema,
@@ -84,6 +87,23 @@ const setForwardedShortcuts = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.preview.setForwardedShortcuts")(function* (shortcuts) {
     const manager = yield* PreviewManager.PreviewManager;
     yield* manager.setForwardedShortcuts(shortcuts);
+  }),
+});
+
+const remoteSharing = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_REMOTE_SHARING_CHANNEL,
+  payload: DesktopBrowserSharingInput,
+  result: DesktopBrowserSharingState,
+  handler: Effect.fn("desktop.ipc.preview.remoteSharing")(function* (input) {
+    return yield* (yield* PreviewManager.PreviewManager).remoteSharing(input);
+  }),
+});
+const connectRemoteBrowser = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_REMOTE_CONNECT_CHANNEL,
+  payload: DesktopBrowserRelayInput,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.connectRemoteBrowser")(function* ({ tabId, url }) {
+    yield* (yield* PreviewManager.PreviewManager).connectRemoteBrowser(tabId, url);
   }),
 });
 
@@ -561,6 +581,8 @@ export const methods = [
   updateAnnotationVoice,
   createTab,
   closeTab,
+  remoteSharing,
+  connectRemoteBrowser,
   registerWebview,
   navigate,
   goBack,

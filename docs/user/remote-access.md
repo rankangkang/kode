@@ -108,6 +108,14 @@ Link two T3 Code machines (beta) so agents on one can launch, message, delegate 
 - **Access boundary**: Agents never get more permissions on the target than the link's access level or their own thread mode. Below Full access, linked agents can only modify threads they started and skip project setup scripts.
 - **Delegation**: Agents can target a linked machine with `delegate_task`, or ask you to link an unlinked machine via an in-thread approval card.
 
+### Link back to your desktop
+
+When your local machine has no address the remote environment can reach, select it in the desktop app's **Link** dialog or an agent's link card. **Via desktop channel** uses your desktop connection to reach the local machine. Confirm the access level; Linked environments is enabled locally as part of the confirmation.
+
+Keep the desktop app running and connected to the remote environment. Its channel resumes when you reconnect after restarting the app. Turn it off in **Settings → Environments**, or **Forget** the link on the remote environment. You can also revoke the link's session in the local machine's **Sharing & access**.
+
+Delegated threads still run on the local machine, using its providers, skills and tools. A remote checkpoint does not undo their changes. Reading linked threads works through the channel; pairing another client directly and moving a thread with its Git work require a reachable address.
+
 ### Read a linked machine's threads
 
 Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.

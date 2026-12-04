@@ -44,6 +44,12 @@ export function LinkMachineBadge({ machine }: { readonly machine: LinkableMachin
       </Badge>
     );
   }
+  if (machine.viaReverseTunnel)
+    return (
+      <Badge variant="outline" size="sm">
+        <T>Via desktop channel</T>
+      </Badge>
+    );
   if (machine.connected) return null;
   return (
     <Badge variant="outline" size="sm">

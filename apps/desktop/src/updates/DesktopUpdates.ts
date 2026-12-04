@@ -39,6 +39,7 @@ import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as LoopbackTunnel from "../preview/LoopbackTunnel.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
@@ -395,6 +396,7 @@ function isArm64HostRunningIntelBuild(runtimeInfo: DesktopRuntimeInfo): boolean 
 export const make = Effect.gen(function* () {
   const config = yield* DesktopConfig.DesktopConfig;
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
+  const loopbackTunnel = yield* LoopbackTunnel.LoopbackTunnel;
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
@@ -975,7 +977,10 @@ export const make = Effect.gen(function* () {
                   instance.stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT }),
                 { concurrency: "unbounded" },
               ),
-              sshEnvironment.closeAllTunnels,
+              loopbackTunnel.stopAllForwards.pipe(
+                Effect.ignoreCause,
+                Effect.ensuring(sshEnvironment.closeAllTunnels.pipe(Effect.ignoreCause)),
+              ),
             ],
             { concurrency: "unbounded" },
           );

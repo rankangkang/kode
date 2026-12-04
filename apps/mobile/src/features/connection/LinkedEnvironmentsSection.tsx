@@ -1,4 +1,4 @@
-import { useGT, plural, part } from "gt-react-native";
+import { T, useGT, plural, part } from "gt-react-native";
 import { RegistryContext } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
@@ -86,6 +86,11 @@ export function LinkedEnvironmentsSection(props: {
           return (
             <View key={link.environmentId} className="gap-0.5 p-4">
               <Text className="text-base font-t3-bold text-foreground">{link.label}</Text>
+              {link.viaReverseTunnel ? (
+                <Text className="text-xs text-foreground-muted">
+                  <T>Via desktop channel</T>
+                </Text>
+              ) : null}
               <Text
                 className={
                   health.kind === "reachable" && health.expiresInDays === null

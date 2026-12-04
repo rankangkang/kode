@@ -169,6 +169,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     );
     return Array.isArray(result) ? result.filter((tag) => typeof tag === "string") : [];
   },
+  peerBridge: {
+    list: () => ipcRenderer.invoke(IpcChannels.PEER_BRIDGE_LIST_CHANNEL),
+    update: (input) => ipcRenderer.invoke(IpcChannels.PEER_BRIDGE_UPDATE_CHANNEL, input),
+  },
   getLocalEnvironmentBootstraps: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
     if (!Array.isArray(result)) {
@@ -439,6 +443,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     },
   },
   preview: {
+    remoteSharing: (input) => ipcRenderer.invoke(IpcChannels.PREVIEW_REMOTE_SHARING_CHANNEL, input),
+    connectRemoteBrowser: (tabId, url) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_REMOTE_CONNECT_CHANNEL, { tabId, url }),
     setForwardedShortcuts: (shortcuts) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_FORWARDED_SHORTCUTS_CHANNEL, shortcuts),
     createTab: (tabId, defaults) =>

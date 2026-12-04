@@ -5,6 +5,7 @@ import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
+  type DesktopBrowserAccess,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
   type PreviewAutomationLoadError,
 } from "@t3tools/contracts";
@@ -40,6 +41,19 @@ export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
   {
     readonly available: boolean;
+    readonly remoteAccess: (key: DesktopTabKey) => DesktopBrowserAccess | undefined;
+    readonly forgetRemote: (key: DesktopTabKey) => void;
+    readonly connectRemote: (
+      key: DesktopTabKey,
+      hostId: string,
+    ) => Effect.Effect<
+      Option.Option<{
+        readonly commands: Queue.Queue<DesktopBrowserCommandType>;
+        readonly receive: (event: DesktopBrowserEvent) => Effect.Effect<void>;
+      }>,
+      never,
+      Scope.Scope
+    >;
     /** Subscribe before checking so concurrent attaches cannot be missed. */
     readonly awaitAttached: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     readonly detached: Stream.Stream<DesktopTabKey>;
@@ -78,112 +92,143 @@ const make = Effect.gen(function* () {
   const inbound = new Map<string, Queue.Queue<string>>();
   const writeLock = yield* Semaphore.make(1);
 
-  if (inputFd === undefined || controlFd === undefined) {
-    return DesktopBrowserChannel.of({
-      available: false,
-      awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function () {
-        return Effect.succeed(false);
-      }),
-      detached: Stream.empty,
-      attached: Stream.empty,
-      isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function () {
-        return Effect.succeed(false);
-      }),
-      endpoint: Effect.fn("DesktopBrowserChannel.endpoint")(function () {
-        return Effect.die("No desktop app is attached to this server.");
-      }),
-      turn: Effect.fn("DesktopBrowserChannel.turn")(function () {
-        return Effect.void;
-      }),
-      pointer: Effect.fn("DesktopBrowserChannel.pointer")(function () {
-        return Effect.void;
-      }),
-      viewerSize: Effect.fn("DesktopBrowserChannel.viewerSize")(function () {
-        return Effect.void;
-      }),
-      isShown: () => false,
-      awaitShown: Effect.fn("DesktopBrowserChannel.awaitShown")(function () {
-        return Effect.succeed(false);
-      }),
-      loadFailure: () => undefined,
+  const remote = new Map<string, Queue.Queue<DesktopBrowserCommandType>>();
+  const access = new Map<string, DesktopBrowserAccess>();
+
+  const command = (message: DesktopBrowserCommandType): Effect.Effect<void> => {
+    const queues =
+      message.type === "turn"
+        ? [...remote.entries()]
+            .filter(([id]) => id.startsWith(`${message.threadId}\u0000`))
+            .map(([, queue]) => queue)
+        : [remote.get(keyOf(message))].filter((queue) => queue !== undefined);
+    const sendRemote = Effect.forEach(queues, (queue) => Queue.offer(queue, message), {
+      discard: true,
     });
-  }
-
-  const command = (message: DesktopBrowserCommandType) =>
-    writeLock.withPermits(1)(
-      encodeCommand(message).pipe(
-        Effect.flatMap((line) => writeAllToFileDescriptor(controlFd, Buffer.from(`${line}\n`))),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("desktop browser command failed", { cause }),
-        ),
-      ),
-    );
-
-  // Use cancellable socket reads; filesystem pipe reads keep Node alive after scope shutdown.
-  const readable = yield* Effect.acquireRelease(
-    Effect.sync(() => new NodeNet.Socket({ fd: inputFd, readable: true, writable: false })),
-    (stream) => Effect.sync(() => stream.destroy()),
-  );
-  yield* NodeStream.fromReadable<Uint8Array, Error>({
-    evaluate: () => readable,
-    closeOnDone: true,
-    onError: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
-  }).pipe(
-    Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
-    Stream.mapEffect((value) => decodeEvent(value).pipe(Effect.option)),
-    Stream.runForEach((decoded) => {
-      if (Option.isNone(decoded)) return Effect.void;
-      const event = decoded.value;
-      const key = { threadId: event.threadId, tabId: event.tabId };
-      const id = keyOf(key);
-      switch (event.type) {
-        case "cdp": {
-          const queue = inbound.get(id);
-          return queue ? Queue.offer(queue, event.message).pipe(Effect.asVoid) : Effect.void;
-        }
-        case "attached":
-          attachedTabs.add(id);
-          return PubSub.publish(changes, { key, attached: true });
-        case "loadFailed":
-          loadFailures.set(id, {
-            url: event.url.slice(0, 2048),
-            code: event.code,
-            description: event.description,
-          });
-          return Effect.void;
-        case "detached": {
-          attachedTabs.delete(id);
-          shownTabs.delete(id);
-          loadFailures.delete(id);
-          const queue = inbound.get(id);
-          return (queue ? Queue.shutdown(queue) : Effect.void).pipe(
-            Effect.andThen(PubSub.publish(changes, { key, attached: false })),
+    const sendLocal =
+      controlFd === undefined
+        ? Effect.void
+        : writeLock.withPermits(1)(
+            encodeCommand(message).pipe(
+              Effect.flatMap((line) =>
+                writeAllToFileDescriptor(controlFd, Buffer.from(`${line}\n`)),
+              ),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("desktop browser command failed", { cause }),
+              ),
+            ),
           );
-        }
-        case "shown":
-          shownTabs.set(id, event.shown);
-          return event.shown ? PubSub.publish(shownReports, id) : Effect.void;
+    return queues.length > 0 && message.type !== "turn"
+      ? sendRemote
+      : Effect.andThen(sendRemote, sendLocal);
+  };
+
+  // Individual CDP frames share their connection's span.
+  const receive = (event: DesktopBrowserEvent) => {
+    const key = { threadId: event.threadId, tabId: event.tabId };
+    const id = keyOf(key);
+    const previous = access.get(id);
+    switch (event.type) {
+      case "cdp": {
+        const queue = inbound.get(id);
+        return queue ? Queue.offer(queue, event.message).pipe(Effect.asVoid) : Effect.void;
       }
-    }),
-    Effect.catchCause((cause) => Effect.logWarning("desktop browser channel stopped", { cause })),
-    Effect.ensuring(
+      case "attached":
+        attachedTabs.add(id);
+        if (previous) access.set(id, { ...previous, state: "available" });
+        return PubSub.publish(changes, { key, attached: true }).pipe(Effect.asVoid);
+      case "loadFailed":
+        loadFailures.set(id, {
+          url: event.url.slice(0, 2048),
+          code: event.code,
+          description: event.description,
+        });
+        return Effect.void;
+      case "detached": {
+        attachedTabs.delete(id);
+        shownTabs.delete(id);
+        loadFailures.delete(id);
+        if (previous) access.set(id, { ...previous, state: "human_controlled" });
+        const queue = inbound.get(id);
+        return (queue ? Queue.shutdown(queue) : Effect.void).pipe(
+          Effect.andThen(PubSub.publish(changes, { key, attached: false })),
+          Effect.asVoid,
+        );
+      }
+      case "shown":
+        shownTabs.set(id, event.shown);
+        return event.shown ? PubSub.publish(shownReports, id).pipe(Effect.asVoid) : Effect.void;
+    }
+  };
+
+  const connectRemote: DesktopBrowserChannel["Service"]["connectRemote"] = Effect.fn(
+    "DesktopBrowserChannel.connectRemote",
+  )(function* (key, hostId) {
+    const id = keyOf(key);
+    const queue = yield* Queue.bounded<DesktopBrowserCommandType>(64);
+    const registered = yield* Effect.acquireRelease(
       Effect.sync(() => {
-        shownTabs.clear();
-        loadFailures.clear();
+        if (remote.has(id) || attachedTabs.has(id)) return false;
+        remote.set(id, queue);
+        access.set(id, { hostId, state: "disconnected" });
+        return true;
       }),
-    ),
-    Effect.forkScoped,
-  );
+      (registered) =>
+        Effect.gen(function* () {
+          if (!registered) return;
+          if (remote.get(id) !== queue) return;
+          const previous = access.get(id);
+          yield* receive({ type: "detached", ...key });
+          if (previous)
+            access.set(id, {
+              ...previous,
+              state: previous.state === "human_controlled" ? "human_controlled" : "disconnected",
+            });
+          remote.delete(id);
+          yield* Queue.shutdown(queue);
+        }),
+    );
+    if (!registered) return Option.none();
+    return Option.some({
+      commands: queue,
+      receive: (event) =>
+        event.threadId === key.threadId && event.tabId === key.tabId && remote.get(id) === queue
+          ? receive(event)
+          : Effect.void,
+    });
+  });
+
+  if (inputFd !== undefined && controlFd !== undefined) {
+    // Cancellable socket reads let the backend exit when its scope closes.
+    const readable = yield* Effect.acquireRelease(
+      Effect.sync(() => new NodeNet.Socket({ fd: inputFd, readable: true, writable: false })),
+      (stream) => Effect.sync(() => stream.destroy()),
+    );
+    yield* NodeStream.fromReadable<Uint8Array, Error>({
+      evaluate: () => readable,
+      closeOnDone: true,
+      onError: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+    }).pipe(
+      Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
+      Stream.mapEffect((value) => decodeEvent(value).pipe(Effect.option)),
+      Stream.runForEach((event) => (Option.isSome(event) ? receive(event.value) : Effect.void)),
+      Effect.catchCause((cause) => Effect.logWarning("desktop browser channel stopped", { cause })),
+      Effect.forkScoped,
+    );
+  }
 
   const endpoint = Effect.fn("DesktopBrowserChannel.endpoint")(function* (key: DesktopTabKey) {
     const id = keyOf(key);
+    const connection = remote.get(id);
+    const send = (message: DesktopBrowserCommandType) =>
+      Effect.suspend(() => (remote.get(id) === connection ? command(message) : Effect.void));
     const secret = NodeCrypto.randomBytes(24).toString("base64url");
     const server = yield* NodeSocketServer.makeWebSocket({
       host: "127.0.0.1",
       port: 0,
       path: `/${secret}`,
     }).pipe(Effect.orDie);
-    const queue = yield* Queue.unbounded<string>();
+    const queue = yield* Queue.bounded<string>(64);
     inbound.set(id, queue);
     // A detach before this registration shut down no queue, so check again.
     if (!attachedTabs.has(id)) {
@@ -194,7 +239,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (inbound.get(id) === queue) inbound.delete(id);
         yield* Queue.shutdown(queue);
-        yield* command({ type: "release", ...key });
+        yield* send({ type: "release", ...key });
       }),
     );
     // The relay serves one Playwright connection; a second would see the first's sessions.
@@ -218,7 +263,7 @@ const make = Effect.gen(function* () {
               Effect.forEach(
                 frames,
                 (frame) =>
-                  command({
+                  send({
                     type: "cdp",
                     ...key,
                     message: typeof frame === "string" ? frame : decoder.decode(frame),
@@ -240,7 +285,12 @@ const make = Effect.gen(function* () {
   const isShown = (key: DesktopTabKey) => shownTabs.get(keyOf(key)) ?? true;
 
   return DesktopBrowserChannel.of({
-    available: true,
+    available: inputFd !== undefined && controlFd !== undefined,
+    remoteAccess: (key) => access.get(keyOf(key)),
+    forgetRemote: (key) => {
+      access.delete(keyOf(key));
+    },
+    connectRemote,
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
       return Effect.scoped(
         Effect.gen(function* () {
