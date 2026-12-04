@@ -1,3 +1,4 @@
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type ConnectionRouteKind,
@@ -271,6 +272,7 @@ function useFleetGraph() {
   const m = useMessages();
   const { environments } = useEnvironments();
   const hosts = usePeerLinkHosts();
+  const localId = useAtomValue(localEnvironmentIdAtom);
   const nowMinute = useNowMinute();
   const hostsKey = environmentIdsKey(hosts.map((host) => host.environmentId));
   const lists = useAtomValue(peerLinkListsAtom(hostsKey));
@@ -327,6 +329,11 @@ function useFleetGraph() {
       offersLinks,
       canWriteAccess: writable.has(environment.environmentId),
       hasLinkAddress: (machineById.get(environment.environmentId)?.urls.length ?? 0) > 0,
+      reversePeerHost:
+        window.desktopBridge?.peerBridge !== undefined &&
+        environment.serverConfig?.environment.capabilities.reversePeerLink === true,
+      reversePeerTarget:
+        window.desktopBridge?.peerBridge !== undefined && environment.environmentId === localId,
       outgoing:
         list === undefined
           ? { state: connected && !offersLinks ? "off" : "unknown" }

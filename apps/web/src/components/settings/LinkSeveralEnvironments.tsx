@@ -1,3 +1,5 @@
+import { prepareDesktopPeerBridge, finishDesktopPeerBridge } from "~/state/desktopPeerBridge";
+import { DesktopPeerBridgeNotice } from "./DesktopPeerBridgeSettings";
 import {
   linkBatchBlockLabel,
   linkBatchCandidates,
@@ -160,23 +162,45 @@ export function LinkSeveralEnvironmentsDialog({
     if (inFlight.current || chosen.length === 0) return;
     inFlight.current = true;
     setLinking(new Set(chosen.map((machine) => machine.environmentId)));
+    const backSource = linkBack.source;
     const results = await runLinkBatch({
       machines: chosen,
       access,
-      mint: mintPairingCodeOn,
+      mint: async (targetId, chosenAccess) => {
+        if (
+          chosen.some((machine) => machine.environmentId === targetId && machine.viaReverseTunnel)
+        ) {
+          const prepared = await prepareDesktopPeerBridge(environmentId, targetId);
+          if (Result.isFailure(prepared)) return Result.fail(prepared.failure);
+        }
+        const minted = await mintPairingCodeOn(targetId, chosenAccess);
+        if (Result.isFailure(minted)) finishDesktopPeerBridge(environmentId, { succeeded: false });
+        return minted;
+      },
       link: async (input) => {
         const result = await link({ environmentId, input });
+        if (input.viaReverseTunnel)
+          finishDesktopPeerBridge(environmentId, { succeeded: result._tag === "Success" });
         return result._tag === "Success"
           ? Result.succeed(result.value)
           : Result.fail(squashAtomCommandFailure(result));
       },
-      ...(alsoLinkBack && linkBack.source !== null
+      ...(alsoLinkBack && backSource !== null
         ? {
             back: {
-              source: linkBack.source,
+              source: (targetId) => linkBack.sourceFor(targetId) ?? backSource,
               targets: new Set(chosen.filter(canLinkBack).map((machine) => machine.environmentId)),
               link: async (targetId, input) => {
+                if (input.viaReverseTunnel && input.expectedEnvironmentId) {
+                  const prepared = await prepareDesktopPeerBridge(
+                    targetId,
+                    input.expectedEnvironmentId,
+                  );
+                  if (Result.isFailure(prepared)) return Result.fail(prepared.failure);
+                }
                 const result = await linkOn({ environmentId: targetId, input });
+                if (input.viaReverseTunnel)
+                  finishDesktopPeerBridge(targetId, { succeeded: result._tag === "Success" });
                 return result._tag === "Success"
                   ? Result.succeed(result.value)
                   : Result.fail(squashAtomCommandFailure(result));
@@ -390,6 +414,17 @@ export function LinkSeveralEnvironmentsDialog({
                   : null}
               </p>
             ) : null}
+            <DesktopPeerBridgeNotice
+              enabled={
+                chosen.some((machine) => machine.viaReverseTunnel) ||
+                (alsoLinkBack &&
+                  chosen.some(
+                    (machine) =>
+                      canLinkBack(machine) &&
+                      linkBack.sourceFor(machine.environmentId)?.viaReverseTunnel === true,
+                  ))
+              }
+            />
             <LinkAccessPicker value={access} onChange={setAccess} disabled={busy} />
             {backOffered && sourceLabel !== undefined ? (
               <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">

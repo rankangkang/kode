@@ -1,3 +1,5 @@
+import { prepareDesktopPeerBridge, finishDesktopPeerBridge } from "~/state/desktopPeerBridge";
+import { DesktopPeerBridgeNotice } from "./DesktopPeerBridgeSettings";
 import { useAtomValue } from "@effect/atom-react";
 import {
   linkBackBlockLabel,
@@ -25,6 +27,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import {
   peerLinkEnvironment,
@@ -176,7 +179,9 @@ function LinkedEnvironmentRow({
           <p className="text-xs text-muted-foreground">
             {m(accessConfig[link.access].label)} · {status}
           </p>
-          <p className="truncate text-xs text-muted-foreground/80">{link.urls.join(", ")}</p>
+          <p className="truncate text-xs text-muted-foreground/80">
+            {link.viaReverseTunnel ? gt`Via desktop channel` : link.urls.join(", ")}
+          </p>
         </div>
         {canUnlink ? (
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
@@ -271,6 +276,7 @@ export function LinkEnvironmentDialog({
         connectOnly: false,
         linked: false,
         urls: route.urls,
+        viaReverseTunnel: false,
       })),
   ];
   // Null until the user picks; with no other machines known, only an address is left.
@@ -313,7 +319,9 @@ export function LinkEnvironmentDialog({
   const connected = usePreparedConnection(targetId);
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   // A picked machine that left the list has no address here either.
-  const needsAddress = selected !== null && (machine === null || machine.urls.length === 0);
+  const needsAddress =
+    selected !== null &&
+    (machine === null || (machine.urls.length === 0 && !machine.viaReverseTunnel));
   // This client mints a code there when it is connected with a session that may
   // create pairing links, and only for its own addresses: anything can answer
   // as that machine at one typed in, so that one gets a code the user fetched.
@@ -345,6 +353,7 @@ export function LinkEnvironmentDialog({
       : null;
   const linkBack = useLinkBackOffers(environmentId, targetId === null ? [] : [targetId], open);
   const backOffer = linkBack.offerFor(targetId);
+  const backSource = linkBack.sourceFor(targetId);
   const ready =
     through !== null ||
     (selected !== null &&
@@ -390,9 +399,20 @@ export function LinkEnvironmentDialog({
   };
   // Settles to the code to link with, or null after reporting why there is none.
   const resolvePairingCode = async () => {
+    if (machine?.viaReverseTunnel && targetId !== null) {
+      const prepared = await prepareDesktopPeerBridge(environmentId, targetId);
+      if (Result.isFailure(prepared)) {
+        failureToast(
+          gt`Could not link the environment`,
+          linkRequestFailureMessage(prepared.failure, resolveMessage),
+        );
+        return null;
+      }
+    }
     if (!canMint || targetId === null) return pairingCode.trim();
     const minted = await mintPairingCodeOn(targetId, access);
     if (Result.isSuccess(minted)) return minted.success;
+    if (machine?.viaReverseTunnel) finishDesktopPeerBridge(environmentId, { succeeded: false });
     setMintFailed((failed) => new Set(failed).add(targetId));
     failureToast(
       gt`Could not link the environment`,
@@ -402,8 +422,12 @@ export function LinkEnvironmentDialog({
   };
   const submit = async () => {
     const [url, ...alternateUrls] =
-      machine === null || needsAddress ? [address.trim()] : machine.urls;
-    if (inFlight.current || !ready || url === undefined) return;
+      machine === null || needsAddress
+        ? [address.trim()]
+        : machine.viaReverseTunnel
+          ? []
+          : machine.urls;
+    if (inFlight.current || !ready || (url === undefined && !machine?.viaReverseTunnel)) return;
     inFlight.current = true;
     setBusy(true);
     const throughInput = through === null ? null : await resolveThrough(through);
@@ -418,7 +442,8 @@ export function LinkEnvironmentDialog({
           : await link({
               environmentId,
               input: {
-                url,
+                ...(url === undefined ? {} : { url }),
+                ...(machine?.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
                 ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
                 // A typed address links alone: only this app's own addresses name a machine.
                 ...(machine === null || needsAddress
@@ -428,21 +453,31 @@ export function LinkEnvironmentDialog({
                 access,
               },
             });
+    finishDesktopPeerBridge(environmentId, { succeeded: result?._tag === "Success" });
     // The link back is its own link, made on the other machine: it never undoes this one.
     const back =
       result?._tag === "Success" &&
       alsoLinkBack &&
       backOffer.kind === "offered" &&
-      linkBack.source !== null &&
+      backSource !== null &&
       targetId !== null &&
       // A typed address can answer as another machine: the picked one links back only if it did.
       result.value.environmentId === targetId
         ? await linkWithMintedCode({
-            machine: linkBack.source,
+            machine: backSource,
             access,
             mint: mintPairingCodeOn,
             link: async (input) => {
+              if (input.viaReverseTunnel && input.expectedEnvironmentId) {
+                const prepared = await prepareDesktopPeerBridge(
+                  targetId,
+                  input.expectedEnvironmentId,
+                );
+                if (Result.isFailure(prepared)) return Result.fail(prepared.failure);
+              }
               const reverse = await linkOnTarget({ environmentId: targetId, input });
+              if (input.viaReverseTunnel)
+                finishDesktopPeerBridge(targetId, { succeeded: reverse._tag === "Success" });
               return reverse._tag === "Success"
                 ? Result.succeed(reverse.value)
                 : Result.fail(squashAtomCommandFailure(reverse));
@@ -592,6 +627,12 @@ export function LinkEnvironmentDialog({
                 ) : null}
               </label>
             )}
+            <DesktopPeerBridgeNotice
+              enabled={
+                machine?.viaReverseTunnel === true ||
+                (alsoLinkBack && backSource?.viaReverseTunnel === true)
+              }
+            />
             <LinkAccessPicker value={access} onChange={setAccess} disabled={busy} />
             {machine === null || source === null ? null : backOffer.kind === "offered" ? (
               <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
@@ -655,6 +696,7 @@ export function peerLinkStatusText(health: PeerLinkHealth, gt: ReturnType<typeof
 /** Forgets `link` from `environmentId` after the user confirms. */
 export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSummary) {
   const gt = useGT();
+  const localId = useAtomValue(localEnvironmentIdAtom);
   const unlink = useAtomCommand(peerLinkEnvironment.unlink, { label: UNLINK_COMMAND_LABEL });
   const [busy, setBusy] = useState(false);
   const forget = async () => {
@@ -667,6 +709,14 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
     const result = await unlink({ environmentId, input: { environmentId: link.environmentId } });
     setBusy(false);
     if (result._tag === "Success") {
+      if (link.viaReverseTunnel && link.environmentId === localId)
+        await window.desktopBridge?.peerBridge
+          ?.update({
+            type: "disable",
+            remoteEnvironmentId: environmentId,
+            localEnvironmentId: link.environmentId,
+          })
+          .catch(() => undefined);
       if (result.value.removed && result.value.endedThere !== true) {
         toastManager.add({
           type: "warning",

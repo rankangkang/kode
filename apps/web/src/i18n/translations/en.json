@@ -16262,6 +16262,13 @@
     " min. Running agents stop when it restarts."
   ],
   "c56b618d212bf018": "Restart and reclaim",
+  "d0afe6d4bffed42c": "Desktop channels",
+  "795d6d20d4777405": ["Desktop channel · ", ["name"]],
+  "f73b7d3b7f982908": "Connected. Agents on this environment can reach this machine through your desktop.",
+  "8f7a0964642b5f59": "Offline. Reconnect this desktop to the remote environment to resume.",
+  "8586e147df5e7f39": "This desktop will connect agents to this machine while the app is running. Linked environments will be enabled here. You can turn off the desktop channel in Settings → Environments.",
+  "26d92ee3ec45c999": "Turn off channel",
+  "81015763467894e8": "Could not turn off the desktop channel. Try again.",
   "2f712bd044f73b7d": "Checking environments…",
   "3da1c6c4ef6f1238": [["failed"], " of ", ["total"], " failed"],
   "9687446be04c134d": "Connection checks passed",
@@ -16722,6 +16729,7 @@
       }
     ]
   ],
+  "4871790a906bb3d9": "Via desktop channel",
   "373403872e2cdd1e": ["Expires ", ["date"]],
   "ed8940c1a077d62a": [
     [
@@ -16807,6 +16815,7 @@
       }
     ]
   ],
+  "76d72621f2af8f32": "Via desktop channel",
   "fef2638aa5e797f4": "Show full error",
   "66900542779613c5": ["\"", ["font"], "\" isn't monospace"],
   "dda62607690bac8e": "Code and terminal need a fixed-width font, so the current font was kept.",

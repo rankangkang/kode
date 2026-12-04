@@ -26,7 +26,6 @@ import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as HttpBody from "effect/http/HttpBody";
-import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
@@ -125,7 +124,6 @@ const make = Effect.gen(function* () {
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
   const git = yield* HandoffGit.HandoffGit;
-  const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
@@ -305,6 +303,19 @@ const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
     packed: HandoffGit.HandoffPackage,
   ) {
+    const stored = yield* links
+      .get(environmentId)
+      .pipe(
+        Effect.mapError(
+          (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
+        ),
+      );
+    if (Option.isSome(stored) && stored.value.viaReverseTunnel)
+      return yield* new ThreadHandoffError({
+        reason: "refused",
+        message:
+          "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
+      });
     const prepared = yield* forwarding
       .call(scope, AttachmentToolkit.tools.t3_attachment_prepare_upload, environmentId, {
         upload: {
@@ -331,7 +342,13 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
-    const response = yield* httpClient
+    if (resolved.link.viaReverseTunnel)
+      return yield* new ThreadHandoffError({
+        reason: "refused",
+        message:
+          "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
+      });
+    const response = yield* resolved.httpClient
       .execute(
         HttpClientRequest.post(`${resolved.url}${prepared.relativeUrl}`).pipe(
           HttpClientRequest.setBody(HttpBody.uint8Array(bytes, "application/x-git-bundle")),
@@ -540,6 +557,13 @@ const make = Effect.gen(function* () {
         (link) =>
           Effect.gen(function* () {
             const destination = { environmentId: link.environmentId, label: link.label };
+            if (link.viaReverseTunnel)
+              return {
+                ...destination,
+                projectId: null,
+                reason:
+                  "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
+              };
             if (link.status !== "reachable" || link.access === "read-only") {
               return {
                 ...destination,

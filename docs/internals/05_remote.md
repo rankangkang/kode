@@ -45,6 +45,11 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.
 
+A desktop can explicitly authorize a reverse peer channel to its managed local backend without
+requiring an inbound address. The backend still owns OAuth and execution; closing a viewing window does
+not revoke a main-process grant. Direct links never fall back to this channel, because changing the
+transport would change who can receive an existing credential.
+
 ## Hosted web is a client
 
 The hosted web app stores its connection catalog in the browser and connects directly to each

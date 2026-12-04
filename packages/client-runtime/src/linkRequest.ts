@@ -10,7 +10,12 @@ import {
   resolveEnvironmentMachineKind,
   type ServerConfig,
 } from "@t3tools/contracts";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import {
+  isLocalLoopbackHost,
+  isPrivateNetworkHost,
+  isSharedAddressSpaceHost,
+  isTailnetHost,
+} from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
@@ -93,12 +98,21 @@ export interface LinkableMachine {
    * only over SSH or loopback, which name this client's device.
    */
   readonly urls: ReadonlyArray<string>;
+  readonly viaReverseTunnel?: boolean;
 }
 
 /** A loopback address names whichever machine opens it: the linking server, not this one. */
 const isLoopbackUrl = (url: string) => {
   const hostname = parsedUrl(url)?.hostname;
   return hostname !== undefined && isLocalLoopbackHost(hostname);
+};
+
+/** Tailnet or public addresses can be reached directly; LAN-only addresses cannot across NAT. */
+const isRoutableDirectUrl = (url: string) => {
+  const hostname = parsedUrl(url)?.hostname;
+  if (hostname === undefined) return false;
+  if (isTailnetHost(hostname) || isSharedAddressSpaceHost(hostname)) return true;
+  return !isPrivateNetworkHost(hostname);
 };
 
 /**
@@ -115,6 +129,10 @@ export function linkableMachines(input: {
   readonly threadEnvironmentId: EnvironmentId | null;
   readonly links: ReadonlyArray<Pick<PeerLinkSummary, "environmentId" | "status">>;
   readonly connect: ReadonlyMap<string, RelayDiscoveredEnvironment>;
+  readonly reversePeer?: {
+    readonly localEnvironmentId: EnvironmentId;
+    readonly supported: boolean;
+  };
 }): ReadonlyArray<LinkableMachine> {
   const linkedIds = new Set(
     input.links.flatMap((link) => (link.status === "expired" ? [] : [link.environmentId])),
@@ -167,7 +185,13 @@ export function linkableMachines(input: {
         urls: [environment.endpoint.httpBaseUrl].filter((url) => !isLoopbackUrl(url)),
       };
     });
-  return [...saved, ...connectOnly];
+  return [...saved, ...connectOnly].map((machine) =>
+    input.reversePeer?.supported &&
+    machine.environmentId === input.reversePeer.localEnvironmentId &&
+    !machine.urls.some(isRoutableDirectUrl)
+      ? { ...machine, viaReverseTunnel: true }
+      : machine,
+  );
 }
 
 const words = (text: string) =>
@@ -237,6 +261,7 @@ export type LinkRequestTarget =
       readonly label: string;
       readonly urls: ReadonlyArray<string>;
       readonly linked: boolean;
+      readonly viaReverseTunnel?: boolean;
     }
   | { readonly kind: "address" };
 
@@ -272,6 +297,7 @@ export function linkRequestTarget(
     label: machine?.label ?? linkRequestTargetName(item, resolve),
     urls: machine?.urls ?? [],
     linked: machine?.linked ?? false,
+    ...(machine?.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
   };
 }
 
@@ -348,7 +374,7 @@ export function linkRequestAnswerInput(
         readonly type: "link";
         /** The machine picked, or an address typed in its place. */
         readonly target:
-          | Pick<LinkableMachine, "environmentId" | "label" | "urls">
+          | Pick<LinkableMachine, "environmentId" | "label" | "urls" | "viaReverseTunnel">
           | { readonly url: string };
         readonly access: AuthMcpClientAccess;
         readonly pairingCode: string;
@@ -366,15 +392,16 @@ export function linkRequestAnswerInput(
     if (url.length === 0) return null;
     return { ...base, answer: { type: "link", urls: [url], access: answer.access, pairingCode } };
   }
-  const [first, ...rest] = target.urls;
-  if (first === undefined) return null;
+  const [first, ...rest] = target.viaReverseTunnel ? [] : target.urls;
+  if (first === undefined && !target.viaReverseTunnel) return null;
   return {
     ...base,
     answer: {
       type: "link",
       environmentId: target.environmentId,
       label: target.label,
-      urls: [first, ...rest],
+      urls: first === undefined ? [] : [first, ...rest],
+      ...(target.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
       access: answer.access,
       pairingCode,
     },

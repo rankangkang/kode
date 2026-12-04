@@ -1,3 +1,4 @@
+import * as PeerBridge from "./PeerBridge.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 
@@ -230,6 +231,7 @@ const layerDesktopApplication = Layer.mergeAll(
   Layer.provideMerge(layerDesktopSsh),
   Layer.provideMerge(layerDesktopWslBackend),
   Layer.provideMerge(layerDesktopLocalEnvironmentAuth),
+  Layer.provideMerge(PeerBridge.layer.pipe(Layer.provide(layerDesktopBackend))),
 );
 
 // Clerk resolves userData before Electron is ready, so it gets the synchronous FileSystem.

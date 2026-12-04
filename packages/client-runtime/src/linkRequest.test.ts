@@ -82,6 +82,19 @@ describe("linkRequestAnswerInput", () => {
     ).toMatchObject({ answer: { urls: ["https://box.ts.net"] } });
   });
 
+  it("answers with an explicitly authorized desktop channel without inventing an address", () => {
+    expect(
+      linkRequestAnswerInput(item, {
+        type: "link",
+        target: { ...vps, urls: ["http://192.168.1.10:3773"], viaReverseTunnel: true },
+        access: "auto",
+        pairingCode: "abc",
+      }),
+    ).toMatchObject({
+      answer: { environmentId: vps.environmentId, urls: [], viaReverseTunnel: true },
+    });
+  });
+
   it("refuses a blank code, a blank address, or a machine with no address", () => {
     const blank = (target: Parameters<typeof linkRequestAnswerInput>[1] & { type: "link" }) =>
       linkRequestAnswerInput(item, target);
@@ -189,6 +202,59 @@ const discovered = (
 });
 
 describe("linkableMachines", () => {
+  it("offers reverse transport only for the current desktop's local backend and a capable remote", () => {
+    const local = presentation("local", "Mac", {
+      saved: ["http://127.0.0.1:3773"],
+      reported: ["http://192.168.1.10:3773"],
+    });
+    const other = presentation("other", "Other");
+    const base = {
+      environments: [local, other],
+      threadEnvironmentId: EnvironmentId.make("remote"),
+      links: [],
+      connect: new Map(),
+    };
+    expect(linkableMachines(base).some((machine) => machine.viaReverseTunnel)).toBe(false);
+    const machines = linkableMachines({
+      ...base,
+      reversePeer: { localEnvironmentId: local.environmentId, supported: true },
+    });
+    expect(machines[0]).toMatchObject({
+      urls: ["http://192.168.1.10:3773"],
+      viaReverseTunnel: true,
+    });
+    expect(machines[1]?.viaReverseTunnel).toBeUndefined();
+    expect(
+      linkableMachines({
+        ...base,
+        reversePeer: { localEnvironmentId: local.environmentId, supported: false },
+      }).some((machine) => machine.viaReverseTunnel),
+    ).toBe(false);
+    // Keep direct routing when the local machine already has a tailnet or public/Connect address.
+    const tailnetLocal = presentation("local", "Mac", {
+      saved: ["http://127.0.0.1:3773"],
+      reported: ["http://192.168.1.10:3773", "https://mac.tail1234.ts.net"],
+    });
+    expect(
+      linkableMachines({
+        ...base,
+        environments: [tailnetLocal, other],
+        reversePeer: { localEnvironmentId: local.environmentId, supported: true },
+      })[0]?.viaReverseTunnel,
+    ).toBeUndefined();
+    const connectLocal = presentation("local", "Mac", {
+      saved: ["http://127.0.0.1:3773"],
+      reported: ["https://mac.connect.example.com"],
+    });
+    expect(
+      linkableMachines({
+        ...base,
+        environments: [connectLocal, other],
+        reversePeer: { localEnvironmentId: local.environmentId, supported: true },
+      })[0]?.viaReverseTunnel,
+    ).toBeUndefined();
+  });
+
   it("lists the other machines with reported addresses before saved ones, once each", () => {
     const here = presentation("environment-here", "Here", { saved: ["http://localhost:3773"] });
     // A loopback address would name the linking server itself, so it is no address of the VPS.

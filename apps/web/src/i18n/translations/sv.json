@@ -16388,6 +16388,13 @@
     " min. Agenter som körs stoppas vid omstarten."
   ],
   "c56b618d212bf018": "Starta om och återta",
+  "d0afe6d4bffed42c": "Skrivbordskanaler",
+  "795d6d20d4777405": ["Skrivbordskanal · ", ["name"]],
+  "f73b7d3b7f982908": "Ansluten. Agenter i den här miljön kan nå datorn via skrivbordsappen.",
+  "8f7a0964642b5f59": "Offline. Anslut skrivbordsappen till fjärrmiljön igen.",
+  "8586e147df5e7f39": "Den här datorn ansluter agenter till den här maskinen medan appen körs. Länkade miljöer aktiveras här. Du kan stänga av skrivbordskanalen i Inställningar → Miljöer.",
+  "26d92ee3ec45c999": "Stäng av kanalen",
+  "81015763467894e8": "Det gick inte att stänga av skrivbordskanalen. Försök igen.",
   "2f712bd044f73b7d": "Kontrollerar miljöer…",
   "3da1c6c4ef6f1238": [["failed"], " av ", ["total"], " misslyckades"],
   "9687446be04c134d": "Anslutningskontrollerna lyckades",
@@ -16847,6 +16854,7 @@
       }
     ]
   ],
+  "4871790a906bb3d9": "Via skrivbordskanal",
   "373403872e2cdd1e": ["Går ut ", ["date"]],
   "ed8940c1a077d62a": [
     [
@@ -16932,6 +16940,7 @@
       }
     ]
   ],
+  "76d72621f2af8f32": "Via skrivbordskanal",
   "fef2638aa5e797f4": "Visa hela felet",
   "66900542779613c5": ["”", ["font"], "” är inte ett teckensnitt med fast bredd"],
   "dda62607690bac8e": "Kod och terminal kräver ett teckensnitt med fast bredd, så det aktuella teckensnittet behölls.",

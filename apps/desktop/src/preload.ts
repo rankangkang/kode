@@ -169,6 +169,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     );
     return Array.isArray(result) ? result.filter((tag) => typeof tag === "string") : [];
   },
+  peerBridge: {
+    list: () => ipcRenderer.invoke(IpcChannels.PEER_BRIDGE_LIST_CHANNEL),
+    update: (input) => ipcRenderer.invoke(IpcChannels.PEER_BRIDGE_UPDATE_CHANNEL, input),
+  },
   getLocalEnvironmentBootstraps: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
     if (!Array.isArray(result)) {

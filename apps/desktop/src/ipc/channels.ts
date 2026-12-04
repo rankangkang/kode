@@ -176,3 +176,6 @@ export const CANCEL_CONNECT_AUTH_CHANNEL = "desktop:cancel-connect-auth";
 
 export const PREVIEW_REMOTE_SHARING_CHANNEL = "desktop:preview-remote-sharing";
 export const PREVIEW_REMOTE_CONNECT_CHANNEL = "desktop:preview-remote-connect";
+
+export const PEER_BRIDGE_LIST_CHANNEL = "peer-bridge:list";
+export const PEER_BRIDGE_UPDATE_CHANNEL = "peer-bridge:update";

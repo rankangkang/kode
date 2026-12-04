@@ -15,6 +15,7 @@ import { Atom } from "effect/reactivity";
 import { useContext, useEffect, useEffectEvent } from "react";
 
 import { useNowMinute } from "../hooks/useNowMinute";
+import { localEnvironmentIdAtom } from "./primaryEnvironment";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
 import { useEnvironmentIdentities, useEnvironments } from "./environments";
@@ -90,6 +91,7 @@ export function usePeerLinkHosts() {
  */
 export function useLinkableMachines(environmentId: EnvironmentId, enabled: boolean) {
   const { environments } = useEnvironments();
+  const localId = useAtomValue(localEnvironmentIdAtom);
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
@@ -110,6 +112,16 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     threadEnvironmentId: environmentId,
     links: links.data?.links ?? [],
     connect: discovery.environments,
+    ...(window.desktopBridge?.peerBridge && localId
+      ? {
+          reversePeer: {
+            localEnvironmentId: localId,
+            supported:
+              environments.find((entry) => entry.environmentId === environmentId)?.serverConfig
+                ?.environment.capabilities.reversePeerLink === true,
+          },
+        }
+      : {}),
   });
 }
 
@@ -156,6 +168,7 @@ export function useLinkBackOffers(
   enabled: boolean,
 ) {
   const { environments } = useEnvironments();
+  const localId = useAtomValue(localEnvironmentIdAtom);
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const writable = useEnvironmentsWithScope(environments, AuthAccessWriteScope);
   const source = linkableMachines({
@@ -163,9 +176,22 @@ export function useLinkBackOffers(
     threadEnvironmentId: null,
     links: [],
     connect: discovery.environments,
+    ...(window.desktopBridge?.peerBridge && localId
+      ? { reversePeer: { localEnvironmentId: localId, supported: true } }
+      : {}),
   }).find((machine) => machine.environmentId === sourceId);
   const wanted = new Set(targetIds);
   const targets = environments.filter((environment) => wanted.has(environment.environmentId));
+  const sourceFor = (targetId: EnvironmentId | null) =>
+    source === undefined
+      ? null
+      : {
+          ...source,
+          viaReverseTunnel:
+            source.viaReverseTunnel === true &&
+            targets.find((target) => target.environmentId === targetId)?.serverConfig?.environment
+              .capabilities.reversePeerLink === true,
+        };
   const listed = targets
     .filter(
       (target) =>
@@ -178,16 +204,18 @@ export function useLinkBackOffers(
   const lists = useAtomValue(peerLinkListsAtom(environmentIdsKey(listed)));
   const offers = new Map<EnvironmentId, LinkBackOffer>();
   for (const target of targets) {
-    if (source === undefined) break;
+    const route = sourceFor(target.environmentId);
+    if (route === null) break;
     const list = lists[listed.indexOf(target.environmentId)];
     offers.set(
       target.environmentId,
       linkBackOffer({
         source: {
           environmentId: sourceId,
-          connected: source.connected,
+          connected: route.connected,
           writable: writable.has(sourceId),
-          urls: source.urls,
+          urls: route.urls,
+          viaReverseTunnel: route.viaReverseTunnel,
         },
         target: {
           connected: target.connection.phase === "connected",
@@ -200,6 +228,7 @@ export function useLinkBackOffers(
   }
   return {
     source: source ?? null,
+    sourceFor,
     offerFor: (targetId: EnvironmentId | null): LinkBackOffer =>
       (targetId === null ? undefined : offers.get(targetId)) ?? NOT_OFFERED,
   };

@@ -316,6 +316,8 @@ export function linkThroughRoutes(input: {
       if (
         link.environmentId === input.sourceEnvironmentId ||
         link.access !== "full-access" ||
+        link.viaReverseTunnel === true ||
+        link.urls.length === 0 ||
         routes.has(link.environmentId) ||
         peerLinkHealth(link, input.now).kind !== "reachable"
       ) {

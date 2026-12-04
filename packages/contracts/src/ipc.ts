@@ -1,3 +1,4 @@
+import type { DesktopPeerBridgeInput, DesktopPeerBridgeState } from "./reversePeer.ts";
 import type { T3SettingsImportDesktopAppearance } from "./settingsImport.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
@@ -1178,6 +1179,10 @@ export interface DesktopBridge {
   getPreferredSystemLanguages: () => readonly string[];
   /** False when the OS turned off middle-click PRIMARY paste (`gtk-enable-primary-paste`). */
   getPrimaryPasteEnabled?: () => boolean;
+  peerBridge?: {
+    list: () => Promise<readonly DesktopPeerBridgeState[]>;
+    update: (input: DesktopPeerBridgeInput) => Promise<void>;
+  };
   getLocalEnvironmentBootstraps: () => readonly DesktopEnvironmentBootstrap[];
   getLocalEnvironmentEnabled: () => boolean;
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;

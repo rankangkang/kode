@@ -14,6 +14,7 @@ export const PeerLink = Schema.Struct({
   label: Schema.String,
   /** Addresses the peer was linked at, tried in order. */
   urls: Schema.Array(TrimmedNonEmptyString),
+  viaReverseTunnel: Schema.optionalKey(Schema.Boolean),
   access: AuthMcpClientAccess,
   linkedAt: Schema.DateTimeUtc,
   expiresAt: Schema.DateTimeUtc,
@@ -44,7 +45,8 @@ export type PeerLinkName = typeof PeerLinkName.Type;
 
 export const PeerLinkCreateInput = Schema.Struct({
   /** Where the peer answers: an https, Tailscale, LAN or loopback base URL. */
-  url: TrimmedNonEmptyString,
+  url: Schema.optionalKey(TrimmedNonEmptyString),
+  viaReverseTunnel: Schema.optionalKey(Schema.Boolean),
   /** More addresses for the same peer, tried after `url`. */
   alternateUrls: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   /** A pairing code from the peer (`t3 pair` there, or its Connections settings). */
@@ -246,7 +248,8 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
       /** What the client calls that machine. */
       label: Schema.optionalKey(TrimmedNonEmptyString),
       /** The addresses the client knows for that machine, most preferred first. */
-      urls: Schema.NonEmptyArray(TrimmedNonEmptyString),
+      urls: Schema.Array(TrimmedNonEmptyString),
+      viaReverseTunnel: Schema.optionalKey(Schema.Boolean),
       access: AuthMcpClientAccess,
       pairingCode: TrimmedNonEmptyString,
     }),

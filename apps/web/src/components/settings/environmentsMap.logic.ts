@@ -50,6 +50,8 @@ export interface FleetEnvironmentInput {
   readonly canWriteAccess: boolean;
   /** An address another machine can reach it at, so a link to it needs no typed address. */
   readonly hasLinkAddress: boolean;
+  readonly reversePeerHost?: boolean;
+  readonly reversePeerTarget?: boolean;
 }
 
 /** A machine on the user's T3 Connect account that this client has not saved. */
@@ -97,6 +99,8 @@ export type FleetNode =
       readonly mintable: boolean;
       readonly canWriteAccess: boolean;
       readonly hasLinkAddress: boolean;
+      readonly reversePeerHost?: boolean;
+      readonly reversePeerTarget?: boolean;
     }
   | {
       readonly id: string;
@@ -212,6 +216,8 @@ export function buildFleetGraph(input: {
         environment.hasLinkAddress,
       canWriteAccess: environment.canWriteAccess,
       hasLinkAddress: environment.hasLinkAddress,
+      ...(environment.reversePeerHost ? { reversePeerHost: true } : {}),
+      ...(environment.reversePeerTarget ? { reversePeerTarget: true } : {}),
     });
     for (const route of environment.routes) {
       const edgeId = `route:${id}:${route.id}`;
@@ -341,6 +347,7 @@ export function fleetLinkBackOffered(graph: FleetGraph, edge: FleetLinkEdge): bo
       connected: source.phase === "connected",
       writable: source.canWriteAccess,
       urls: source.hasLinkAddress ? [""] : [],
+      viaReverseTunnel: source.reversePeerTarget === true && target.reversePeerHost === true,
     },
     target: {
       connected: target.phase === "connected",
@@ -663,6 +670,8 @@ export function fleetLinkOffer(
         edge.to === target.id &&
         edge.from !== source.id &&
         edge.link.access === "full-access" &&
+        !edge.link.viaReverseTunnel &&
+        edge.link.urls.length > 0 &&
         edge.health.kind === "reachable" &&
         graph.nodes.some(
           (node) =>
@@ -690,9 +699,18 @@ export function fleetLinkOffer(
       },
     };
   }
+  const reverseMintable =
+    target.kind === "environment" &&
+    target.phase === "connected" &&
+    target.canWriteAccess &&
+    source.reversePeerHost === true &&
+    target.reversePeerTarget === true;
   return {
     ...base,
-    path: target.kind === "environment" && target.mintable ? "code-less" : "pairing-code",
+    path:
+      target.kind === "environment" && (target.mintable || reverseMintable)
+        ? "code-less"
+        : "pairing-code",
     target: { kind: "machine", environmentId: target.environmentId },
   };
 }
