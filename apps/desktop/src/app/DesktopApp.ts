@@ -21,7 +21,9 @@ import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as LoopbackTunnel from "../preview/LoopbackTunnel.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
+import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopHomeOwner from "../backend/DesktopHomeOwner.ts";
@@ -453,10 +455,23 @@ const scopedProgram = Effect.scoped(
 
     const shutdown = yield* DesktopShutdown.DesktopShutdown;
     const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
+    const loopbackTunnel = yield* LoopbackTunnel.LoopbackTunnel;
+    const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
 
     yield* Effect.addFinalizer(() =>
-      // Quit can outrun layer finalizers; stop pooled backends here so they receive SIGTERM before OS teardown.
-      stopAllPoolInstances().pipe(
+      // Quit can outrun layer finalizers; stop pooled backends, port forwards, and SSH tunnels here
+      // so they receive cleanup signals before OS teardown.
+      Effect.all(
+        [
+          stopAllPoolInstances().pipe(Effect.exit),
+          loopbackTunnel.stopAllForwards.pipe(
+            Effect.ignoreCause,
+            Effect.ensuring(sshEnvironment.closeAllTunnels.pipe(Effect.ignoreCause)),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(
+        Effect.flatMap(([poolExit]) => poolExit),
         Effect.ensuring(rendererHistory.shutdown),
         Effect.ensuring(shutdown.markComplete),
         Effect.withSpan("desktop.app.shutdown"),

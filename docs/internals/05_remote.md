@@ -62,11 +62,17 @@ through `/api/preview/tunnel` on the environment's own origin:
   falls back directly—a failed or disabled tunnel must error rather than silently load the
   reviewer's own localhost.
 - **Media tickets and local-owner check.** Desktop main holds no environment credentials, so the
-  renderer supplies a media ticket per connection (also tracking route switches). Because Chromium
+  renderer supplies media tickets (also tracking route switches). Because Chromium
   cannot authenticate to SOCKS5 and a forwarded port is a plain local port, on Linux and macOS both
   listeners serve only connections the system attributes to the current OS user (`/proc/net/tcp`
   on Linux, `lsof` on macOS), and a connection whose owner cannot be read is refused. On Windows
   the listeners do not check the owner.
+
+Explicit SSH port forwards reuse the environment's live ControlMaster through a private Unix
+socket, so an extra unprotected TCP listener cannot bypass the local-owner check. Page bytes use
+native stream pipes; one control-only WebSocket keeps server settings and session revocation
+authoritative. Losing either that grant or the SSH connection closes the forward and its clients.
+Older servers and platforms without ControlMaster support keep the WebSocket byte tunnel.
 
 ## Shared desktop browser tabs
 

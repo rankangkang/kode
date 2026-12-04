@@ -3,6 +3,8 @@ import { DesktopBrowserAccess } from "./desktopBrowser.ts";
 import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
 
+export const PREVIEW_TUNNEL_CONTROL_READY = "t3-preview-control-v1";
+
 export const PREVIEW_URL_MAX_LENGTH = 2_048;
 export const CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS = 32;
 

@@ -1,16 +1,19 @@
 // Renders another environment's localhost pages in a local webview: the partition's loopback
 // traffic goes to a SOCKS5 listener here, and each connection rides one WebSocket to the
-// environment's /api/preview/tunnel. The page keeps its localhost origin. Forwarded ports take
-// the same route from a plain listener, for any client on this machine.
+// environment's /api/preview/tunnel. The page keeps its localhost origin. Explicit SSH port
+// forwards reuse the SSH master through a private Unix socket; other routes use the byte tunnel.
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
+import { PREVIEW_TUNNEL_CONTROL_READY } from "@t3tools/contracts";
+import * as NodeNet from "node:net";
 import type {
   DesktopPortForward,
   DesktopPreviewTunnelAccessRequest,
   EnvironmentId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NetService from "@t3tools/shared/Net";
 import type { NonEmptyReadonlyArray } from "effect/Array";
 import * as Context from "effect/Context";
@@ -21,6 +24,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -30,11 +34,12 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Socket from "effect/socket/Socket";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import { PREVIEW_TUNNEL_ACCESS_REQUEST_CHANNEL } from "../ipc/channels.ts";
 
 const ACCESS_TIMEOUT = "15 seconds";
 const PROBE_TIMEOUT = "3 seconds";
-const MAX_FORWARD_CONNECTIONS = 64;
+const MAX_TUNNEL_FORWARD_CONNECTIONS = 256;
 const CONNECT_TIMEOUT = "10 seconds";
 const OWNER_LOOKUP_TIMEOUT = "5 seconds";
 const EPHEMERAL_BIND_ATTEMPTS = 8;
@@ -142,6 +147,8 @@ const isTunnelEndpoint = (tunnelUrl: string, port: number) => {
 /** Opens a connection to the destination; `ws` pauses its socket, so a slow page slows the tunnel. */
 /** Set by the environment's /api/preview/tunnel when it reached the port and nothing listens. */
 const PORT_REFUSED_HEADER = "x-t3-tunnel-port-refused";
+/** Set by the environment's /api/preview/tunnel when the tunnel is disabled by setting or policy. */
+const DISABLED_HEADER = "x-t3-tunnel-disabled";
 
 const dialDestination = Effect.fn("LoopbackTunnel.dialDestination")(function* (
   tunnelUrl: string,
@@ -151,6 +158,7 @@ const dialDestination = Effect.fn("LoopbackTunnel.dialDestination")(function* (
   if (isTunnelEndpoint(tunnelUrl, port)) {
     const endpoint = yield* NodeSocket.makeNet({
       ...tunnelEndpoint(tunnelUrl),
+      noDelay: true,
       openTimeout: CONNECT_TIMEOUT,
     });
     return { pull: yield* Socket.readerBytes(endpoint), writer: yield* endpoint.writer };
@@ -160,7 +168,10 @@ const dialDestination = Effect.fn("LoopbackTunnel.dialDestination")(function* (
   const tunnel = yield* Effect.acquireRelease(
     Effect.sync(() => {
       // Closing before the handshake finishes emits an error after Socket's listeners are gone.
-      const tunnel = new NodeWS.WebSocket(url).on("error", () => undefined);
+      const tunnel = new NodeWS.WebSocket(url, { perMessageDeflate: false }).on(
+        "error",
+        () => undefined,
+      );
       if (onPortRefused) {
         tunnel.on("unexpected-response", (_request, response) => {
           if (response.headers[PORT_REFUSED_HEADER] !== undefined) onPortRefused();
@@ -188,6 +199,109 @@ const dialDestination = Effect.fn("LoopbackTunnel.dialDestination")(function* (
     writer: { write: (chunk: Uint8Array) => sendAll([chunk]), writeAll: sendAll },
   };
 });
+
+type NativeForwardAuthorization =
+  | { readonly status: "authorized"; readonly closed: Effect.Effect<void> }
+  | { readonly status: "disabled"; readonly reason: string }
+  | { readonly status: "unsupported" };
+
+const authorizeNativeForward = Effect.fn("LoopbackTunnel.authorizeNativeForward")(function* (
+  tunnelUrl: string,
+  port: number,
+): Effect.fn.Return<NativeForwardAuthorization, never, Scope.Scope> {
+  const url = new URL(tunnelUrl);
+  url.searchParams.set("port", String(port));
+  url.searchParams.set("control", "1");
+  let disabled = false;
+  const transport = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const ws = new NodeWS.WebSocket(url, { perMessageDeflate: false }).on(
+        "error",
+        () => undefined,
+      );
+      ws.on("unexpected-response", (_request, response) => {
+        if (response.headers[DISABLED_HEADER] !== undefined) disabled = true;
+        ws.terminate();
+      });
+      return ws;
+    }),
+    (transport) => Effect.sync(() => transport.terminate()),
+  );
+  const authorized = yield* Effect.gen(function* () {
+    const socket = yield* Socket.fromWebSocket(Effect.succeed(transport), {
+      openTimeout: CONNECT_TIMEOUT,
+    });
+    const reader = yield* socket.reader;
+    const ready = yield* reader.pull.pipe(Effect.timeout("3 seconds"));
+    return ready[0] === PREVIEW_TUNNEL_CONTROL_READY
+      ? ({
+          status: "authorized",
+          closed: reader.pull.pipe(Effect.forever, Effect.ignoreCause),
+        } as const)
+      : ({ status: "unsupported" } as const);
+  }).pipe(Effect.option);
+  if (Option.isSome(authorized)) return authorized.value;
+  if (disabled) {
+    return {
+      status: "disabled",
+      reason: "The preview tunnel is turned off on this environment.",
+    };
+  }
+  return { status: "unsupported" };
+});
+
+const pipeNativeForward = Effect.fn("LoopbackTunnel.pipeNativeForward")(
+  (connection: NodeNet.Socket, socketPath: string) =>
+    Effect.callback<void>((resume) => {
+      if (connection.destroyed) return resume(Effect.void);
+      const upstream = NodeNet.createConnection({ path: socketPath, allowHalfOpen: true });
+      let settled = false;
+      let connectionClosed = false;
+      let upstreamClosed = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resume(Effect.void);
+      };
+      const abort = () => {
+        connection.destroy();
+        upstream.destroy();
+        finish();
+      };
+      const onConnectionClose = (hadError: boolean) => {
+        connectionClosed = true;
+        if (hadError || !connection.readableEnded || !connection.writableFinished) {
+          upstream.destroy();
+        }
+        if (upstreamClosed) finish();
+      };
+      const onUpstreamClose = (hadError: boolean) => {
+        upstreamClosed = true;
+        if (hadError || !upstream.readableEnded || !upstream.writableFinished) {
+          connection.destroy();
+        }
+        if (connectionClosed) finish();
+      };
+      connection.once("error", abort);
+      upstream.once("error", abort);
+      connection.once("close", onConnectionClose);
+      upstream.once("close", onUpstreamClose);
+      upstream.once("connect", () => {
+        if (connection.destroyed || upstream.destroyed) return;
+        if (connection.readableEnded) upstream.end();
+        else connection.pipe(upstream);
+        upstream.pipe(connection);
+      });
+      return Effect.sync(() => {
+        connection.off("error", abort);
+        upstream.off("error", abort);
+        connection.off("close", onConnectionClose);
+        upstream.off("close", onUpstreamClose);
+        upstream.destroy();
+        connection.destroy();
+      });
+    }),
+);
 
 const TCP_TABLES = ["/proc/net/tcp", "/proc/net/tcp6"];
 
@@ -322,6 +436,7 @@ export class LoopbackTunnel extends Context.Service<
       readonly environmentId: EnvironmentId;
       readonly remotePort: number;
     }) => Effect.Effect<void>;
+    readonly stopAllForwards: Effect.Effect<void>;
     readonly forwards: Effect.Effect<ReadonlyArray<DesktopPortForward>>;
     /** Whether the environment's loopback is this machine's, so forwarding would only loop. */
     readonly sharesLoopback: (
@@ -335,6 +450,7 @@ export class LoopbackTunnel extends Context.Service<
 
 const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const ssh = yield* Effect.serviceOption(DesktopSshEnvironment.DesktopSshEnvironment);
   const fileSystem = yield* FileSystem.FileSystem;
   const platform = yield* HostProcess.Platform;
   const userId = yield* HostProcess.UserId;
@@ -343,7 +459,7 @@ const make = Effect.gen(function* () {
   const net = yield* NetService.NetService;
   const listenerScope = yield* Effect.scope;
   const routing = yield* Semaphore.make(1);
-  const forwarding = yield* Semaphore.make(1);
+  const forwardLocks = yield* KeyedLock.make<string>();
   const forwarded = new Map<
     string,
     { readonly forward: DesktopPortForward; readonly scope: Scope.Closeable }
@@ -396,18 +512,39 @@ const make = Effect.gen(function* () {
     return owner !== undefined && owner === userId;
   });
 
+  const macOwnerRequests = yield* Queue.unbounded<{
+    readonly peer: ConnectionEnd;
+    readonly listener: ConnectionEnd;
+    readonly result: Deferred.Deferred<boolean>;
+  }>();
+  // Batch exact connection lookups without caching owners: ports can be reused by another user.
+  if (platform === "darwin") {
+    yield* Queue.takeBetween(macOwnerRequests, 1, 64).pipe(
+      Effect.flatMap((requests) =>
+        Effect.gen(function* () {
+          const sockets = yield* commandOutput("/usr/sbin/lsof", [
+            "-nP",
+            ...requests.map(({ peer }) => `-iTCP@${peer.address}:${peer.port}`),
+            "-F",
+            "un",
+          ]);
+          for (const { peer, listener, result } of requests) {
+            const owner = lsofConnectionOwner(sockets, peer, listener);
+            yield* Deferred.succeed(result, owner !== undefined && owner === userId);
+          }
+        }),
+      ),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+  }
   const isOwnMacConnection = Effect.fn("LoopbackTunnel.isOwnMacConnection")(function* (
     client: ConnectionEnd,
     listener: ConnectionEnd,
   ) {
-    const sockets = yield* commandOutput("/usr/sbin/lsof", [
-      "-nP",
-      `-iTCP@${client.address}:${client.port}`,
-      "-F",
-      "un",
-    ]);
-    const owner = lsofConnectionOwner(sockets, client, listener);
-    return owner !== undefined && owner === userId;
+    const result = yield* Deferred.make<boolean>();
+    yield* Queue.offer(macOwnerRequests, { peer: client, listener, result });
+    return yield* Deferred.await(result);
   });
 
   // Neither Chromium's SOCKS client nor a plain forwarded port can authenticate, so on Linux and
@@ -454,17 +591,23 @@ const make = Effect.gen(function* () {
     );
 
   /** Serves one connection to a forwarded port; closes it when the environment is out of reach. */
-  const serveForward = (environmentId: string, port: number) => {
-    let active = 0;
+  const serveForward = (environmentId: string, port: number, nativeSocketPath?: string) => {
+    let activeTunnelConnections = 0;
     return Effect.fn("LoopbackTunnel.serveForward")(
       function* (socket: Socket.Socket) {
+        if (nativeSocketPath !== undefined) {
+          const connection = yield* Effect.serviceOption(NodeSocket.NetSocket);
+          if (Option.isNone(connection)) return;
+          yield* Effect.addFinalizer(() => Effect.sync(() => connection.value.destroy()));
+          if (!(yield* isOwnConnection())) return;
+          return yield* pipeNativeForward(connection.value, nativeSocketPath);
+        }
         // Acquiring the socket ties it to this scope, so returning early closes it.
         const pull = yield* Socket.readerBytes(socket);
         const writer = yield* socket.writer;
-        // Closed at once, so a page hammering the port can't queue tunnels and access requests.
-        if (active >= MAX_FORWARD_CONNECTIONS) return;
-        active++;
-        yield* Effect.addFinalizer(() => Effect.sync(() => active--));
+        if (activeTunnelConnections >= MAX_TUNNEL_FORWARD_CONNECTIONS) return;
+        activeTunnelConnections++;
+        yield* Effect.addFinalizer(() => Effect.sync(() => activeTunnelConnections--));
         if (!(yield* isOwnConnection())) return;
         const tunnelUrl = yield* requestAccess(environmentId);
         if (tunnelUrl === null) return;
@@ -568,69 +711,173 @@ const make = Effect.gen(function* () {
       Effect.map((free) => free.includes(false)),
     );
 
+  const closeForwardByKey = Effect.fn("LoopbackTunnel.closeForwardByKey")(function* (
+    key: string,
+    expectedScope?: Scope.Closeable,
+  ) {
+    yield* forwardLocks.withLock(
+      key,
+      Effect.gen(function* () {
+        const existing = forwarded.get(key);
+        if (!existing) return;
+        if (expectedScope !== undefined && existing.scope !== expectedScope) return;
+        forwarded.delete(key);
+        // Closing the scope also ends the connections it carries.
+        yield* Scope.close(existing.scope, Exit.void);
+        yield* announceForwards;
+      }),
+    );
+  });
+
   const forward: LoopbackTunnel["Service"]["forward"] = Effect.fn("LoopbackTunnel.forward")(
     function* ({ environmentId, remotePort }) {
-      const existing = forwarded.get(forwardKey(environmentId, remotePort));
-      if (existing) return existing.forward;
-      if (yield* sharesLoopback(environmentId)) {
-        return yield* new LoopbackTunnelSameMachineError({ environmentId, port: remotePort });
-      }
-      const scope = yield* Scope.fork(listenerScope);
-      const bind = (port: number, target: Scope.Scope = scope) =>
-        NodeSocketServer.make({ port, host: "127.0.0.1" }).pipe(Scope.provide(target));
-      // An ephemeral 127.0.0.1 port can be one an IPv6 server here already answers `localhost`
-      // on. Rejected binds stay open until one is kept so the kernel cannot hand them back.
-      // Only ::1 is probed: a dual-stack :: probe collides with this very 127.0.0.1 bind.
-      const bindEphemeral = Effect.gen(function* () {
-        const rejected = yield* Scope.fork(scope);
-        for (let attempt = 0; attempt < EPHEMERAL_BIND_ATTEMPTS; attempt++) {
-          const kept = yield* Scope.fork(scope);
-          const server = yield* bind(0, kept);
-          const port = (server.address as NetAddress.InetAddress).port;
-          if (yield* net.canListenOnHost(port, "::1")) {
-            yield* Scope.close(rejected, Exit.void);
-            return server;
+      const key = forwardKey(environmentId, remotePort);
+      return yield* forwardLocks.withLock(
+        key,
+        Effect.gen(function* () {
+          const existing = forwarded.get(key);
+          if (existing) return existing.forward;
+          if (yield* sharesLoopback(environmentId)) {
+            return yield* new LoopbackTunnelSameMachineError({ environmentId, port: remotePort });
           }
-          yield* Scope.addFinalizer(rejected, Scope.close(kept, Exit.void));
-        }
-        return yield* new NetService.NetError({
-          message: "Every ephemeral port tried is already served over IPv6 here.",
-        });
-      });
-      const server = yield* (
-        (yield* servedOverIpv6(remotePort)) ? bindEphemeral : bind(remotePort)
-      ).pipe(
-        // Taken here, or privileged: any free port still reaches the environment's.
-        Effect.catch(() => bindEphemeral),
-        Effect.onError(() => Scope.close(scope, Exit.void)),
-        Effect.mapError(
-          (cause) => new LoopbackTunnelForwardError({ environmentId, port: remotePort, cause }),
-        ),
+          const scope = yield* Scope.fork(listenerScope);
+          const native = yield* Effect.gen(function* () {
+            if (Option.isNone(ssh)) return Option.none();
+            const tunnelUrl = yield* requestAccess(environmentId);
+            if (tunnelUrl === null) {
+              return yield* new LoopbackTunnelUnavailableError({ environmentId });
+            }
+            const origin = new URL(tunnelUrl);
+            origin.protocol = origin.protocol === "wss:" ? "https:" : "http:";
+            const availability = yield* ssh.value.checkPortForward({
+              origin: origin.origin,
+              remotePort,
+            });
+            if (availability === "unsupported") return Option.none();
+            if (availability === "refused") {
+              return yield* new LoopbackTunnelForwardError({
+                environmentId,
+                port: remotePort,
+                cause: new Error("The SSH port forward is not available for this destination."),
+              });
+            }
+            const nativeScope = yield* Scope.fork(scope);
+            const auth = yield* authorizeNativeForward(tunnelUrl, remotePort).pipe(
+              Scope.provide(nativeScope),
+            );
+            if (auth.status === "disabled") {
+              yield* Scope.close(nativeScope, Exit.void);
+              return yield* new LoopbackTunnelForwardError({
+                environmentId,
+                port: remotePort,
+                cause: new Error(auth.reason),
+              });
+            }
+            if (auth.status === "unsupported") {
+              yield* Scope.close(nativeScope, Exit.void);
+              return Option.none();
+            }
+            const opened = yield* ssh.value
+              .openPortForward({ origin: origin.origin, remotePort })
+              .pipe(
+                Scope.provide(nativeScope),
+                Effect.catch((cause) =>
+                  Effect.logWarning("LoopbackTunnel.nativeForward.fallback", {
+                    environmentId,
+                    remotePort,
+                    cause,
+                  }).pipe(Effect.as(Option.none())),
+                ),
+              );
+            if (Option.isSome(opened)) {
+              return Option.some({
+                socketPath: opened.value.socketPath,
+                closed: Effect.raceFirst(opened.value.closed, auth.closed),
+              });
+            }
+            yield* Scope.close(nativeScope, Exit.void);
+            return Option.none();
+          }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
+          const allowHalfOpen = Option.isSome(native);
+          const bind = (port: number, target: Scope.Scope = scope) =>
+            NodeSocketServer.make({ port, host: "127.0.0.1", noDelay: true, allowHalfOpen }).pipe(
+              Scope.provide(target),
+            );
+          // An ephemeral 127.0.0.1 port can be one an IPv6 server here already answers `localhost`
+          // on. Rejected binds stay open until one is kept so the kernel cannot hand them back.
+          // Only ::1 is probed: a dual-stack :: probe collides with this very 127.0.0.1 bind.
+          const bindEphemeral = Effect.gen(function* () {
+            const rejected = yield* Scope.fork(scope);
+            for (let attempt = 0; attempt < EPHEMERAL_BIND_ATTEMPTS; attempt++) {
+              const kept = yield* Scope.fork(scope);
+              const server = yield* bind(0, kept);
+              const port = (server.address as NetAddress.InetAddress).port;
+              if (yield* net.canListenOnHost(port, "::1")) {
+                yield* Scope.close(rejected, Exit.void);
+                return server;
+              }
+              yield* Scope.addFinalizer(rejected, Scope.close(kept, Exit.void));
+            }
+            return yield* new NetService.NetError({
+              message: "Every ephemeral port tried is already served over IPv6 here.",
+            });
+          });
+          const server = yield* (
+            (yield* servedOverIpv6(remotePort)) ? bindEphemeral : bind(remotePort)
+          ).pipe(
+            // Taken here, or privileged: any free port still reaches the environment's.
+            Effect.catch(() => bindEphemeral),
+            Effect.onError(() => Scope.close(scope, Exit.void)),
+            Effect.mapError(
+              (cause) => new LoopbackTunnelForwardError({ environmentId, port: remotePort, cause }),
+            ),
+          );
+          yield* server
+            .run(
+              serveForward(
+                environmentId,
+                remotePort,
+                Option.getOrUndefined(Option.map(native, (forward) => forward.socketPath)),
+              ),
+            )
+            .pipe(Effect.forkIn(scope));
+          const forward = {
+            environmentId,
+            remotePort,
+            localPort: (server.address as NetAddress.InetAddress).port,
+          };
+          forwarded.set(key, { forward, scope });
+          yield* announceForwards;
+          if (Option.isSome(native)) {
+            const stopped = yield* Deferred.make<void>();
+            yield* Scope.addFinalizer(scope, Deferred.succeed(stopped, undefined));
+            yield* Effect.raceFirst(
+              native.value.closed.pipe(Effect.as(true)),
+              Deferred.await(stopped).pipe(Effect.as(false)),
+            ).pipe(
+              Effect.flatMap((closed) => (closed ? closeForwardByKey(key, scope) : Effect.void)),
+              Effect.forkIn(listenerScope),
+            );
+          }
+          return forward;
+        }),
       );
-      yield* server.run(serveForward(environmentId, remotePort)).pipe(Effect.forkIn(scope));
-      const forward = {
-        environmentId,
-        remotePort,
-        localPort: (server.address as NetAddress.InetAddress).port,
-      };
-      forwarded.set(forwardKey(environmentId, remotePort), { forward, scope });
-      yield* announceForwards;
-      return forward;
     },
-    forwarding.withPermits(1),
   );
 
   const stopForward: LoopbackTunnel["Service"]["stopForward"] = Effect.fn(
     "LoopbackTunnel.stopForward",
   )(function* ({ environmentId, remotePort }) {
-    const key = forwardKey(environmentId, remotePort);
-    const existing = forwarded.get(key);
-    if (!existing) return;
-    forwarded.delete(key);
-    // Closing the scope also ends the connections it carries.
-    yield* Scope.close(existing.scope, Exit.void);
-    yield* announceForwards;
-  }, forwarding.withPermits(1));
+    yield* closeForwardByKey(forwardKey(environmentId, remotePort));
+  });
+
+  const stopAllForwards: LoopbackTunnel["Service"]["stopAllForwards"] = Effect.gen(function* () {
+    const keys = new Set([...forwarded.keys(), ...(yield* forwardLocks.activeKeys)]);
+    yield* Effect.forEach(keys, (key) => closeForwardByKey(key), {
+      concurrency: "unbounded",
+      discard: true,
+    });
+  }).pipe(Effect.withSpan("LoopbackTunnel.stopAllForwards"));
 
   const subscribeForwards: LoopbackTunnel["Service"]["subscribeForwards"] = (listener) =>
     Effect.acquireRelease(
@@ -642,7 +889,7 @@ const make = Effect.gen(function* () {
     const existing = listenerPorts.get(environmentId);
     if (existing !== undefined) return existing;
     // Listeners live as long as the app: a session can be routed back through at any time.
-    const server = yield* NodeSocketServer.make({ port: 0, host: "127.0.0.1" }).pipe(
+    const server = yield* NodeSocketServer.make({ port: 0, host: "127.0.0.1", noDelay: true }).pipe(
       Scope.provide(listenerScope),
       Effect.mapError((cause) => new LoopbackTunnelRouteError({ environmentId, cause })),
     );
@@ -700,6 +947,7 @@ const make = Effect.gen(function* () {
     resolveAccess,
     forward,
     stopForward,
+    stopAllForwards,
     forwards: Effect.sync(currentForwards),
     sharesLoopback,
     subscribeForwards,

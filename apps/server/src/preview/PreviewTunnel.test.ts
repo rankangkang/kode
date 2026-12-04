@@ -9,6 +9,9 @@ import {
   type ManagedPolicySummary,
   type ServerSettings,
 } from "@t3tools/contracts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Exercise negotiation on a real HTTP server with WebSocket compression enabled.
+import * as NodeHttp from "node:http";
+import * as NodeHttp2 from "node:http2";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -90,7 +93,13 @@ const serveTunnel = (
     const settingsLayer = settings ?? (yield* makeSettings()).layer;
     const services = yield* Layer.build(
       HttpRouter.serve(PreviewTunnel.routeLayer, { disableListenLog: true }).pipe(
-        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provideMerge(
+          NodeHttpServer.layer(NodeHttp.createServer, {
+            port: 0,
+            host: "127.0.0.1",
+            websocket: { perMessageDeflate: true },
+          }),
+        ),
         Layer.provide(PreviewTunnel.layer.pipe(Layer.provide(settingsLayer))),
         Layer.provide(
           Layer.mock(SessionStore.SessionStore, {
@@ -164,8 +173,91 @@ it.effect("pipes bytes both ways between the WebSocket and the loopback port", (
       if (clientReceived.length === 6) done.resolve();
     });
     yield* Effect.promise(() => done.promise);
+    expect(client.extensions).toBe("");
     expect(upstreamReceived).toEqual([0x01, 0x02, 0x03]);
     expect(clientReceived).toEqual([0x10, 0x11, 0xee, 0x01, 0x02, 0x03]);
+  }),
+);
+
+it.effect("carries multiplexed HTTP/2 responses intact through one tunnel", () =>
+  Effect.gen(function* () {
+    const payload = Buffer.alloc(32 * 1024, 0xab);
+    const upstream = yield* Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<{
+            server: NodeHttp2.Http2Server;
+            port: number;
+            sessions: Set<NodeHttp2.ServerHttp2Session>;
+          }>((resolve) => {
+            const sessions = new Set<NodeHttp2.ServerHttp2Session>();
+            const server = NodeHttp2.createServer();
+            server.on("session", (session) => {
+              sessions.add(session);
+              session.once("close", () => sessions.delete(session));
+            });
+            server.on("stream", (stream, headers) => {
+              stream.respond({ ":status": 200 });
+              stream.end(Buffer.concat([Buffer.from(String(headers[":path"])), payload]));
+            });
+            server.listen(0, "127.0.0.1", () =>
+              resolve({ server, port: (server.address() as NodeNet.AddressInfo).port, sessions }),
+            );
+          }),
+      ),
+      ({ server, sessions }) =>
+        Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              for (const session of sessions) session.destroy();
+              server.close(() => resolve());
+            }),
+        ),
+    );
+    const tunnel = yield* serveTunnel();
+    const client = yield* openTunnel(`${tunnel.origin}/api/preview/tunnel?port=${upstream.port}`);
+    yield* Effect.promise(
+      () =>
+        new Promise((resolve, reject) => {
+          client.once("open", resolve);
+          client.once("error", reject);
+        }),
+    );
+    const session = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        NodeHttp2.connect("http://localhost", {
+          createConnection: () => NodeWS.createWebSocketStream(client),
+        }),
+      ),
+      (session) => Effect.sync(() => session.destroy()),
+    );
+    const responses = yield* Effect.promise(() =>
+      Promise.all(
+        Array.from(
+          { length: 128 },
+          (_, index) =>
+            new Promise<{ status: number | undefined; body: Buffer }>((resolve, reject) => {
+              const request = session.request({ ":path": `/module-${index}.js` });
+              const chunks: Buffer[] = [];
+              let status: number | undefined;
+              request.on("response", (headers) => {
+                status = headers[":status"];
+              });
+              request.on("data", (chunk: Buffer) => chunks.push(chunk));
+              request.on("error", reject);
+              request.on("end", () => resolve({ status, body: Buffer.concat(chunks) }));
+              request.end();
+            }),
+        ),
+      ),
+    );
+    expect(
+      responses.every(
+        (response, index) =>
+          response.status === 200 &&
+          response.body.equals(Buffer.concat([Buffer.from(`/module-${index}.js`), payload])),
+      ),
+    ).toBe(true);
   }),
 );
 
@@ -194,6 +286,37 @@ it.effect.each([
     expect(response).toEqual({ status: 403, portRefused });
     expect(dialled).toBe(0);
   }),
+);
+
+it.effect.each(["session revocation", "switching off"])(
+  "authorizes a control-only tunnel without dialling, until %s",
+  (reason) =>
+    Effect.gen(function* () {
+      let dialled = 0;
+      const upstream = yield* listen((socket) => {
+        dialled++;
+        socket.destroy();
+      });
+      const settings = yield* makeSettings();
+      const revoked = yield* Deferred.make<void>();
+      const tunnel = yield* serveTunnel(Deferred.await(revoked), settings.layer);
+      const client = yield* openTunnel(
+        `${tunnel.origin}/api/preview/tunnel?port=${upstream.port}&control=1`,
+      );
+      const ready = yield* Effect.promise(
+        () =>
+          new Promise<string>((resolve, reject) => {
+            client.once("message", (data) => resolve(data.toString()));
+            client.once("error", reject);
+          }),
+      );
+      expect(ready).toBe("t3-preview-control-v1");
+      const closed = new Promise<void>((resolve) => client.once("close", () => resolve()));
+      if (reason === "session revocation") yield* Deferred.succeed(revoked, undefined);
+      else yield* settings.set({ enablePreviewTunnel: false });
+      yield* Effect.promise(() => closed);
+      expect(dialled).toBe(0);
+    }),
 );
 
 it.effect("answers a port nothing listens on with 403, marked as about the port", () =>

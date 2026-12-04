@@ -25,6 +25,8 @@ import * as NetService from "@t3tools/shared/Net";
 import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
 import { satisfiesSemverRange } from "@t3tools/shared/semver";
 import * as Context from "effect/Context";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Option from "effect/Option";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
@@ -133,12 +135,20 @@ export interface SshEnvironmentManagerOptions {
   readonly resolveLauncherId?: Effect.Effect<string | null>;
 }
 
+const SSH_PORT_FORWARD_CONTROL_TIMEOUT_MS = 5_000;
+const CONTROL_MASTER_SOCKET_ERROR_PATTERN = /ControlSocket|unix_listener|cannot bind to path/iu;
+
+const isControlMasterSocketError = (error: SshEnvironmentEffectError): boolean =>
+  error._tag === "SshCommandError" && CONTROL_MASTER_SOCKET_ERROR_PATTERN.test(error.stderr);
+
 interface SshTunnelEntry {
   readonly key: string;
   readonly target: DesktopSshEnvironmentTarget;
   readonly remotePort: number;
   readonly remoteServerKind: "external" | "managed" | null;
   readonly localPort: number;
+  readonly controlPath: string | null;
+  readonly ownControlMaster: boolean;
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
   readonly process: ChildProcessSpawner.ChildProcessHandle;
@@ -199,6 +209,21 @@ export interface SshEnvironmentManagerShape {
     DesktopSshEnvironmentBootstrap,
     SshEnvironmentEffectError,
     SshEnvironmentEffectContext
+  >;
+  readonly checkPortForward: (input: {
+    readonly origin: string;
+    readonly remotePort: number;
+  }) => Effect.Effect<"ready" | "unsupported" | "refused">;
+  readonly openPortForward: (input: {
+    readonly origin: string;
+    readonly remotePort: number;
+  }) => Effect.Effect<
+    Option.Option<{
+      readonly socketPath: string;
+      readonly closed: Effect.Effect<void>;
+    }>,
+    SshCommandError | SshInvalidTargetError | SshLaunchError,
+    SshEnvironmentEffectContext | Scope.Scope
   >;
   readonly finishTunnelClaim: (claim: string, retain: boolean) => Effect.Effect<void>;
   readonly disconnectEnvironment: (
@@ -1685,6 +1710,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   readonly authOptions: SshAuth.SshAuthOptions;
   /** Forward through this live ControlMaster instead of signing in again. */
   readonly controlPath: string | null;
+  readonly disableOwnControlMaster?: boolean;
   readonly remoteServerKind: "external" | "managed" | null;
   readonly scope: Scope.Closeable;
 }): Effect.fn.Return<
@@ -1717,6 +1743,26 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
         }),
     ),
   );
+  const platform = yield* HostProcess.Platform;
+  const controlDirScope =
+    input.controlPath === null && !input.disableOwnControlMaster && platform !== "win32"
+      ? yield* Scope.fork(input.scope)
+      : null;
+  const ownControlPath =
+    controlDirScope !== null
+      ? yield* (yield* FileSystem.FileSystem)
+          .makeTempDirectoryScoped({ directory: "/tmp", prefix: "t3-ssh-" })
+          .pipe(
+            Effect.map((directory) => `${directory}/cm`),
+            Scope.provide(controlDirScope),
+            Effect.catch((cause) =>
+              Effect.logWarning("ssh.tunnel.controlPath.fallback", {
+                ...sshTargetLogFields(input.resolvedTarget),
+                cause,
+              }).pipe(Effect.andThen(Scope.close(controlDirScope, Exit.void)), Effect.as(null)),
+            ),
+          )
+      : null;
   const directArgs = [
     ...baseSshArgs(input.resolvedTarget, {
       batchMode: input.authOptions.batchMode ?? "no",
@@ -1724,9 +1770,9 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     "-o",
     "ExitOnForwardFailure=yes",
     "-o",
-    "ControlMaster=no",
+    `ControlMaster=${ownControlPath === null ? "no" : "yes"}`,
     "-o",
-    "ControlPath=none",
+    `ControlPath=${ownControlPath ?? "none"}`,
     "-o",
     "ControlPersist=no",
     "-o",
@@ -1836,6 +1882,8 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     remotePort: input.remotePort,
     remoteServerKind: input.remoteServerKind,
     localPort: input.localPort,
+    controlPath: controlPath ?? ownControlPath,
+    ownControlMaster: controlPath === null && ownControlPath !== null,
     httpBaseUrl: input.httpBaseUrl,
     wsBaseUrl: input.wsBaseUrl,
     process: child,
@@ -1963,7 +2011,14 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
               killSignal: "SIGTERM",
               forceKillAfter: TUNNEL_SHUTDOWN_TIMEOUT_MS,
             })
-            .pipe(Effect.ignore),
+            .pipe(
+              Effect.ignore,
+              Effect.andThen(
+                controlDirScope === null
+                  ? Effect.void
+                  : Scope.close(controlDirScope, Exit.void).pipe(Effect.ignore),
+              ),
+            ),
     ),
   );
   return tunnelEntry;
@@ -2198,7 +2253,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       key: input.key,
       target: input.resolvedTarget,
       operation: (authOptions) => {
-        const start = (controlPath: string | null) =>
+        const start = (controlPath: string | null, disableOwnControlMaster = false) =>
           startSshTunnel({
             key: input.key,
             resolvedTarget: input.resolvedTarget,
@@ -2208,12 +2263,20 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             wsBaseUrl,
             authOptions,
             controlPath,
+            disableOwnControlMaster,
             remoteServerKind: remoteLaunch.remoteServerKind,
             scope: entryScope,
           });
         // A fresh login cannot answer a second factor such as Duo, but the user's signed-in
         // ControlMaster already has. Without one, the auth failure goes on to the password prompt.
         return start(null).pipe(
+          Effect.catchIf(isControlMasterSocketError, (error) =>
+            Effect.logWarning("ssh.tunnel.controlMaster.fallback", {
+              ...sshTargetLogFields(input.resolvedTarget),
+              key: input.key,
+              cause: error,
+            }).pipe(Effect.andThen(start(null, true))),
+          ),
           Effect.catchIf(SshAuth.isSshAuthFailure, (error) =>
             findLiveControlPath(input.resolvedTarget).pipe(
               Effect.flatMap((controlPath) =>
@@ -2517,8 +2580,78 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     );
   });
 
+  const findTunnelByOrigin = (origin: string) =>
+    [...tunnels.values()].find((entry) => new URL(entry.httpBaseUrl).origin === origin);
+
+  const checkPortForward: SshEnvironmentManagerShape["checkPortForward"] = Effect.fn(
+    "ssh/tunnel.checkPortForward",
+  )(function* ({ origin, remotePort }) {
+    const entry = findTunnelByOrigin(origin);
+    if (entry === undefined || entry.controlPath === null) return "unsupported";
+    if (remotePort === entry.remotePort) return "refused";
+    if (!(yield* entry.process.isRunning.pipe(Effect.orElseSucceed(() => false)))) {
+      return "unsupported";
+    }
+    return "ready";
+  });
+
+  const openPortForward: SshEnvironmentManagerShape["openPortForward"] = Effect.fn(
+    "ssh/tunnel.openPortForward",
+  )(
+    function* ({ origin, remotePort }) {
+      const entry = findTunnelByOrigin(origin);
+      if (entry === undefined || entry.controlPath === null) return Option.none();
+      if (remotePort === entry.remotePort || !(yield* entry.process.isRunning)) {
+        return yield* new SshReadinessError({
+          message: "The SSH port forward is not available for this destination.",
+        });
+      }
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "t3-port-",
+      });
+      const socketPath = `${directory}/socket`;
+      const forward = `${socketPath}:localhost:${remotePort}`;
+      const changeForward = (operation: "forward" | "cancel") =>
+        runSshCommand(entry.target, {
+          preHostArgs: [...controlMasterArgs(entry.controlPath!), "-O", operation, "-L", forward],
+          timeoutMs: SSH_PORT_FORWARD_CONTROL_TIMEOUT_MS,
+        });
+      yield* Effect.acquireRelease(changeForward("forward"), () =>
+        Effect.gen(function* () {
+          if (
+            entry.ownControlMaster &&
+            !(yield* entry.process.isRunning.pipe(Effect.orElseSucceed(() => false)))
+          ) {
+            return;
+          }
+          yield* changeForward("cancel").pipe(Effect.ignore);
+        }),
+      );
+      return Option.some({
+        socketPath,
+        closed: entry.process.exitCode.pipe(Effect.asVoid, Effect.ignore),
+      });
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "SshCommandError" || cause._tag === "SshInvalidTargetError"
+            ? cause
+            : new SshLaunchError({
+                message: "Failed to create the SSH port forward.",
+                stdout: "",
+                cause,
+              }),
+        ),
+      ),
+  );
+
   return SshEnvironmentManager.of({
     ensureEnvironment,
+    checkPortForward,
+    openPortForward,
     finishTunnelClaim,
     disconnectEnvironment,
     closeAllTunnels,

@@ -7,9 +7,13 @@ import * as NetService from "@t3tools/shared/Net";
 import { expect, it } from "@effect/vitest";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -19,6 +23,8 @@ import * as Stream from "effect/Stream";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as LoopbackTunnel from "./LoopbackTunnel.ts";
+import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
+import { SshCommandError } from "@t3tools/ssh/errors";
 
 const addressPort = (server: NodeNet.Server | NodeWS.WebSocketServer) =>
   (server.address() as NodeNet.AddressInfo).port;
@@ -86,6 +92,7 @@ const unusedPort = Effect.promise(
 );
 
 type HostLayer =
+  | Layer.Layer<DesktopSshEnvironment.DesktopSshEnvironment>
   | Layer.Layer<FileSystem.FileSystem>
   | Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>
   | Layer.Layer<never>;
@@ -597,7 +604,7 @@ it.effect.each([
   }),
 );
 
-it.effect("closes connections beyond a forward's limit without tunnelling them", () =>
+it.effect("carries a burst of 128 forwarded connections without resetting excess clients", () =>
   Effect.gen(function* () {
     const endpoint = yield* listenEndpoint;
     const tunnel = yield* makeTunnel(
@@ -611,28 +618,385 @@ it.effect("closes connections beyond a forward's limit without tunnelling them",
       Effect.acquireRelease(
         Effect.promise(
           () =>
-            new Promise<NodeNet.Socket>((resolve) => {
+            new Promise<NodeNet.Socket>((resolve, reject) => {
               const socket = NodeNet.connect(forward.localPort, "127.0.0.1", () => {
-                socket.once("data", () => resolve(socket));
+                socket.once("data", (chunk) => {
+                  expect([...chunk]).toEqual([0xee, 1]);
+                  resolve(socket);
+                });
                 socket.write(Uint8Array.of(1));
               });
+              socket.once("close", () => reject(new Error("Forward reset before replying")));
+              socket.on("error", reject);
             }),
         ),
         (socket) => Effect.sync(() => socket.destroy()),
       );
-    yield* Effect.forEach(Array.from({ length: 64 }), open, { concurrency: "unbounded" });
-    const tunnelled = endpoint.requests.length;
-    const closed = yield* Effect.promise(
-      () =>
-        new Promise<boolean>((resolve) => {
-          const socket = NodeNet.connect(forward.localPort, "127.0.0.1");
-          socket.on("error", () => {});
-          socket.on("close", () => resolve(true));
-          socket.on("data", () => resolve(false));
-          socket.write(Uint8Array.of(2));
-        }),
+    const clients = yield* Effect.forEach(Array.from({ length: 128 }), open, {
+      concurrency: "unbounded",
+    });
+    expect(endpoint.requests.length).toBe(129);
+    const closed = Promise.all(
+      clients.map(
+        (socket) => new Promise<void>((resolve) => socket.once("close", () => resolve())),
+      ),
     );
-    expect(closed).toBe(true);
-    expect(endpoint.requests.length).toBe(tunnelled);
+    yield* tunnel.stopForward({
+      environmentId: forward.environmentId,
+      remotePort: forward.remotePort,
+    });
+    yield* Effect.promise(() => closed);
+    expect(yield* tunnel.forwards).toEqual([]);
+  }),
+);
+
+it.effect.each(["stop", "SSH disconnect", "authorization revoked"])(
+  "carries native SSH data without per-connection WebSockets and closes it on %s",
+  (reason) =>
+    Effect.gen(function* () {
+      const endpoint = yield* listenEndpoint;
+      const controls = new Set<NodeWS.WebSocket>();
+      endpoint.server.on("connection", (socket, request) => {
+        if (new URL(request.url!, "ws://test").searchParams.get("control") === "1") {
+          controls.add(socket);
+          socket.send("t3-preview-control-v1");
+        }
+      });
+      const fs = yield* FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer));
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-test-" });
+      const socketPath =
+        HostProcess.Platform.defaultValue() === "win32"
+          ? `\\\\.\\pipe\\t3-native-${directory.replace(/[^a-z0-9-]/gi, "")}`
+          : `${directory}/socket`;
+      const nativeServer = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<NodeNet.Server>((resolve) => {
+              const server = NodeNet.createServer((socket) => {
+                socket.on("data", (data) => socket.write(data));
+              });
+              server.listen(socketPath, () => resolve(server));
+            }),
+        ),
+        closeServer,
+      );
+      const disconnected = yield* Deferred.make<void>();
+      let cancelled = 0;
+      const tunnel = yield* makeTunnel(
+        `ws://127.0.0.1:${addressPort(endpoint.server)}/api/preview/tunnel`,
+        Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
+          checkPortForward: () => Effect.succeed("ready"),
+          openPortForward: () =>
+            Effect.acquireRelease(
+              Effect.succeedSome({ socketPath, closed: Deferred.await(disconnected) }),
+              () =>
+                Effect.sync(() => {
+                  cancelled++;
+                }),
+            ),
+        }),
+      );
+      const forward = yield* tunnel.forward({
+        environmentId: EnvironmentId.make("remote"),
+        remotePort: yield* unusedPort,
+      });
+      if (reason === "stop") {
+        const replies = yield* Effect.forEach(
+          Array.from({ length: 128 }),
+          () => exchange(forward.localPort, Uint8Array.of(7, 8)),
+          { concurrency: "unbounded" },
+        );
+        expect(replies.every((reply) => reply.join() === "7,8")).toBe(true);
+      }
+      const payload = Buffer.alloc(256 * 1024, 0xab);
+      const client = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<NodeNet.Socket>((resolve, reject) => {
+              const socket = NodeNet.connect(forward.localPort, "127.0.0.1", () =>
+                socket.write(payload),
+              );
+              const chunks: Buffer[] = [];
+              let length = 0;
+              socket.on("data", (chunk) => {
+                chunks.push(chunk);
+                length += chunk.length;
+                if (length === payload.length) {
+                  if (!Buffer.concat(chunks).equals(payload))
+                    return reject(new Error("Native bytes changed"));
+                  resolve(socket);
+                }
+              });
+              socket.on("error", reject);
+            }),
+        ),
+        (socket) => Effect.sync(() => socket.destroy()),
+      );
+      expect(endpoint.requests.length).toBe(2);
+      expect(controls.size).toBe(1);
+      const removed = yield* Deferred.make<void>();
+      yield* tunnel.subscribeForwards((forwards) =>
+        forwards.length === 0
+          ? Deferred.succeed(removed, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      const closed = new Promise<void>((resolve) => client.once("close", () => resolve()));
+      if (reason === "stop") yield* tunnel.stopForward(forward);
+      else if (reason === "SSH disconnect") yield* Deferred.succeed(disconnected, undefined);
+      else for (const control of controls) control.close();
+      yield* Deferred.await(removed);
+      yield* Effect.promise(() => closed);
+      expect(cancelled).toBe(1);
+      expect(yield* tunnel.forwards).toEqual([]);
+      expect(yield* refusesConnections(forward.localPort)).toBe(true);
+      expect(nativeServer.listening).toBe(true);
+    }),
+);
+
+it.effect("falls back to the byte tunnel when an SSH environment has an older tunnel server", () =>
+  Effect.gen(function* () {
+    const endpoint = yield* listenEndpoint;
+    endpoint.server.on("connection", (socket, request) => {
+      if (new URL(request.url!, "ws://test").searchParams.get("control") === "1") socket.close();
+    });
+    let opened = 0;
+    const tunnel = yield* makeTunnel(
+      `ws://127.0.0.1:${addressPort(endpoint.server)}/api/preview/tunnel`,
+      Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
+        checkPortForward: () => Effect.succeed("ready"),
+        openPortForward: () =>
+          Effect.sync(() => {
+            opened++;
+          }).pipe(Effect.as(Option.none())),
+      }),
+    );
+    const forward = yield* tunnel.forward({
+      environmentId: EnvironmentId.make("remote"),
+      remotePort: yield* unusedPort,
+    });
+    expect(opened).toBe(0);
+    expect(yield* exchange(forward.localPort, Uint8Array.of(9))).toEqual([0xee, 9]);
+    expect(endpoint.requests.length).toBe(3);
+    yield* tunnel.stopForward(forward);
+  }),
+);
+
+it.effect("falls back to the byte tunnel when SSH -O forward fails", () =>
+  Effect.gen(function* () {
+    const endpoint = yield* listenEndpoint;
+    const controlClosed = yield* Deferred.make<void>();
+    endpoint.server.on("connection", (socket, request) => {
+      if (new URL(request.url!, "ws://test").searchParams.get("control") === "1") {
+        socket.send("t3-preview-control-v1");
+        socket.once("close", () => {
+          Deferred.doneUnsafe(controlClosed, Exit.void);
+        });
+      }
+    });
+    const tunnel = yield* makeTunnel(
+      `ws://127.0.0.1:${addressPort(endpoint.server)}/api/preview/tunnel`,
+      Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
+        checkPortForward: () => Effect.succeed("ready"),
+        openPortForward: () =>
+          Effect.fail(
+            new SshCommandError({
+              command: ["ssh"],
+              exitCode: 255,
+              stderr: "mux_client_forward: forwarding failed",
+              message: "forwarding failed",
+            }),
+          ),
+      }),
+    );
+    const forward = yield* tunnel.forward({
+      environmentId: EnvironmentId.make("remote"),
+      remotePort: yield* unusedPort,
+    });
+    yield* Deferred.await(controlClosed);
+    expect(yield* exchange(forward.localPort, Uint8Array.of(42))).toEqual([0xee, 42]);
+    yield* tunnel.stopForward(forward);
+  }),
+);
+
+it.effect(
+  "fails without falling back when preview tunnel is disabled or destination is refused",
+  () =>
+    Effect.gen(function* () {
+      const endpoint = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<NodeWS.WebSocketServer>((resolve) => {
+              const server: NodeWS.WebSocketServer = new NodeWS.WebSocketServer(
+                {
+                  port: 0,
+                  host: "127.0.0.1",
+                  verifyClient: ({ req }, done) => {
+                    const url = new URL(req.url ?? "/", "ws://test");
+                    if (url.searchParams.get("control") === "1") {
+                      done(false, 403, "Forbidden", { "x-t3-tunnel-disabled": "1" });
+                      return;
+                    }
+                    done(false, 403, "Forbidden", { "x-t3-tunnel-port-refused": "1" });
+                  },
+                },
+                () => resolve(server),
+              );
+            }),
+        ),
+        closeServer,
+      );
+      let opened = 0;
+      const remotePort = yield* unusedPort;
+      const disabledTunnel = yield* makeTunnel(
+        `ws://127.0.0.1:${addressPort(endpoint)}/api/preview/tunnel`,
+        Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
+          checkPortForward: () => Effect.succeed("ready"),
+          openPortForward: () =>
+            Effect.sync(() => {
+              opened++;
+            }).pipe(Effect.as(Option.none())),
+        }),
+      );
+      const disabledResult = yield* disabledTunnel
+        .forward({ environmentId: EnvironmentId.make("remote"), remotePort })
+        .pipe(Effect.result);
+      expect(Result.isFailure(disabledResult) && disabledResult.failure._tag).toBe(
+        "LoopbackTunnelForwardError",
+      );
+      expect(opened).toBe(0);
+      expect(yield* refusesConnections(remotePort)).toBe(true);
+
+      const refusedEndpoint = yield* listenEndpoint;
+      const refusedTunnel = yield* makeTunnel(
+        `ws://127.0.0.1:${addressPort(refusedEndpoint.server)}/api/preview/tunnel`,
+        Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
+          checkPortForward: () => Effect.succeed("refused"),
+          openPortForward: () =>
+            Effect.sync(() => {
+              opened++;
+            }).pipe(Effect.as(Option.none())),
+        }),
+      );
+      const refusedResult = yield* refusedTunnel
+        .forward({ environmentId: EnvironmentId.make("remote"), remotePort })
+        .pipe(Effect.result);
+      expect(Result.isFailure(refusedResult) && refusedResult.failure._tag).toBe(
+        "LoopbackTunnelForwardError",
+      );
+      expect(opened).toBe(0);
+    }),
+);
+
+it.effect(
+  "preserves TCP half-open responses and survives extra control frames on native forwards",
+  () =>
+    Effect.gen(function* () {
+      const endpoint = yield* listenEndpoint;
+      endpoint.server.on("connection", (socket, request) => {
+        if (new URL(request.url!, "ws://test").searchParams.get("control") === "1") {
+          socket.send("t3-preview-control-v1");
+          socket.send("extra-control-frame");
+        }
+      });
+      const fs = yield* FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer));
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-halfopen-" });
+      const socketPath =
+        HostProcess.Platform.defaultValue() === "win32"
+          ? `\\\\.\\pipe\\t3-native-halfopen-${directory.replace(/[^a-z0-9-]/gi, "")}`
+          : `${directory}/socket`;
+      yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<NodeNet.Server>((resolve) => {
+              const server = NodeNet.createServer({ allowHalfOpen: true }, (socket) => {
+                const chunks: Buffer[] = [];
+                socket.on("data", (chunk) => chunks.push(chunk));
+                socket.on("end", () => {
+                  socket.end(`reply:${Buffer.concat(chunks).toString("utf8")}`);
+                });
+              });
+              server.listen(socketPath, () => resolve(server));
+            }),
+        ),
+        closeServer,
+      );
+      let cancelled = 0;
+      const tunnel = yield* makeTunnel(
+        `ws://127.0.0.1:${addressPort(endpoint.server)}/api/preview/tunnel`,
+        Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
+          checkPortForward: () => Effect.succeed("ready"),
+          openPortForward: () =>
+            Effect.acquireRelease(Effect.succeedSome({ socketPath, closed: Effect.never }), () =>
+              Effect.sync(() => {
+                cancelled++;
+              }),
+            ),
+        }),
+      );
+      const forward = yield* tunnel.forward({
+        environmentId: EnvironmentId.make("remote"),
+        remotePort: yield* unusedPort,
+      });
+      const received = yield* Effect.promise(
+        () =>
+          new Promise<string>((resolve, reject) => {
+            const client = NodeNet.connect(forward.localPort, "127.0.0.1", () => {
+              client.end("hello-half-open");
+            });
+            let body = "";
+            client.on("data", (chunk) => {
+              body += chunk.toString("utf8");
+            });
+            client.on("error", reject);
+            client.once("close", () => resolve(body));
+          }),
+      );
+      expect(received).toBe("reply:hello-half-open");
+      yield* tunnel.stopAllForwards;
+      expect(cancelled).toBe(1);
+      expect(yield* tunnel.forwards).toEqual([]);
+    }),
+);
+
+it.effect("stops one forwarded port even while another port's SSH setup is stalled", () =>
+  Effect.gen(function* () {
+    const endpoint = yield* listenEndpoint;
+    endpoint.server.on("connection", (socket, request) => {
+      if (new URL(request.url!, "ws://test").searchParams.get("control") === "1") {
+        socket.send("t3-preview-control-v1");
+      }
+    });
+    const stalledPort = yield* unusedPort;
+    let activePort = yield* unusedPort;
+    while (activePort === stalledPort) activePort = yield* unusedPort;
+    const stallStarted = yield* Deferred.make<void>();
+    const releaseStall = yield* Deferred.make<void>();
+    const tunnel = yield* makeTunnel(
+      `ws://127.0.0.1:${addressPort(endpoint.server)}/api/preview/tunnel`,
+      Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
+        checkPortForward: ({ remotePort }) =>
+          Effect.succeed(remotePort === stalledPort ? "ready" : "unsupported"),
+        openPortForward: () =>
+          Deferred.succeed(stallStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseStall)),
+            Effect.as(Option.none()),
+          ),
+      }),
+    );
+    const active = yield* tunnel.forward({
+      environmentId: EnvironmentId.make("remote"),
+      remotePort: activePort,
+    });
+    const stalledFiber = yield* tunnel
+      .forward({ environmentId: EnvironmentId.make("remote"), remotePort: stalledPort })
+      .pipe(Effect.forkScoped);
+    yield* Deferred.await(stallStarted);
+    yield* tunnel.stopForward(active);
+    expect(yield* tunnel.forwards).toEqual([]);
+    yield* Deferred.succeed(releaseStall, undefined);
+    const stalled = yield* Fiber.join(stalledFiber);
+    yield* tunnel.stopAllForwards;
+    expect(yield* refusesConnections(stalled.localPort)).toBe(true);
+    expect(yield* tunnel.forwards).toEqual([]);
   }),
 );
