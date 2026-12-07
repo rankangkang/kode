@@ -7,6 +7,19 @@
       "types": "./src/backendPort.ts",
       "import": "./src/backendPort.ts"
     },
+    "./read-aloud": "./src/readAloud.ts",
+    "./formatBytes": {
+      "types": "./src/formatBytes.ts",
+      "import": "./src/formatBytes.ts"
+    },
+    "./messageTimestamp": {
+      "types": "./src/messageTimestamp.ts",
+      "import": "./src/messageTimestamp.ts"
+    },
+    "./markdownFileIcon": {
+      "types": "./src/markdownFileIcon.ts",
+      "import": "./src/markdownFileIcon.ts"
+    },
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"
@@ -47,6 +60,10 @@
       "types": "./src/themeCss.ts",
       "import": "./src/themeCss.ts"
     },
+    "./mobileTheme": {
+      "types": "./src/mobileTheme.ts",
+      "import": "./src/mobileTheme.ts"
+    },
     "./themePreview": {
       "types": "./src/themePreview.ts",
       "import": "./src/themePreview.ts"
@@ -58,6 +75,10 @@
     "./projectFavicon": {
       "types": "./src/projectFavicon.ts",
       "import": "./src/projectFavicon.ts"
+    },
+    "./projectFaviconColorScheme": {
+      "types": "./src/projectFaviconColorScheme.ts",
+      "import": "./src/projectFaviconColorScheme.ts"
     },
     "./projectMonogram": {
       "types": "./src/projectMonogram.ts",
@@ -363,6 +384,10 @@
       "types": "./src/diffExcerpt.ts",
       "import": "./src/diffExcerpt.ts"
     },
+    "./reviewCommentFormat": {
+      "types": "./src/reviewCommentFormat.ts",
+      "import": "./src/reviewCommentFormat.ts"
+    },
     "./composerContextLegacy": {
       "types": "./src/composerContextLegacy.ts",
       "import": "./src/composerContextLegacy.ts"
@@ -546,6 +571,10 @@
     "./providerAuthReturnUrl": {
       "types": "./src/providerAuthReturnUrl.ts",
       "import": "./src/providerAuthReturnUrl.ts"
+    },
+    "./vendorCliInstall": {
+      "types": "./src/vendorCliInstall.ts",
+      "import": "./src/vendorCliInstall.ts"
     },
     "./codexAuthCallback": {
       "types": "./src/codexAuthCallback.ts",
@@ -734,6 +763,14 @@
     "./connectLoopback": {
       "types": "./src/connectLoopback.ts",
       "default": "./src/connectLoopback.ts"
+    },
+    "./hostRequest": {
+      "types": "./src/hostRequest.ts",
+      "import": "./src/hostRequest.ts"
+    },
+    "./turnFoldReplies": {
+      "types": "./src/turnFoldReplies.ts",
+      "import": "./src/turnFoldReplies.ts"
     }
   },
   "scripts": {

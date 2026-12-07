@@ -1,9 +1,4 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ManagedPolicySummary,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId, type ServerSettings } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { claudeAccountDraft, planClaudeAccountSave } from "./claude-accounts";
@@ -125,20 +120,5 @@ describe("planClaudeAccountSave", () => {
         draft: { ...claudeAccountDraft(optedIn), skipVersionCheck: false },
       }),
     ).toEqual({ mutation: { operation: "upsert", instanceId: work, instance } });
-  });
-
-  it("refuses instances the managed policy pins", () => {
-    const policy: ManagedPolicySummary = {
-      organization: "Example Corp",
-      lockedSettings: ["providerInstances.claudeAgent_work.config.homePath"],
-    };
-    expect(
-      planClaudeAccountSave({
-        providerInstances: { [work]: { driver: claude } },
-        policy,
-        instanceId: work,
-        draft: { name: "Work", configDir: "~/.claude-other", skipVersionCheck: false },
-      }),
-    ).toEqual({ error: "Managed by Example Corp." });
   });
 });

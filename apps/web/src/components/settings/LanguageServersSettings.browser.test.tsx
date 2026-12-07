@@ -55,6 +55,7 @@ function environment(label: string, managedPolicy?: ManagedPolicySummary): Envir
     label,
     displayUrl: httpBaseUrl,
     relayManaged: false,
+    pinned: false,
     entry: {
       target: new PrimaryConnectionTarget({
         environmentId,

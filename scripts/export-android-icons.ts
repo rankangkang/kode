@@ -14,7 +14,6 @@ import sharp from "sharp";
 type IconVariant = "dev" | "nightly" | "prod";
 
 const ADAPTIVE_CANVAS = 432;
-const SPLASH_CANVAS = 1152;
 const TEXT = { x: 27.65064, y: 31, width: 72.69872, height: 66 };
 const WORDMARK_FRACTION = 0.4;
 const SVG_DENSITY = 300;
@@ -40,20 +39,6 @@ const rasterize = (layer: string, svg: string, width: number, height = width) =>
   Effect.tryPromise({
     try: () =>
       sharp(Buffer.from(svg), { density: SVG_DENSITY }).resize(width, height).png().toBuffer(),
-    catch: (cause) => new AndroidIconRenderError({ layer, cause }),
-  });
-
-const composite = (
-  layer: string,
-  base: Buffer,
-  overlays: ReadonlyArray<{ input: Buffer; left?: number; top?: number }>,
-) =>
-  Effect.tryPromise({
-    try: () =>
-      sharp(base)
-        .composite([...overlays])
-        .png()
-        .toBuffer(),
     catch: (cause) => new AndroidIconRenderError({ layer, cause }),
   });
 
@@ -94,15 +79,6 @@ const renderForeground = Effect.fn("androidIcons.renderForeground")(function* (
 const renderBackground = (variant: IconVariant, size: number) =>
   solidCanvas(`${variant}-background`, size, BACKGROUND_COLORS[variant]);
 
-const renderSplashIcon = Effect.fn("androidIcons.renderSplashIcon")(function* (
-  repositoryRoot: string,
-  variant: IconVariant,
-) {
-  const background = yield* renderBackground(variant, SPLASH_CANVAS);
-  const foreground = yield* renderForeground(repositoryRoot, SPLASH_CANVAS);
-  return yield* composite(`${variant}-splash`, background, [{ input: foreground }]);
-});
-
 const exportAndroidIcons = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -113,9 +89,6 @@ const exportAndroidIcons = Effect.gen(function* () {
     ["android-icon-mark.png", wordmark],
     ["android-icon-background-dev.png", yield* renderBackground("dev", ADAPTIVE_CANVAS)],
     ["android-icon-background-nightly.png", yield* renderBackground("nightly", ADAPTIVE_CANVAS)],
-    ["android-splash-icon-dev.png", yield* renderSplashIcon(repositoryRoot, "dev")],
-    ["android-splash-icon-nightly.png", yield* renderSplashIcon(repositoryRoot, "nightly")],
-    ["android-splash-icon-prod.png", yield* renderSplashIcon(repositoryRoot, "prod")],
   ] as const;
   for (const [name, contents] of outputs) {
     yield* fs.writeFile(path.join(repositoryRoot, OUTPUT_DIRECTORY, name), contents);

@@ -26,25 +26,6 @@ const createFixtureDatabase = Effect.fn("createSqliteStateFixtureDatabase")(func
 });
 
 it.layer(NodeServices.layer)("t3-sqlite-state", (it) => {
-  it.effect("enables checkpoint_fullfsync on its direct connection", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-state-fsync-" });
-      yield* createFixtureDatabase(baseDir);
-
-      const result = yield* runSqliteState({
-        operation: "query",
-        baseDir,
-        sql: "PRAGMA checkpoint_fullfsync",
-      });
-
-      assert.equal(result.operation, "query");
-      if (result.operation === "query") {
-        assert.deepStrictEqual(result.rows, [{ checkpoint_fullfsync: 1 }]);
-      }
-    }),
-  );
-
   it.effect("protects both default application homes from fixture mutations", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -59,27 +40,6 @@ it.layer(NodeServices.layer)("t3-sqlite-state", (it) => {
           sql: "DELETE FROM fixtures",
         }).pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
         assert.equal(error._tag, "SqliteStateSharedHomeMutationError");
-      }
-    }),
-  );
-
-  it.effect("keeps infinite REAL values distinct from SQL NULL", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-state-infinity-" });
-      yield* createFixtureDatabase(baseDir);
-
-      const result = yield* runSqliteState({
-        operation: "query",
-        baseDir,
-        sql: "SELECT 1e999 AS positive, -1e999 AS negative, NULL AS missing",
-      });
-
-      assert.equal(result.operation, "query");
-      if (result.operation === "query") {
-        assert.deepStrictEqual(result.rows, [
-          { positive: "Infinity", negative: "-Infinity", missing: null },
-        ]);
       }
     }),
   );

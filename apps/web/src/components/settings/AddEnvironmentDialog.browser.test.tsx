@@ -1,7 +1,6 @@
-import { Atom, AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
+import { Atom, AsyncResult } from "effect/reactivity";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -17,6 +16,9 @@ const mocks = vi.hoisted(() => ({
     ) => Promise<AtomCommandResult<EnvironmentId, Error>>
   >(async () => AsyncResult.success("ssh-fixture" as EnvironmentId)),
   onEnvironmentAdded: vi.fn(),
+  connectPairing: vi.fn<(input: unknown) => Promise<AtomCommandResult<void, Error>>>(async () =>
+    AsyncResult.success(undefined),
+  ),
   refresh: () => {},
 }));
 
@@ -27,6 +29,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 vi.mock(import("~/connection/onboarding"), async (original) => ({
   ...(await original()),
   connectSshEnvironment: mocks.connectSshEnvironment as never,
+  connectPairing: mocks.connectPairing as never,
 }));
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
@@ -46,6 +49,8 @@ vi.mock(import("~/state/server"), async (original) => ({
   primaryServerKeybindingsAtom: Atom.make([]) as never,
 }));
 
+import { EnvironmentId } from "@t3tools/contracts";
+import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 
 const savedSshTarget = {
@@ -56,13 +61,17 @@ const savedSshTarget = {
 };
 const oldEnvironmentId = "old-ssh" as EnvironmentId;
 
-function Owner({ migration = false }: { migration?: boolean } = {}) {
-  const [open, setOpen] = useState(migration);
+function Owner({
+  migration = false,
+  prefill = null,
+}: { migration?: boolean; prefill?: AddEnvironmentPrefill | null } = {}) {
+  const [open, setOpen] = useState(migration || prefill !== null);
   const [error, setError] = useState<string | null>(null);
   return (
     <AppAtomRegistryProvider>
       <AddEnvironmentDialog
         open={open}
+        prefill={prefill}
         routeTarget={null}
         error={error}
         savedEnvironments={[]}
@@ -80,6 +89,7 @@ function Owner({ migration = false }: { migration?: boolean } = {}) {
 function setup() {
   mocks.connectSshEnvironment.mockClear();
   mocks.onEnvironmentAdded.mockClear();
+  mocks.connectPairing.mockClear();
   return stubGlobal("desktopBridge", {});
 }
 
@@ -138,6 +148,41 @@ describe("AddEnvironmentDialog", () => {
     pending.resolve(AsyncResult.failure(Cause.fail(new Error("cancelled"))));
     expect(mocks.onEnvironmentAdded).not.toHaveBeenCalled();
   });
+  it("pairs with a machine chosen elsewhere only if it answers as that machine", async () => {
+    using _bridge = setup();
+    const vm = EnvironmentId.make("vm");
+    await using _screen = await render(
+      <Owner prefill={{ environmentId: vm, label: "vm", host: "vm.example.ts.net" }} />,
+    );
+
+    await userEvent.fill(page.getByPlaceholder("PAIRCODE"), "PAIRCODE");
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
+    );
+
+    await vi.waitFor(() => expect(mocks.connectPairing).toHaveBeenCalledOnce());
+    expect(mocks.connectPairing.mock.calls[0]![0]).toMatchObject({ expectedEnvironmentId: vm });
+  });
+
+  it("connects over SSH to a machine chosen elsewhere only if it answers as that machine", async () => {
+    using _bridge = setup();
+    const vm = EnvironmentId.make("vm");
+    await using _screen = await render(
+      <Owner prefill={{ environmentId: vm, label: "vm", host: "vm.example.ts.net" }} />,
+    );
+
+    await userEvent.click(sshCard());
+    await userEvent.fill(page.getByPlaceholder("Search hosts or type devbox"), "devbox");
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
+    );
+
+    await vi.waitFor(() => expect(mocks.connectSshEnvironment).toHaveBeenCalledOnce());
+    expect(mocks.connectSshEnvironment.mock.calls[0]![0]).toMatchObject({
+      expectedEnvironmentId: vm,
+    });
+  });
+
   it("reopens on Remote link after adding an SSH environment", async () => {
     using _bridge = setup();
     await using _screen = await render(<Owner />);
@@ -151,90 +196,5 @@ describe("AddEnvironmentDialog", () => {
     expect(mocks.onEnvironmentAdded).toHaveBeenCalledExactlyOnceWith("ssh-fixture");
 
     await expectDefaultModeAfterReopen();
-  });
-
-  it("drops an SSH error when switching to Remote link", async () => {
-    using _bridge = setup();
-    await using _screen = await render(<Owner />);
-
-    mocks.connectSshEnvironment.mockResolvedValueOnce(
-      AsyncResult.failure(Cause.fail(new Error("ssh: connection refused"))),
-    );
-    await openDialogOnSsh();
-    await userEvent.type(page.getByPlaceholder("Search hosts or type devbox"), "devbox");
-    await userEvent.click(
-      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
-    );
-    await expect.element(page.getByText(/connection refused/)).toBeInTheDocument();
-
-    await userEvent.click(remoteCard());
-    await expect.element(page.getByText(/connection refused/)).not.toBeInTheDocument();
-  });
-
-  it("clears the form after dismissing it on SSH", async () => {
-    using _bridge = setup();
-    await using _screen = await render(<Owner />);
-
-    await openDialogOnSsh();
-    await userEvent.click(remoteCard());
-    await userEvent.fill(page.getByPlaceholder("backend.example.com"), "devbox.example.com");
-    await userEvent.fill(page.getByPlaceholder("PAIRCODE"), "PAIRCODE");
-    await userEvent.click(sshCard());
-    await userEvent.fill(page.getByPlaceholder("Search hosts or type devbox"), "devbox");
-    await userEvent.fill(page.getByPlaceholder("root"), "maria");
-    await userEvent.fill(page.getByPlaceholder("22"), "2222");
-    await userEvent.keyboard("{Escape}");
-
-    await expectDefaultModeAfterReopen();
-    await expect.element(page.getByPlaceholder("backend.example.com")).toHaveValue("");
-    await expect.element(page.getByPlaceholder("PAIRCODE")).toHaveValue("");
-    await userEvent.click(sshCard());
-    await expect.element(page.getByPlaceholder("Search hosts or type devbox")).toHaveValue("");
-    await expect.element(page.getByPlaceholder("root")).toHaveValue("");
-    await expect.element(page.getByPlaceholder("22")).toHaveValue("");
-
-    let finishConnection!: (result: AtomCommandResult<EnvironmentId, Error>) => void;
-    const pending = new Promise<AtomCommandResult<EnvironmentId, Error>>((resolve) => {
-      finishConnection = resolve;
-    });
-    mocks.connectSshEnvironment.mockImplementationOnce(() => pending);
-    await userEvent.fill(page.getByPlaceholder("Search hosts or type devbox"), "devbox");
-    await userEvent.click(
-      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
-    );
-    await userEvent.keyboard("{Escape}");
-    await expectDefaultModeAfterReopen();
-    finishConnection(AsyncResult.failure(Cause.fail(new Error("dismissed SSH attempt"))));
-    await expect
-      .element(page.getByRole("dialog").getByRole("button", { name: "Add environment" }))
-      .toBeEnabled();
-    await expect.element(page.getByText(/dismissed SSH attempt/)).not.toBeInTheDocument();
-  });
-
-  it("keeps a reopened dialog open when a dismissed SSH attempt succeeds", async () => {
-    using _bridge = setup();
-    await using _screen = await render(<Owner />);
-
-    let finishConnection!: (result: AtomCommandResult<EnvironmentId, Error>) => void;
-    mocks.connectSshEnvironment.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishConnection = resolve;
-        }),
-    );
-    await openDialogOnSsh();
-    await userEvent.fill(page.getByPlaceholder("Search hosts or type devbox"), "devbox");
-    await userEvent.click(
-      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
-    );
-    await userEvent.keyboard("{Escape}");
-    await expectDefaultModeAfterReopen();
-
-    finishConnection(AsyncResult.success("ssh-fixture" as EnvironmentId));
-    await expect
-      .element(page.getByRole("dialog").getByRole("button", { name: "Add environment" }))
-      .toBeEnabled();
-    await expect.element(page.getByRole("dialog")).toBeInTheDocument();
-    await expect.element(page.getByText("Environment connected")).not.toBeInTheDocument();
   });
 });

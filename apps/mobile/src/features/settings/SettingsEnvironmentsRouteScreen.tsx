@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { connectManagement } from "../../connection/connect";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsRow } from "./components/SettingsRow";
+
 import { SettingsScreen } from "./components/SettingsScreen";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
 import { splitEnvironmentSections } from "../connection/environmentSections";
@@ -33,6 +34,7 @@ export function SettingsEnvironmentsRouteScreen() {
     onReconnectEnvironment,
     onRemoveEnvironmentPress,
     onSetEnvironmentEnabled,
+    onSetEnvironmentPinned,
     onUpdateEnvironment,
   } = useRemoteConnections();
   const navigation = useNavigation();
@@ -52,6 +54,8 @@ export function SettingsEnvironmentsRouteScreen() {
   const saved = SHOWCASE_ENABLED
     ? [...localEnvironments, ...connectedCloudEnvironments]
     : connectedEnvironments;
+  const pinnedEnvironments = saved.filter((environment) => environment.isPinned);
+  const unpinnedEnvironments = saved.filter((environment) => !environment.isPinned);
   const relaySession = useAtomValue(managedRelaySessionAtom);
   const refreshRelayEnvironments = useAtomCommand(
     relayEnvironmentDiscovery.refresh,
@@ -73,7 +77,7 @@ export function SettingsEnvironmentsRouteScreen() {
   };
   const handleUpdateEnvironment = (
     environmentId: EnvironmentId,
-    updates: { readonly label: string; readonly displayUrl: string },
+    updates: { readonly displayUrl: string },
   ) => {
     if (!SHOWCASE_ENABLED) return onUpdateEnvironment(environmentId, updates);
     const actualEnvironment = environmentSections.localEnvironments.find(
@@ -134,17 +138,38 @@ export function SettingsEnvironmentsRouteScreen() {
           ) : undefined
         }
       >
-        <LocalEnvironmentList
-          title={gt`My environments`}
-          environments={saved}
-          expandedId={null}
-          onToggle={openEnvironment}
-          opensDetails
-          onReconnect={onReconnectEnvironment}
-          onRemove={onRemoveEnvironmentPress}
-          onSetEnabled={onSetEnvironmentEnabled}
-          onUpdate={handleUpdateEnvironment}
-        />
+        {pinnedEnvironments.length > 0 ? (
+          <LocalEnvironmentList
+            title={gt({ context: "section heading for pinned environments" })`Pinned`}
+            environments={pinnedEnvironments}
+            expandedId={null}
+            onToggle={openEnvironment}
+            opensDetails
+            onReconnect={onReconnectEnvironment}
+            onRemove={onRemoveEnvironmentPress}
+            onSetEnabled={onSetEnvironmentEnabled}
+            onSetPinned={onSetEnvironmentPinned}
+            onUpdate={handleUpdateEnvironment}
+          />
+        ) : null}
+        {unpinnedEnvironments.length > 0 || pinnedEnvironments.length === 0 ? (
+          <LocalEnvironmentList
+            title={
+              pinnedEnvironments.length > 0
+                ? gt({ context: "section heading for unpinned environments" })`Other environments`
+                : gt`My environments`
+            }
+            environments={unpinnedEnvironments}
+            expandedId={null}
+            onToggle={openEnvironment}
+            opensDetails
+            onReconnect={onReconnectEnvironment}
+            onRemove={onRemoveEnvironmentPress}
+            onSetEnabled={onSetEnvironmentEnabled}
+            onSetPinned={onSetEnvironmentPinned}
+            onUpdate={handleUpdateEnvironment}
+          />
+        ) : null}
         <SettingsSection title={gt`Connections`}>
           <SettingsRow
             icon="cloud"

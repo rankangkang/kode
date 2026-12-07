@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Result from "effect/Result";
@@ -188,12 +189,23 @@ const createDpopProofKeyPair = Effect.fn("dpop.createDpopProofKeyPair")(function
   return generated;
 });
 
+let prewarmedKeyPair: Promise<Exit.Exit<DpopProofKeyPair | null, CloudDpopError>> | null = null;
+
+/** Reads the existing installation key at launch; Connect service keys remain isolated. */
+export function prewarmDpopProofKeyPair(): void {
+  prewarmedKeyPair ??= Effect.runPromiseExit(readDpopProofKeyPair(DPOP_PROOF_KEY_STORAGE_KEY));
+}
+
 export const loadOrCreateDpopProofKeyPair = Effect.fn("dpop.loadOrCreateDpopProofKeyPair")(
   function* (): Effect.fn.Return<DpopProofKeyPair, CloudDpopError> {
-    return (
-      (yield* readDpopProofKeyPair(DPOP_PROOF_KEY_STORAGE_KEY)) ??
-      (yield* createDpopProofKeyPair(DPOP_PROOF_KEY_STORAGE_KEY))
-    );
+    const prewarmed = prewarmedKeyPair;
+    prewarmedKeyPair = null;
+    const launchRead = prewarmed === null ? null : yield* Effect.promise(() => prewarmed);
+    const stored =
+      launchRead !== null && Exit.isSuccess(launchRead)
+        ? launchRead.value
+        : yield* readDpopProofKeyPair(DPOP_PROOF_KEY_STORAGE_KEY);
+    return stored ?? (yield* createDpopProofKeyPair(DPOP_PROOF_KEY_STORAGE_KEY));
   },
 );
 

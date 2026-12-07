@@ -208,13 +208,15 @@ export const layerLinkingEnvironment = <E = never>(
     E | Layer.Error<typeof Sqlite.layerMemory>
   > = Sqlite.layerMemory,
   transport: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer,
+  settings = ServerSettings.layerTest({ linkedEnvironmentsEnabled: true }),
 ) =>
   PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(ReversePeerRegistry.layer),
-    Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+    Layer.provideMerge(settings),
     Layer.provideMerge(database),
-    Layer.provide(Layer.mergeAll(secrets, transport)),
+    Layer.provideMerge(secrets),
+    Layer.provide(transport),
     // Peers here are served on 127.0.0.1, so only `localhost` stands for this machine.
     Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),
     // Services that act for this environment, such as delegation, name it too.

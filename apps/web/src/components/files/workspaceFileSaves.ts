@@ -64,7 +64,7 @@ const clean: WorkspaceFileSaveState = {
 
 interface SaveSession {
   readonly target: FileSaveTarget;
-  readonly coordinator: FileSaveCoordinator;
+  readonly coordinator: FileSaveCoordinator<unknown, "conflict" | "error">;
   readonly unsubscribeWritable: () => void;
   readonly settleListeners: Set<() => void>;
   baseRevision: string;

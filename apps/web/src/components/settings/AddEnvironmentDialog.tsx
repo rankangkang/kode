@@ -83,7 +83,6 @@ export function AddEnvironmentDialog({
   routeTarget,
   error,
   savedEnvironments,
-  initialHost = "",
   sshMigration = null,
   onOpenChange,
   onErrorChange,
@@ -93,8 +92,6 @@ export function AddEnvironmentDialog({
   /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
   readonly prefill?: AddEnvironmentPrefill | null;
   readonly routeTarget: EnvironmentPresentation | null;
-  /** An address already known for the machine being added, such as one a link uses. */
-  readonly initialHost?: string;
   readonly sshMigration?: {
     readonly environmentId: EnvironmentId;
     readonly target: DesktopSshEnvironmentTarget;
@@ -139,7 +136,7 @@ export function AddEnvironmentDialog({
   const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">(
     sshMigration ? "ssh" : "remote",
   );
-  const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? initialHost);
+  const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? "");
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
   const [savedBackendSshHost, setSavedBackendSshHost] = useState(sshMigration?.target.alias ?? "");
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState(
@@ -188,7 +185,7 @@ export function AddEnvironmentDialog({
       savedBackendSessionRef.current += 1;
       migrationAbort.current?.abort();
       setSavedBackendMode("remote");
-      setSavedBackendHost(initialHost);
+      setSavedBackendHost(prefill?.host ?? "");
       setSavedBackendPairingCode("");
       setSavedBackendSshHost("");
       setSavedBackendSshUsername("");
@@ -200,6 +197,7 @@ export function AddEnvironmentDialog({
     const session = savedBackendSessionRef.current;
     setIsAddingSavedBackend(true);
     onErrorChange(null);
+    const expected = routeTarget ?? prefill;
     const controller = sshMigration ? new AbortController() : null;
     migrationAbort.current = controller;
     const result = await connectSshEnvironment(
@@ -207,7 +205,7 @@ export function AddEnvironmentDialog({
         target,
         label: "",
         ...(sshMigration ? { previousEnvironmentId: sshMigration.environmentId } : {}),
-        ...(routeTarget ? { expectedEnvironmentId: routeTarget.environmentId } : {}),
+        ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
       },
       controller ? { signal: controller.signal } : undefined,
     );
