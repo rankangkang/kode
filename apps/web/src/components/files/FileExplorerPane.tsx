@@ -12,7 +12,8 @@ const FILE_CONTENT_MIN_WIDTH = 256;
 
 /** A persisted, resizable file-tree column; fills the row when resizing is disabled.
  * Callers can retain a responsive initial width via defaultWidthFraction (a fraction of the row),
- * and use a separate saved width, minimum and resize label. A chosen width overrides the default.
+ * and use a separate saved width, minimum, content reserve and resize label. A chosen width
+ * overrides the default.
  */
 export function FileExplorerPane({
   resizable,
@@ -21,6 +22,7 @@ export function FileExplorerPane({
   defaultWidth = 256,
   defaultWidthFraction,
   minWidth = MIN_WIDTH,
+  contentMinWidth = FILE_CONTENT_MIN_WIDTH,
   resizeLabel,
 }: {
   resizable: boolean;
@@ -29,6 +31,7 @@ export function FileExplorerPane({
   defaultWidth?: number;
   defaultWidthFraction?: number;
   minWidth?: number;
+  contentMinWidth?: number;
   resizeLabel?: string;
 }) {
   const gt = useGT();
@@ -54,7 +57,7 @@ export function FileExplorerPane({
           );
           // A responsive default must not shrink to make room for the content reserve.
           const availableWidth = Math.max(
-            row.clientWidth - FILE_CONTENT_MIN_WIDTH,
+            row.clientWidth - contentMinWidth,
             defaultWidthFraction === undefined ? minWidth : initialWidth,
           );
           setMaxWidth(Math.max(minWidth, Math.min(MAX_WIDTH, availableWidth)));

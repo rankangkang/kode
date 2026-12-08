@@ -82,7 +82,9 @@ export function DiffViewedToggle({
           onViewedChange?.(nextViewed);
         }}
       />
-      <span>{previous && previous !== fingerprint ? gt`Changed` : gt`Viewed`}</span>
+      <span className="@max-[30rem]/diff-files:hidden">
+        {previous && previous !== fingerprint ? gt`Changed` : gt`Viewed`}
+      </span>
     </label>
   );
 }

@@ -160,14 +160,15 @@ export function AnnotatableCodeView({
     id: string;
     range: SelectedLineRange;
   } | null>(null);
+  // Capture phase: the selection toolbar stops Escape propagation while it is open.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears Pierre line selection on Escape to stay in sync with SelectionQuoteActions dismissal
   useEffect(() => {
     if (!selectedLines) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setSelectedLines(null);
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [selectedLines]);
   const [draft, setDraft] = useState<{
     fileKey: string;
@@ -355,7 +356,13 @@ export function AnnotatableCodeView({
           if (!selected || !range) return [];
           const item = items.find((item) => item.id === selected.fileKey);
           return [
-            ...(selectionActions?.(selected.fileDiff, range) ?? []),
+            ...(selectionActions?.(selected.fileDiff, range) ?? []).map((action) => ({
+              ...action,
+              run: () => {
+                setSelectedLines(null);
+                action.run();
+              },
+            })),
             ...(item
               ? [
                   {

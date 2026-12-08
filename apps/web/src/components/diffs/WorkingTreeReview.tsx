@@ -977,7 +977,7 @@ export function WorkingTreeReview({
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
       <div
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        className="@container/diff-files flex min-h-0 min-w-0 flex-1 flex-col"
         onClickCapture={(event) => {
           const action = getDiffHeaderClickAction(event.nativeEvent);
           if (action?.type === "open") onOpenFile(action.filePath);
@@ -1134,7 +1134,9 @@ export function WorkingTreeReview({
                   ) : reason ? (
                     <SharedTooltipTrigger
                       label={reason}
-                      render={<span className="text-3xs text-muted-foreground/80" />}
+                      render={
+                        <span className="text-3xs text-muted-foreground/80 @max-[30rem]/diff-files:hidden" />
+                      }
                     >
                       {entry.stat?.untracked
                         ? gt`New`
@@ -1146,7 +1148,7 @@ export function WorkingTreeReview({
                             : gt`Binary`}
                     </SharedTooltipTrigger>
                   ) : entry.stat?.changeType === "deleted" ? (
-                    <span className="text-3xs font-medium text-diff-deletion-foreground">
+                    <span className="text-3xs font-medium text-diff-deletion-foreground @max-[30rem]/diff-files:hidden">
                       {gt`Deleted`}
                     </span>
                   ) : null}
@@ -1213,7 +1215,7 @@ export function WorkingTreeReview({
                   onClick={(event) => event.stopPropagation()}
                 >
                   {hasBothGroups && entry.side.kind === "staged" ? (
-                    <span className="rounded bg-diff-addition/12 px-1.5 py-0.5 text-3xs font-medium text-diff-addition-foreground">
+                    <span className="rounded bg-diff-addition/12 px-1.5 py-0.5 text-3xs font-medium text-diff-addition-foreground @max-[30rem]/diff-files:hidden">
                       {gt`Staged`}
                     </span>
                   ) : null}
@@ -1221,7 +1223,7 @@ export function WorkingTreeReview({
                     <SharedTooltipTrigger
                       label={gt`This file has both staged and unstaged changes.`}
                       render={
-                        <span className="rounded bg-muted px-1.5 py-0.5 text-3xs font-medium text-muted-foreground" />
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-3xs font-medium text-muted-foreground @max-[30rem]/diff-files:hidden" />
                       }
                     >
                       {gt`Partial`}
@@ -1417,6 +1419,7 @@ export function WorkingTreeReview({
           resizable
           storageKey="t3code:diff-file-tree-width"
           defaultWidthFraction={0.35}
+          contentMinWidth={360}
           resizeLabel={gt`Resize changed files`}
         >
           <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
