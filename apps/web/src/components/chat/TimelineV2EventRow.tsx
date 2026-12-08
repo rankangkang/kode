@@ -1,3 +1,4 @@
+import { BrowserOpenRequestCard } from "./BrowserOpenRequestCard";
 import { WorkLogBlock } from "./WorkLog";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useAtomValue } from "@effect/atom-react";
@@ -31,6 +32,14 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   if (item.type === "subagent" && (row.subagents?.length ?? 1) > 1) {
     return <V2SubagentGroup key={row.id} row={row} />;
   }
+  if (item.type === "browser_open_request")
+    return (
+      <BrowserOpenRequestCard
+        environmentId={ctx.activeThreadEnvironmentId}
+        item={item}
+        visibility={visibility}
+      />
+    );
   if (item.type === "secret_request") {
     return (
       <SecretRequestCard

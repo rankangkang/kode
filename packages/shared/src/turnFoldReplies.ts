@@ -65,6 +65,7 @@ const INTERACTIVE_REQUEST_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = 
   "user_input_request",
   "approval_request",
   "secret_request",
+  "browser_open_request",
   "link_request",
   "feedback_request",
   "handoff_request",

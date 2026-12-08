@@ -7,6 +7,7 @@ interface DesktopTabLease {
   references: number;
   closeTimer: number | null;
   ready: Promise<void>;
+  failed: boolean;
 }
 
 const leases = new Map<string, DesktopTabLease>();
@@ -44,20 +45,29 @@ export interface AcquiredDesktopTab {
 export function acquireDesktopTab(
   tabId: string,
   serverTab?: { readonly threadId: string; readonly tabId: string },
+  nativeAccess?: { readonly hostId: string; readonly enabled: boolean } | undefined,
 ): AcquiredDesktopTab {
-  const current =
-    leases.get(tabId) ??
-    ({
-      references: 0,
-      closeTimer: null,
-      // Include defaults at creation to avoid painting a frame at 100%/system.
-      ready: enqueueDesktopTabOperation(tabId, async () =>
-        previewBridge?.createTab(tabId, {
-          ...browserDefaultTabState(await resolveBrowserDefaults()),
-          ...(serverTab === undefined ? {} : { serverTab }),
-        }),
-      ),
-    } satisfies DesktopTabLease);
+  const existing = leases.get(tabId);
+  const current: DesktopTabLease = existing ?? {
+    references: 0,
+    closeTimer: null,
+    ready: Promise.resolve(),
+    failed: true,
+  };
+  if (current.failed && (existing === undefined || nativeAccess?.enabled !== false)) {
+    current.failed = false;
+    // Include defaults at creation to avoid painting a frame at 100%/system.
+    current.ready = enqueueDesktopTabOperation(tabId, async () =>
+      previewBridge?.createTab(tabId, {
+        ...browserDefaultTabState(await resolveBrowserDefaults()),
+        ...(serverTab === undefined ? {} : { serverTab }),
+        ...(nativeAccess === undefined ? {} : { remoteHostId: nativeAccess.hostId }),
+      }),
+    ).catch((cause: unknown) => {
+      current.failed = true;
+      throw cause;
+    });
+  }
   if (current.closeTimer !== null) window.clearTimeout(current.closeTimer);
   current.references += 1;
   current.closeTimer = null;

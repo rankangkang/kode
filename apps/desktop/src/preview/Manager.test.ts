@@ -243,7 +243,12 @@ effectIt.effect("keeps browser sharing local, scoped to a thread, and revocable"
       expect(granted.enabled).toBe(true);
       expect((yield* manager.remoteSharing({ ...ref, threadId: "other" })).enabled).toBe(false);
       const revoked = yield* manager.remoteSharing({ ...ref, enabled: false });
-      expect(revoked).toEqual({ enabled: false, hostId: granted.hostId });
+      expect(revoked).toEqual({
+        enabled: false,
+        previouslyShared: true,
+        hostId: granted.hostId,
+        hostName: granted.hostName,
+      });
     }),
   ),
 );
@@ -281,6 +286,38 @@ effectIt.effect("pauses sharing when the person interacts and keeps the native p
       );
     }),
   ),
+);
+
+effectIt.effect(
+  "native tab creation requires this device's live thread grant while existing tabs survive revocation",
+  () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const ref = { environmentId: EnvironmentId.make("remote"), threadId: "thread" };
+        const tabId = '["remote","thread",0,"native-tab"]';
+        const { hostId } = yield* manager.remoteSharing(ref);
+        expect((yield* manager.remoteSharing(ref)).previouslyShared).toBe(false);
+        const denied = yield* manager
+          .createTab(tabId, { remoteHostId: hostId })
+          .pipe(Effect.flip, Effect.orDie);
+        expect(denied._tag).toBe("PreviewOperationError");
+        yield* manager.remoteSharing({ ...ref, enabled: true });
+        const wrongDevice = yield* manager
+          .createTab(tabId, { remoteHostId: "another-device" })
+          .pipe(Effect.flip, Effect.orDie);
+        expect(wrongDevice._tag).toBe("PreviewOperationError");
+        yield* manager.createTab(tabId, { remoteHostId: hostId });
+        yield* manager.closeTab(tabId);
+        expect((yield* manager.remoteSharing(ref)).enabled).toBe(true);
+        yield* manager.createTab(tabId, { remoteHostId: hostId });
+        yield* manager.remoteSharing({ ...ref, enabled: false });
+        yield* manager.createTab(tabId, { remoteHostId: hostId });
+        const stopped = yield* manager
+          .createTab('["remote","thread",0,"another-tab"]', { remoteHostId: hostId })
+          .pipe(Effect.flip, Effect.orDie);
+        expect(stopped._tag).toBe("PreviewOperationError");
+      }),
+    ),
 );
 
 effectIt.effect("only native human input pauses a remotely bound page", () =>

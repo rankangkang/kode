@@ -67,6 +67,15 @@ export function createPreviewEnvironmentAtoms<R, E>(
       // unmounted projects stop contributing probe candidates on the server.
       idleTtlMs: 0,
     }),
+    browserOpenRequests: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:preview:browser-open-requests",
+      tag: WS_METHODS.subscribeBrowserOpenRequests,
+      transform: (stream) => stream.pipe(Stream.rechunk(1)),
+    }),
+    answerBrowserOpen: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:answer-browser-open",
+      tag: WS_METHODS.previewAnswerBrowserOpen,
+    }),
     open: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:open",
       tag: WS_METHODS.previewOpen,

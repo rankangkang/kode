@@ -1,3 +1,5 @@
+import { NativeBrowserRequests } from "./nativeBrowserRequests";
+import { useRemoteBrowserSharing } from "./remoteBrowserSharing";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   AuthPreviewOperateScope,
@@ -140,6 +142,7 @@ export function ElectronBrowserHost() {
   if (!isElectron) return null;
   return (
     <div className="contents" data-electron-browser-host>
+      <NativeBrowserRequests />
       {sessions.map(({ threadRef, snapshot, runtimeTabId, pictureInPicture, zoomFactor }) => {
         const url = snapshot.navStatus._tag === "Idle" ? null : snapshot.navStatus.url;
         return (
@@ -152,9 +155,12 @@ export function ElectronBrowserHost() {
             viewport={snapshot.viewport ?? FILL_PREVIEW_VIEWPORT}
             pictureInPicture={pictureInPicture}
             profileId={snapshot.profileId}
+            desktopHostId={snapshot.desktopHostId}
             zoomFactor={zoomFactor}
             remoteRelay={
-              snapshot.runtime !== "server" && threadRef.environmentId !== primaryEnvironmentId
+              snapshot.runtime !== "server" &&
+              (snapshot.desktopHostId !== undefined ||
+                threadRef.environmentId !== primaryEnvironmentId)
             }
             serverDriven={snapshot.runtime === "server"}
             {...(snapshot.runtime === "server"
@@ -178,6 +184,8 @@ function AuthorizedBrowserWebview(props: ComponentProps<typeof HostedBrowserWebv
     AuthPreviewOperateScope,
   );
   const profileId = useTabProfileId(props.profileId);
+  const sharing = useRemoteBrowserSharing(props.threadRef);
+  if (props.desktopHostId !== undefined && props.desktopHostId !== sharing.hostId) return null;
   return canOperatePreview ? <HostedBrowserWebview {...props} profileId={profileId} /> : null;
 }
 

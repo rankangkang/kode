@@ -1,3 +1,4 @@
+import { BrowserOpenRequestError, BrowserOpenRequestStatus } from "./preview.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -2031,6 +2032,16 @@ export const OrchestrationV2HandoffRequestStatus = Schema.Literals([
 ]);
 export type OrchestrationV2HandoffRequestStatus = typeof OrchestrationV2HandoffRequestStatus.Type;
 
+const OrchestrationV2BrowserOpenRequestFields = {
+  type: Schema.Literal("browser_open_request"),
+  url: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
+  browserStatus: BrowserOpenRequestStatus,
+  failureReason: Schema.optional(BrowserOpenRequestError.fields.reason),
+  hostId: Schema.optional(TrimmedNonEmptyString),
+  hostLabel: Schema.optional(TrimmedNonEmptyString),
+  tabId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
 /**
  * An agent asked the user to move its thread to a linked environment. The user picks the
  * machine; `environmentId` is only the agent's suggestion. How the move itself goes is the
@@ -2278,6 +2289,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2HandoffRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    ...OrchestrationV2BrowserOpenRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -3329,6 +3344,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2HandoffRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...OrchestrationV2BrowserOpenRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -4421,6 +4440,20 @@ const OrchestrationV2InternalCommand = Schema.Union([
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     secretStatus: OrchestrationV2SecretRequestStatus,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("browser_open_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    url: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
+    browserStatus: BrowserOpenRequestStatus,
+    failureReason: Schema.optional(BrowserOpenRequestError.fields.reason),
+    hostId: Schema.optional(TrimmedNonEmptyString),
+    hostLabel: Schema.optional(TrimmedNonEmptyString),
+    tabId: Schema.optional(TrimmedNonEmptyString),
   }),
   /** Internal so no client can mark a move accepted without the move starting. */
   Schema.Struct({

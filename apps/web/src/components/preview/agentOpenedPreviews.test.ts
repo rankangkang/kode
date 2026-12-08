@@ -27,7 +27,7 @@ import {
   floatPanelSurfaceOnClose,
   followPreviewSessions,
   resetDeviceSessionBaselinesForTests,
-  revealServerTabs,
+  revealPreviewTabs,
   shouldWatchEnvironmentDevices,
   startAgentOpenedPreviews,
   startEnvironmentDeviceWatches,
@@ -186,7 +186,7 @@ describe("dockFloatingPreviewInPanel", () => {
   });
 });
 
-describe("revealServerTabs", () => {
+describe("revealPreviewTabs", () => {
   const tab = (tabId: string, force?: boolean): PreviewSessionSnapshot => ({
     threadId: "thread-1",
     tabId,
@@ -205,9 +205,9 @@ describe("revealServerTabs", () => {
 
   it("floats revealed tabs, and only forced ones when floating previews are off", () => {
     setup();
-    revealServerTabs(ref, [tab("tab_plain")], { autoShowFloatingPreview: false });
+    revealPreviewTabs(ref, [tab("tab_plain")], { autoShowFloatingPreview: false });
     expect(floatingTabId()).toBeNull();
-    revealServerTabs(ref, [tab("tab_forced", true)], { autoShowFloatingPreview: false });
+    revealPreviewTabs(ref, [tab("tab_forced", true)], { autoShowFloatingPreview: false });
     expect(floatingTabId()).toBe("tab_forced");
   });
 });

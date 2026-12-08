@@ -72,6 +72,7 @@ export function HostedBrowserWebview(props: {
   readonly zoomFactor: number;
   readonly serverDriven?: boolean;
   readonly remoteRelay?: boolean;
+  readonly desktopHostId?: string | undefined;
   readonly serverRendering?: {
     readonly colorScheme: DesktopPreviewColorScheme;
     readonly zoomFactor: number;
@@ -90,6 +91,7 @@ export function HostedBrowserWebview(props: {
     serverRendering,
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
+  const [nativeLeaseReady, setNativeLeaseReady] = useState(props.desktopHostId === undefined);
   const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
@@ -116,7 +118,7 @@ export function HostedBrowserWebview(props: {
   );
   const recordingActive = useActiveBrowserRecordingTabIds().has(runtimeTabId);
   usePreviewBridge({ threadRef, tabId, runtimeTabId, serverDriven });
-  useRemoteBrowserRelay(threadRef, runtimeTabId, props.remoteRelay === true, tabId);
+  const sharing = useRemoteBrowserRelay(threadRef, runtimeTabId, props.remoteRelay === true, tabId);
   const viewerSize = useThreadPreviewState(threadRef).desktopByTabId[tabId]?.viewerSize ?? null;
 
   const serverColorScheme = serverRendering?.colorScheme;
@@ -129,13 +131,33 @@ export function HostedBrowserWebview(props: {
     const lease = acquireDesktopTab(
       runtimeTabId,
       serverDriven ? { threadId: threadRef.threadId, tabId } : undefined,
+      props.desktopHostId === undefined
+        ? undefined
+        : { hostId: props.desktopHostId, enabled: sharing.enabled },
     );
     tabLeaseRef.current = lease;
+    let disposed = false;
+    if (props.desktopHostId !== undefined)
+      void lease.ready.then(
+        () => {
+          if (!disposed) setNativeLeaseReady(true);
+        },
+        () => undefined,
+      );
     return () => {
+      disposed = true;
       if (tabLeaseRef.current === lease) tabLeaseRef.current = null;
       lease.release();
     };
-  }, [clientSettingsHydrated, runtimeTabId, serverDriven, tabId, threadRef.threadId]);
+  }, [
+    clientSettingsHydrated,
+    runtimeTabId,
+    serverDriven,
+    tabId,
+    threadRef.threadId,
+    props.desktopHostId,
+    sharing.enabled,
+  ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the server color scheme to the desktop preview tab through the desktop bridge
   useEffect(() => {
@@ -168,7 +190,7 @@ export function HostedBrowserWebview(props: {
   useEffect(() => {
     const webview = webviewRef.current;
     const bridge = previewBridge;
-    if (!clientSettingsHydrated || !webview || !config || !bridge) return;
+    if (!clientSettingsHydrated || !nativeLeaseReady || !webview || !config || !bridge) return;
     let disposed = false;
     let recoveryTimeout: ReturnType<typeof setTimeout> | null = null;
     let registeredWebContentsId: number | null = null;
@@ -239,6 +261,7 @@ export function HostedBrowserWebview(props: {
     clientSettingsHydrated,
     config,
     runtimeTabId,
+    nativeLeaseReady,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A crash recovery remounts the webview under a new key, so the listeners attach to the new element.
     webviewGeneration,
   ]);
@@ -363,7 +386,7 @@ export function HostedBrowserWebview(props: {
     };
   }, [clientSettingsHydrated, fullDetail, runtimeTabId, serverDriven, props.remoteRelay]);
 
-  if (!clientSettingsHydrated || !config) return null;
+  if (!clientSettingsHydrated || !config || !nativeLeaseReady) return null;
 
   // This fixed wrapper sits outside the right panel shell, so it takes thumb presses itself.
   const navigateThumb = (direction: "back" | "forward") => {

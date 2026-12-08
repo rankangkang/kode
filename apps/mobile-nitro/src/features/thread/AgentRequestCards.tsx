@@ -1,3 +1,4 @@
+import { BrowserOpenRequestCard } from "./BrowserOpenRequestCard.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
   secretRequestAnswerInput,
@@ -21,6 +22,7 @@ import {
   isHandoffRequestActivityGroup,
   isLinkRequestActivityGroup,
   isSecretRequestActivityGroup,
+  isBrowserOpenRequestActivityGroup,
   type ThreadFeedEntry,
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
@@ -50,6 +52,7 @@ type ActivityGroup = Extract<ThreadFeedEntry, { type: "activity-group" }>;
 
 /** The feed entries apps/mobile draws as an agent's request card instead of work rows. */
 export const isAgentRequestActivityGroup = (entry: ActivityGroup) =>
+  isBrowserOpenRequestActivityGroup(entry) ||
   isSecretRequestActivityGroup(entry) ||
   isHandoffRequestActivityGroup(entry) ||
   isLinkRequestActivityGroup(entry);
@@ -61,7 +64,9 @@ export function AgentRequestCard(props: {
 }) {
   const { projectedItem } = props;
   const content =
-    projectedItem.item.type === "secret_request" ? (
+    projectedItem.item.type === "browser_open_request" ? (
+      <BrowserOpenRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
+    ) : projectedItem.item.type === "secret_request" ? (
       <SecretRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
     ) : projectedItem.item.type === "handoff_request" ? (
       <HandoffRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />

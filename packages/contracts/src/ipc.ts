@@ -980,6 +980,8 @@ export const DesktopBrowserSharingInput = Schema.Struct({
 });
 export const DesktopBrowserSharingState = Schema.Struct({
   enabled: Schema.Boolean,
+  previouslyShared: Schema.optional(Schema.Boolean),
+  hostName: Schema.optional(TrimmedNonEmptyString),
   hostId: TrimmedNonEmptyString,
 });
 export const DesktopBrowserRelayInput = Schema.Struct({
@@ -994,6 +996,7 @@ export const DesktopPreviewTabInputSchema = Schema.Struct({
 /** Apply zoom and color scheme at creation to avoid flashing browser defaults. */
 export const DesktopPreviewCreateTabInputSchema = Schema.Struct({
   tabId: DesktopPreviewTabIdSchema,
+  remoteHostId: Schema.optional(TrimmedNonEmptyString),
   zoomFactor: Schema.optional(Schema.Number.check(Schema.isGreaterThan(0))),
   colorScheme: Schema.optional(DesktopPreviewColorSchemeSchema),
   serverTab: Schema.optional(
@@ -1002,6 +1005,7 @@ export const DesktopPreviewCreateTabInputSchema = Schema.Struct({
 });
 
 export interface DesktopPreviewTabDefaults {
+  readonly remoteHostId?: string | undefined;
   readonly zoomFactor?: number | undefined;
   readonly colorScheme?: DesktopPreviewColorScheme | undefined;
   readonly serverTab?: { readonly threadId: string; readonly tabId: string } | undefined;

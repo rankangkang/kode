@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.copyFile cannot request an exclusive copy.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeZlib from "node:zlib";
@@ -644,6 +645,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const tabsRef = yield* SynchronizedRef.make<ReadonlyMap<string, PreviewTabState>>(new Map());
   const attachedRef = yield* Ref.make<ReadonlyMap<number, ManagedListeners>>(new Map());
   const remoteGrants = new Set<string>();
+  const sharedSessions = new Set<string>();
   const remoteFibers = new Map<string, Fiber.Fiber<void, never>>();
   const remoteHostId = yield* random.uuidV4();
   const listenersRef = yield* Ref.make<ReadonlySet<Listener>>(new Set());
@@ -1865,6 +1867,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     tabId: string,
     defaults?: DesktopPreviewTabDefaults,
   ) {
+    if (defaults?.remoteHostId !== undefined && !SynchronizedRef.getUnsafe(tabsRef).has(tabId)) {
+      const target = remoteBrowserTarget(tabId);
+      if (defaults.remoteHostId !== remoteHostId || !target || !remoteGrants.has(target.sessionKey))
+        return yield* new PreviewOperationError({
+          operation: "nativeBrowser.authorize",
+          tabId,
+          cause: "This device has not granted this thread native browser access.",
+        });
+    }
     const updatedAt = yield* currentIso;
     const result = yield* SynchronizedRef.modify(
       tabsRef,
@@ -2780,8 +2791,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   ) {
     const key = remoteBrowserSessionKey(input.environmentId, input.threadId);
     if (input.enabled !== undefined) {
-      if (input.enabled) remoteGrants.add(key);
-      else remoteGrants.delete(key);
+      if (input.enabled) {
+        sharedSessions.add(key);
+        remoteGrants.add(key);
+      } else remoteGrants.delete(key);
       for (const [tabId, tab] of yield* SynchronizedRef.get(tabsRef)) {
         if (remoteBrowserTarget(tabId)?.sessionKey !== key) continue;
         if (!input.enabled) {
@@ -2796,7 +2809,12 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         yield* emit(tabId, tab);
       }
     }
-    return { enabled: remoteGrants.has(key), hostId: remoteHostId };
+    return {
+      enabled: remoteGrants.has(key),
+      previouslyShared: sharedSessions.has(key),
+      hostId: remoteHostId,
+      hostName: NodeOS.hostname(),
+    };
   });
 
   const connectRemoteBrowser = Effect.fn("PreviewManager.connectRemoteBrowser")(function* (

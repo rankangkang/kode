@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { DesktopBrowserSharingState, ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 import * as Option from "effect/Option";
 import { create } from "zustand";
@@ -6,14 +6,21 @@ import { previewBridge } from "~/components/preview/previewBridge";
 import { readPreviewStreamAccess } from "~/state/previewStream";
 import { usePreparedConnection } from "~/state/session";
 
-const EMPTY_SHARING = { enabled: false, hostId: "" };
+type SharingState = typeof DesktopBrowserSharingState.Type;
+const EMPTY_SHARING: SharingState = { enabled: false, hostId: "" };
 const useSharingStore = create<{
-  sessions: Record<string, typeof EMPTY_SHARING>;
+  sessions: Record<string, SharingState>;
 }>(() => ({ sessions: {} }));
 const sessionKey = (ref: ScopedThreadRef) => JSON.stringify([ref.environmentId, ref.threadId]);
-function updateSharing(key: string, value: typeof EMPTY_SHARING) {
+function updateSharing(key: string, value: SharingState) {
   const previous = useSharingStore.getState().sessions[key];
-  if (previous?.enabled === value.enabled && previous.hostId === value.hostId) return;
+  if (
+    previous?.enabled === value.enabled &&
+    previous.hostId === value.hostId &&
+    previous.hostName === value.hostName &&
+    previous.previouslyShared === value.previouslyShared
+  )
+    return;
   useSharingStore.setState((state) => ({ sessions: { ...state.sessions, [key]: value } }));
 }
 
@@ -32,9 +39,23 @@ export function useRemoteBrowserSharing(ref: ScopedThreadRef, runtimeTabId?: str
       })
       .catch(() => undefined);
     const stop = previewBridge.onStateChange((tabId, changed) => {
-      if (runtimeTabId !== tabId || changed.agentSharing === undefined) return;
+      if (changed.agentSharing === undefined) return;
+      if (runtimeTabId !== tabId) {
+        let target: unknown;
+        try {
+          target = JSON.parse(tabId);
+        } catch {
+          return;
+        }
+        if (!Array.isArray(target) || target[0] !== environmentId || target[1] !== threadId) return;
+      }
       const current = useSharingStore.getState().sessions[key];
-      if (current) updateSharing(key, { ...current, enabled: changed.agentSharing });
+      if (current)
+        updateSharing(key, {
+          ...current,
+          enabled: changed.agentSharing,
+          previouslyShared: current.previouslyShared || current.enabled || changed.agentSharing,
+        });
     });
     return () => {
       disposed = true;
@@ -47,6 +68,7 @@ export function useRemoteBrowserSharing(ref: ScopedThreadRef, runtimeTabId?: str
 export async function setRemoteBrowserSharing(ref: ScopedThreadRef, enabled: boolean) {
   const state = await previewBridge?.remoteSharing({ ...ref, enabled });
   if (state) updateSharing(sessionKey(ref), state);
+  return state;
 }
 
 export function useRemoteBrowserRelay(
@@ -109,4 +131,5 @@ export function useRemoteBrowserRelay(
     tabId,
     prepared,
   ]);
+  return sharing;
 }

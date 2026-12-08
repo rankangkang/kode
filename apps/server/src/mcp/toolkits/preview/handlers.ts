@@ -1,3 +1,4 @@
+import * as BrowserOpenRequests from "../../../preview/BrowserOpenRequests.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Record from "effect/Record";
@@ -199,6 +200,26 @@ const handlers = {
   // Models often pass a dev server as both `url` and `target`; the target knows the environment.
   preview_open: McpToolAccess.actsAsCaller(({ target, url, ...input }) =>
     Effect.gen(function* () {
+      if (input.runtime === "desktop") {
+        const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+        const requests = yield* BrowserOpenRequests.BrowserOpenRequests;
+        const nativeUrl =
+          target === undefined
+            ? url
+            : new URL(target.path ?? "/", `${target.protocol ?? "http"}://localhost:${target.port}`)
+                .href;
+        const native = yield* requests.request(
+          scope,
+          nativeUrl === undefined ? {} : { url: nativeUrl },
+        );
+        return yield* invokeTargeted<PreviewAutomationStatus>("open", {
+          tabId: native.tabId,
+          ...(input.open === undefined && input.show === undefined
+            ? {}
+            : { open: input.open ?? input.show }),
+          reuseExistingTab: true,
+        });
+      }
       const opened = yield* invokeTargeted<PreviewAutomationStatus>(
         "open",
         normalizePreviewOpenInput(

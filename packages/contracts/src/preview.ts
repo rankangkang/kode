@@ -1,6 +1,12 @@
 import { Schema } from "effect";
 import { DesktopBrowserAccess } from "./desktopBrowser.ts";
-import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
 import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
 
 export const PREVIEW_TUNNEL_CONTROL_READY = "t3-preview-control-v1";
@@ -187,6 +193,7 @@ export const PreviewSessionSnapshot = Schema.Struct({
   profileId: Schema.optional(BrowserProfileId),
   runtime: Schema.optional(PreviewRuntime),
   automation: Schema.optional(DesktopBrowserAccess),
+  desktopHostId: Schema.optional(TrimmedNonEmptyString),
   /** The server runs this tab in headless Chromium, so the desktop streams it like other clients. */
   headless: Schema.optional(Schema.Boolean),
   automationOwner: Schema.optional(Schema.String),
@@ -195,6 +202,79 @@ export const PreviewSessionSnapshot = Schema.Struct({
   updatedAt: Schema.String,
 });
 export type PreviewSessionSnapshot = typeof PreviewSessionSnapshot.Type;
+
+export const BrowserOpenRequestStatus = Schema.Literals([
+  "pending",
+  "opening",
+  "opened",
+  "failed",
+  "declined",
+  "cancelled",
+]);
+export type BrowserOpenRequestStatus = typeof BrowserOpenRequestStatus.Type;
+
+export const BrowserOpenRequest = Schema.Struct({
+  threadId: ThreadId,
+  turnItemId: TurnItemId,
+  url: Schema.optional(Url),
+  preferredHostId: Schema.optional(TrimmedNonEmptyString),
+});
+export type BrowserOpenRequest = typeof BrowserOpenRequest.Type;
+
+export const BrowserOpenAnswerInput = Schema.Struct({
+  threadId: ThreadId,
+  turnItemId: TurnItemId,
+  answer: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("decline") }),
+    Schema.Struct({
+      type: Schema.Literal("open"),
+      hostId: TrimmedNonEmptyString,
+      hostLabel: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(255))),
+      profileId: Schema.optional(BrowserProfileId),
+      viewport: Schema.optional(PreviewViewportSetting),
+      colorScheme: Schema.optional(PreviewAppearancePreference),
+      zoomFactor: Schema.optional(PreviewZoomFactor),
+    }),
+  ]),
+});
+export type BrowserOpenAnswerInput = typeof BrowserOpenAnswerInput.Type;
+
+export class BrowserOpenRequestError extends Schema.TaggedError<BrowserOpenRequestError>()(
+  "BrowserOpenRequestError",
+  {
+    reason: Schema.Literals([
+      "invalid_request",
+      "not_found",
+      "already_answered",
+      "agent_stopped",
+      "declined",
+      "timed_out",
+      "desktop_unavailable",
+      "cancelled",
+    ]),
+    detail: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return (
+      this.detail ??
+      {
+        invalid_request: "The native browser request is invalid.",
+        not_found: "This native browser request is no longer available.",
+        already_answered: "This native browser request was already answered on another device.",
+        agent_stopped:
+          "The agent stopped before this native browser request completed. Keep any approved tab.",
+        declined:
+          "The user declined opening a native browser tab. Do not substitute a server browser.",
+        timed_out: "The native browser request timed out without approval. No tab was opened.",
+        desktop_unavailable:
+          "The approved desktop browser did not connect. Keep its tab and check browser sharing; do not substitute a server browser.",
+        cancelled: "The native browser request was cancelled. Keep any approved tab.",
+      }[this.reason]
+    );
+  }
+}
 
 export const PreviewOpenInput = Schema.Struct({
   threadId: ThreadId,

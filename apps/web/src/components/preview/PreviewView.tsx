@@ -1,4 +1,4 @@
-import { RemoteBrowserSharingButton } from "./RemoteBrowserSharingButton";
+import { BrowserAgentAccess } from "./BrowserAgentAccess";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -1015,9 +1015,6 @@ export function PreviewView({
         }
         trailingActions={
           <>
-            {runtimeTabId && snapshot?.runtime !== "server" && previewBridge ? (
-              <RemoteBrowserSharingButton threadRef={threadRef} runtimeTabId={runtimeTabId} />
-            ) : null}
             {moreMenuActions ? (
               <PreviewMoreMenu
                 enabled={
@@ -1049,6 +1046,7 @@ export function PreviewView({
         }
       />
 
+      {previewBridge ? <BrowserAgentAccess threadRef={threadRef} /> : null}
       <div ref={serverBodyRef} className="relative min-h-0 flex-1 overflow-hidden">
         {runtimeTabId && snapshot && isServerTab ? (
           <>
