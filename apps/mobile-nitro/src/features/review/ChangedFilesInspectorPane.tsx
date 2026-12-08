@@ -20,11 +20,13 @@ import { useTheme } from "../../ui/theme.ts";
 export interface ChangedInspectorFile {
   readonly id: string;
   readonly path: string;
+  readonly gitSourceKind?: "staged" | "unstaged";
   readonly additions: number;
   readonly deletions: number;
 }
 
 type Rows = {
+  group: { readonly title: string };
   file: {
     readonly file: ChangedInspectorFile;
     readonly viewed: boolean;
@@ -78,7 +80,19 @@ function ChangedFileRow(props: Rows["file"]) {
   );
 }
 
+function ChangedFileGroup(props: Rows["group"]) {
+  const theme = useTheme();
+  return (
+    <View layout={{ paddingHorizontal: 16, paddingVertical: 8 }}>
+      <Text fontSize={13} fontWeight="semibold" color={theme.secondary}>
+        {props.title}
+      </Text>
+    </View>
+  );
+}
+
 const renderers: ListRenderers<Rows> = {
+  group: ({ item }) => <ChangedFileGroup {...item.data} />,
   file: ({ item }) => <ChangedFileRow {...item.data} />,
 };
 
@@ -98,17 +112,35 @@ export function ChangedFilesInspectorPane(props: {
   const [rows] = useState(() => createListDataSource<Rows>());
 
   useEffect(() => {
-    const items: Array<ListItem<Rows>> = props.files.map((file) => ({
-      type: "file",
-      key: file.id,
-      data: {
-        file,
-        viewed: props.viewedIds.has(file.id),
-        selected: props.selectedFileId === file.id,
-      },
-    }));
+    const items: Array<ListItem<Rows>> = props.files.flatMap(
+      (file, index): Array<ListItem<Rows>> => [
+        ...(file.gitSourceKind && props.files[index - 1]?.gitSourceKind !== file.gitSourceKind
+          ? [
+              {
+                type: "group" as const,
+                key: `group:${file.gitSourceKind}`,
+                data: {
+                  title:
+                    file.gitSourceKind === "staged"
+                      ? m(msg("Staged changes"))
+                      : m(msg("Unstaged changes")),
+                },
+              },
+            ]
+          : []),
+        {
+          type: "file",
+          key: file.id,
+          data: {
+            file,
+            viewed: props.viewedIds.has(file.id),
+            selected: props.selectedFileId === file.id,
+          },
+        },
+      ],
+    );
     rows.replaceData(items);
-  }, [props.files, props.viewedIds, props.selectedFileId, rows]);
+  }, [props.files, props.viewedIds, props.selectedFileId, rows, m]);
 
   const subtitle = m(
     msg`${plural(

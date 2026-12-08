@@ -127,6 +127,7 @@ const ThreadProject = Schema.Struct({
 const isThreadProject = Schema.is(ThreadProject);
 
 export interface Preferences {
+  readonly defaultDiffScope?: "uncommitted" | "unstaged" | "branch" | "latest";
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
@@ -241,6 +242,7 @@ const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
+    defaultDiffScope?: "uncommitted" | "unstaged" | "branch" | "latest";
     readAloud?: ReadAloudSettings;
     navigationTabOrder?: readonly string[];
     hiddenNavigationTabs?: readonly string[];
@@ -481,6 +483,14 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListSettledShelfExpanded === "boolean") {
     preferences.threadListSettledShelfExpanded = parsed.threadListSettledShelfExpanded;
+  }
+  if (
+    parsed.defaultDiffScope === "uncommitted" ||
+    parsed.defaultDiffScope === "unstaged" ||
+    parsed.defaultDiffScope === "branch" ||
+    parsed.defaultDiffScope === "latest"
+  ) {
+    preferences.defaultDiffScope = parsed.defaultDiffScope;
   }
   if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
     preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;

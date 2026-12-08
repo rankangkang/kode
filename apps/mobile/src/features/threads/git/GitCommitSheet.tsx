@@ -1,3 +1,9 @@
+import {
+  revisionedQuery,
+  workingTreeStatusRevision,
+} from "@t3tools/client-runtime/state/revisionedQuery";
+import { reviewEnvironment } from "../../../state/review";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { FitSheet } from "../../../components/ui/FitSheet";
@@ -5,7 +11,7 @@ import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { Button } from "../../../components/ui/Button";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 
@@ -88,7 +94,43 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
   const filesError = isFilesLoading ? null : rawFilesError;
   const hasCurrentFiles = hasFullFiles && rawFilesError === null;
   const isDefaultRef = commitStatus?.isDefaultRef ?? false;
-  const allFiles = hasCurrentFiles ? commitStatus.workingTree.files : [];
+  const [includeUnstaged, setIncludeUnstaged] = useState(false);
+  const stage = useAtomCommand(vcsEnvironment.stageChanges);
+  const unstage = useAtomCommand(vcsEnvironment.unstageChanges);
+  const generateMessage = useAtomCommand(vcsEnvironment.generateCommitMessage);
+  const generationRequest = useRef<object | null>(null);
+  const [isGeneratingMessage, setIsGeneratingMessage] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const refreshStatus = useAtomCommand(vcsEnvironment.refreshStatus);
+  const changedFiles = hasCurrentFiles ? commitStatus.workingTree.files : [];
+  const stagedFiles = changedFiles.filter((file) => file.staged);
+  const commitAll = includeUnstaged || stagedFiles.length === 0;
+  const untrackedPreview = useEnvironmentQuery(
+    selectedThread && selectedThreadCwd && changedFiles.some((file) => file.untracked)
+      ? revisionedQuery(
+          reviewEnvironment.diffPreview({
+            environmentId: selectedThread.environmentId,
+            input: { cwd: selectedThreadCwd, sourceKind: "unstaged", metadataOnly: true },
+          }),
+          null,
+          { detail: workingTreeStatusRevision(commitStatus) ?? "" },
+        )
+      : null,
+  );
+  const untrackedStats = new Map(
+    untrackedPreview.data?.sources
+      ?.find((source) => source.kind === "unstaged")
+      ?.files?.map((file) => [file.path, file]),
+  );
+  const allFiles = (commitAll ? changedFiles : stagedFiles).map((file) => ({
+    ...file,
+    insertions: commitAll
+      ? file.untracked
+        ? (untrackedStats.get(file.path)?.additions ?? file.insertions)
+        : file.insertions
+      : (file.stagedInsertions ?? file.insertions),
+    deletions: commitAll ? file.deletions : (file.stagedDeletions ?? file.deletions),
+  }));
 
   const selectionKey =
     selectedThread !== null && selectedThreadCwd !== null
@@ -122,7 +164,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
     retained !== consumedTransfer && retained?.refName === selectionBranch
       ? retained.createdBranch
       : undefined;
-  const busy = gitState.gitOperationLabel !== null || createdBranch === null;
+  const busy = gitState.gitOperationLabel !== null || createdBranch === null || isGeneratingMessage;
   if (
     !isAwaitingBranchFiles &&
     commitStatus &&
@@ -136,11 +178,34 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
     }
   }
 
-  const selectedFiles = allFiles.filter((file) => !excludedFiles.has(file.path));
+  const selectedFiles = allFiles.filter((file) => !commitAll || !excludedFiles.has(file.path));
   const allSelected = selectedFiles.length === allFiles.length;
   const noneSelected = selectedFiles.length === 0;
   const selectedInsertions = selectedFiles.reduce((sum, file) => sum + file.insertions, 0);
   const selectedDeletions = selectedFiles.reduce((sum, file) => sum + file.deletions, 0);
+
+  const generateDialogMessage = async () => {
+    if (!canWriteSourceControl || !selectedThread || !selectedThreadCwd || noneSelected || busy)
+      return;
+    const request = {};
+    generationRequest.current = request;
+    setIsGeneratingMessage(true);
+    setGenerationError(null);
+    const result = await generateMessage({
+      environmentId: selectedThread.environmentId,
+      input: {
+        cwd: selectedThreadCwd,
+        threadId: selectedThread.id,
+        commitScope: commitAll ? "all" : "staged",
+        ...(commitAll && !allSelected ? { filePaths: selectedFiles.map((file) => file.path) } : {}),
+      },
+    });
+    if (generationRequest.current !== request) return;
+    setIsGeneratingMessage(false);
+    if (result._tag === "Success") setDialogCommitMessage(result.value.message);
+    else if (result._tag === "Failure")
+      setGenerationError(gt`Could not generate a commit message. Try again.`);
+  };
 
   const runCommitAction = async (featureBranch: boolean) => {
     if (
@@ -165,10 +230,13 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
     let checkedOutBranch: string | undefined;
     const result = await gitActions.onRunSelectedThreadGitAction({
       action: "commit",
+      commitScope: commitAll ? "all" : "staged",
       featureBranch,
       ...(commitMessage ? { commitMessage } : {}),
       ...(commitStatus?.refName ? { expectedBranch: commitStatus.refName } : {}),
-      ...(excludedFiles.size > 0 ? { filePaths: selectedFiles.map((file) => file.path) } : {}),
+      ...(commitAll && excludedFiles.size > 0
+        ? { filePaths: selectedFiles.map((file) => file.path) }
+        : {}),
       onProgress: (event) => {
         if (event.kind === "action_failed") checkedOutBranch = event.createdBranch;
       },
@@ -221,6 +289,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
         </Text>
         <TextInput
           multiline
+          editable={!isGeneratingMessage}
           accessibilityLabel={gt`Commit message`}
           value={dialogCommitMessage}
           onChangeText={setDialogCommitMessage}
@@ -228,6 +297,16 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
           textAlignVertical="top"
           className="min-h-24 rounded-xl bg-subtle px-4 py-3 text-base"
         />
+        <Button
+          label={isGeneratingMessage ? gt`Generating message...` : gt`Generate message`}
+          disabled={!canWriteSourceControl || noneSelected || busy}
+          onPress={generateDialogMessage}
+        />
+        {generationError ? (
+          <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
+            {generationError}
+          </Text>
+        ) : null}
         <Text className="text-xs text-foreground-muted">
           <T>Leave empty to generate a message automatically.</T>
         </Text>
@@ -256,6 +335,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
                   : gt({ context: "selects every changed file to commit" })`Select all`
               }
               tone="text"
+              disabled={busy}
               onPress={() =>
                 setExcludedFiles(
                   allSelected
@@ -291,58 +371,114 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
           </Text>
         ) : (
           allFiles.map((file) => {
-            const included = !excludedFiles.has(file.path);
+            const included = !commitAll || !excludedFiles.has(file.path);
             const slash = file.path.lastIndexOf("/");
             const name = file.path.slice(slash + 1);
             const directory = slash >= 0 ? file.path.slice(0, slash) : null;
             return (
-              <Pressable
+              <View
                 key={file.path}
                 className="min-h-16 flex-row items-center gap-3 border-t border-border-subtle py-3"
-                accessibilityRole="checkbox"
-                accessibilityLabel={file.path}
-                accessibilityState={{ checked: included }}
-                onPress={() =>
-                  setExcludedFiles((current) => {
-                    const next = new Set(current);
-                    if (next.has(file.path)) next.delete(file.path);
-                    else next.add(file.path);
-                    return next;
-                  })
-                }
               >
-                <View
-                  className={cn(
-                    "size-5 items-center justify-center rounded-full",
-                    included ? "bg-primary" : "border border-input-border",
-                  )}
+                <Pressable
+                  className="flex-1 flex-row items-center gap-3"
+                  disabled={!commitAll}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={file.path}
+                  accessibilityState={{ checked: included }}
+                  onPress={() =>
+                    !busy &&
+                    commitAll &&
+                    setExcludedFiles((current) => {
+                      const next = new Set(current);
+                      if (next.has(file.path)) next.delete(file.path);
+                      else next.add(file.path);
+                      return next;
+                    })
+                  }
                 >
-                  {included ? (
-                    <SymbolView
-                      name="checkmark"
-                      size={13}
-                      tintColorClassName="accent-primary-foreground"
-                    />
-                  ) : null}
-                </View>
-                <View className="flex-1 gap-1">
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
-                    className="text-sm font-t3-medium text-foreground"
+                  <View
+                    className={cn(
+                      "size-5 items-center justify-center rounded-full",
+                      included ? "bg-primary" : "border border-input-border",
+                    )}
                   >
-                    {name}
-                  </Text>
-                  {directory ? (
+                    {included ? (
+                      <SymbolView
+                        name="checkmark"
+                        size={13}
+                        tintColorClassName="accent-primary-foreground"
+                      />
+                    ) : null}
+                  </View>
+                  <View className="flex-1 gap-1">
                     <Text
                       numberOfLines={1}
                       ellipsizeMode="middle"
-                      className="text-xs text-foreground-muted"
+                      className="text-sm font-t3-medium text-foreground"
                     >
-                      {directory}
+                      {name}
                     </Text>
-                  ) : null}
-                </View>
+                    {file.staged && file.unstaged ? (
+                      <Text className="text-xs text-foreground-muted">{gt`Partial. Unstaged edits stay in the working tree.`}</Text>
+                    ) : null}
+                    {directory ? (
+                      <Text
+                        numberOfLines={1}
+                        ellipsizeMode="middle"
+                        className="text-xs text-foreground-muted"
+                      >
+                        {directory}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+                {file.staged && !file.conflicted ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt`Unstage file`}
+                    className="min-h-11 min-w-11 items-center justify-center"
+                    disabled={!canWriteSourceControl || busy}
+                    onPress={async (event) => {
+                      event.stopPropagation();
+                      if (!selectedThread || !selectedThreadCwd) return;
+                      await unstage({
+                        environmentId: selectedThread.environmentId,
+                        input: { cwd: selectedThreadCwd, paths: [file.path] },
+                      });
+                      await refreshStatus({
+                        environmentId: selectedThread.environmentId,
+                        input: { cwd: selectedThreadCwd, localOnly: true, omitResult: true },
+                      });
+                      gitStatus.refresh();
+                    }}
+                  >
+                    <Text>−</Text>
+                  </Pressable>
+                ) : null}
+                {file.unstaged && !file.conflicted ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt`Stage file`}
+                    className="min-h-11 min-w-11 items-center justify-center"
+                    disabled={!canWriteSourceControl || busy}
+                    onPress={async (event) => {
+                      event.stopPropagation();
+                      if (!selectedThread || !selectedThreadCwd) return;
+                      await stage({
+                        environmentId: selectedThread.environmentId,
+                        input: { cwd: selectedThreadCwd, paths: [file.path] },
+                      });
+                      await refreshStatus({
+                        environmentId: selectedThread.environmentId,
+                        input: { cwd: selectedThreadCwd, localOnly: true, omitResult: true },
+                      });
+                      gitStatus.refresh();
+                    }}
+                  >
+                    <Text>+</Text>
+                  </Pressable>
+                ) : null}
                 <View className="flex-row gap-2">
                   <Text className="text-xs text-adaptive-emerald-700-300">
                     +{formatDiffCount(file.insertions)}
@@ -351,14 +487,23 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
                     −{formatDiffCount(file.deletions)}
                   </Text>
                 </View>
-              </Pressable>
+              </View>
             );
           })
         )}
       </View>
       <View className="gap-2">
+        {stagedFiles.length > 0 ? (
+          <Button
+            label={includeUnstaged ? gt`✓ Include unstaged changes` : gt`Include unstaged changes`}
+            disabled={busy}
+            onPress={() => setIncludeUnstaged((value) => !value)}
+          />
+        ) : (
+          <Text className="text-xs text-foreground-muted">{gt`The staging area is empty. Stage files above, or explicitly stage all and commit.`}</Text>
+        )}
         <Button
-          label={gt`Commit changes`}
+          label={commitAll ? gt`Stage all & Commit` : gt`Commit staged changes`}
           icon="checkmark"
           tone="primary"
           fullWidth

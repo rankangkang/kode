@@ -1,3 +1,7 @@
+import { vcsEnvironment } from "~/state/vcs";
+import { reportWorkingTreeMutationResult } from "~/components/diffs/sourceControlActions";
+import { AuthSourceControlWriteScope } from "@t3tools/contracts";
+import { readEnvironmentScope } from "~/state/session";
 import { msg } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -156,7 +160,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const createBrowserSurfaceStable = useStableCallback(createBrowserSurface);
   const addDiffSurface = () => {
     if (!activeThreadRef || !diffAvailable) return;
-    useDiffPanelStore.getState().selectGitScope(activeThreadRef, "branch");
     useRightPanelStore.getState().open(activeThreadRef, "diff");
     onDiffPanelOpen?.();
   };
@@ -358,6 +361,39 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     [embedded, togglePreviewPanelStable],
   );
 
+  const stageAll = useAtomCommand(vcsEnvironment.stageChanges);
+  const unstageAll = useAtomCommand(vcsEnvironment.unstageChanges);
+  const refreshStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
+    reportFailure: false,
+  });
+  const showDiffScope = (scope: "uncommitted" | "staged" | "unstaged" | "branch") => {
+    if (!activeThreadRef || !diffAvailable) return;
+    useDiffPanelStore.getState().selectGitScope(activeThreadRef, scope);
+    useRightPanelStore.getState().open(activeThreadRef, "diff");
+    onDiffPanelOpen?.();
+  };
+  const runIndexAction = (stage: boolean) => {
+    if (
+      !activeThreadRef ||
+      !gitCwd ||
+      !readEnvironmentScope(activeThreadRef.environmentId, AuthSourceControlWriteScope)
+    )
+      return;
+    const cwd =
+      useDiffPanelStore.getState().gitRepositoryPathByThreadKey[scopedThreadKey(activeThreadRef)] ??
+      gitCwd;
+    const environmentId = activeThreadRef.environmentId;
+    const input = { environmentId, input: { cwd } };
+    void (async () => {
+      const result = await (stage ? stageAll(input) : unstageAll(input));
+      reportWorkingTreeMutationResult(result);
+      await refreshStatus({
+        environmentId,
+        input: { cwd, localOnly: true, omitResult: true },
+      });
+    })();
+  };
+
   const shortcuts = {
     "rightPanel.toggle": () => toggleRightPanel(),
     "rightPanel.toggleMaximized": ({ event }) => {
@@ -365,6 +401,21 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     },
     "threadPanel.toggle": () => toggleThreadPanel(),
     "diff.toggle": () => onToggleDiff(),
+    "diff.scopeUncommitted": () => showDiffScope("uncommitted"),
+    "diff.scopeStaged": () => showDiffScope("staged"),
+    "diff.scopeUnstaged": () => showDiffScope("unstaged"),
+    "diff.scopeBranch": () => showDiffScope("branch"),
+    "diff.stageAll": () => runIndexAction(true),
+    "diff.unstageAll": () => runIndexAction(false),
+    "diff.toggleViewed": () => {
+      if (activeThreadRef)
+        window.dispatchEvent(
+          new CustomEvent("t3:diff-toggle-viewed", {
+            detail: scopedThreadKey(activeThreadRef),
+            cancelable: true,
+          }),
+        );
+    },
   } satisfies ChatShortcutCommands;
 
   return {

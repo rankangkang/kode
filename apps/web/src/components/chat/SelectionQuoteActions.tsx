@@ -21,6 +21,7 @@ import {
   readTextSelection,
   SelectionQuoteContext,
   type CapturedSelectionQuote,
+  type SelectionAction,
 } from "~/lib/selectionQuote";
 import { readLocalApi } from "~/localApi";
 import { contextMenuSourceOf } from "~/contextMenuSource";
@@ -29,44 +30,73 @@ import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { Button } from "../ui/button";
 import { HiddenThreadContext } from "./backgroundThread";
 
+function runSelectionAction(action: SelectionAction) {
+  action.run();
+}
+
 export function SelectionQuoteButton({
   position,
   buttonRef,
   shortcut,
   onAdd,
+  onAction = runSelectionAction,
+  actions = [],
 }: {
   position: SelectionActionPoint;
   buttonRef: RefObject<HTMLButtonElement | null>;
   shortcut: string | null;
   onAdd: () => void;
+  onAction?: (action: SelectionAction) => void;
+  actions?: readonly SelectionAction[];
 }) {
   const gt = useGT();
+  const containerRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measure the selection action before paint so it remains inside the window
   useLayoutEffect(() => {
-    const button = buttonRef.current;
+    const button = containerRef.current;
     if (!button) return;
     const rect = button.getBoundingClientRect();
     button.style.left = `${Math.max(8, Math.min(position.x, window.innerWidth - rect.width - 8))}px`;
     button.style.top = `${Math.max(8, Math.min(position.y, window.innerHeight - rect.height - 8))}px`;
-  }, [buttonRef, position]);
+  }, [position]);
 
   return createPortal(
-    <Button
-      ref={buttonRef}
-      type="button"
-      size="xs"
-      variant="glass"
-      data-selection-quote-action
-      aria-label={gt`Add to chat`}
-      className="fixed z-50 max-w-[calc(100vw-1rem)]"
+    <div
+      ref={containerRef}
+      className="fixed z-50 flex max-w-[calc(100vw-1rem)] items-center gap-1 rounded-lg border border-border bg-background/95 p-1 shadow-lg"
       style={{ left: position.x, top: position.y }}
+      data-selection-actions
       onPointerDown={(event) => event.preventDefault()}
-      onClick={onAdd}
     >
-      <QuoteIcon aria-hidden="true" className="size-3.5" />
-      {gt`Add to chat`}
-      {shortcut ? <span className="text-2xs text-muted-foreground">{shortcut}</span> : null}
-    </Button>,
+      {actions.map((action) => (
+        <Button
+          key={action.id}
+          size="xs"
+          variant={action.destructive ? "ghost-destructive" : "ghost"}
+          onClick={() => onAction(action)}
+        >
+          {action.label}
+        </Button>
+      ))}
+      {actions.length > 0 ? (
+        <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+      ) : null}
+      <Button
+        ref={buttonRef}
+        type="button"
+        size="xs"
+        variant="glass"
+        data-selection-quote-action
+        aria-label={gt`Add to chat`}
+
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={onAdd}
+      >
+        <QuoteIcon aria-hidden="true" className="size-3.5" />
+        {gt`Add to chat`}
+        {shortcut ? <span className="text-2xs text-muted-foreground">{shortcut}</span> : null}
+      </Button>
+    </div>,
     document.body,
   );
 }
@@ -96,11 +126,13 @@ interface SelectionQuoteActionsProps {
   editableTarget?: (target: EventTarget | null) => boolean;
   /** Editable surfaces keep their native cut/paste menu. */
   nativeMenu?: boolean;
+  actions?: () => readonly SelectionAction[];
 }
 
 export function SelectionQuoteActions(props: SelectionQuoteActionsProps) {
   const owner = use(SelectionQuoteContext)?.owner;
   const read = useStableCallback(props.read);
+  const actions = useStableCallback(() => props.actions?.() ?? []);
   const editableTarget = useStableCallback(
     (target: EventTarget | null) => props.editableTarget?.(target) === true,
   );
@@ -114,8 +146,9 @@ export function SelectionQuoteActions(props: SelectionQuoteActionsProps) {
       read,
       editableTarget,
       nativeMenu: props.nativeMenu !== false,
+      actions,
     });
-  }, [props.root, props.nativeMenu, owner, read, editableTarget]);
+  }, [props.root, props.nativeMenu, owner, read, editableTarget, actions]);
   return null;
 }
 
@@ -132,6 +165,7 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
     source: SelectionSource;
     position: SelectionActionPoint;
     shortcutContext: Partial<ShortcutMatchContext>;
+    actions: readonly SelectionAction[];
   } | null>(null);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const readShortcutContext = useStableCallback((target: EventTarget | null) => ({
@@ -166,7 +200,7 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
     let gestureSource: SelectionSource | null = null;
     const actions = observeSelectionActions({
       element: root,
-      getActionElement: () => buttonRef.current,
+      getActionElement: () => buttonRef.current?.parentElement ?? null,
       immediateMultiClick: true,
       acceptPreventedPointerDown: true,
       shouldStart: (event) => {
@@ -193,6 +227,7 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
         const selectionRect = selectionActionRect(source.element);
         setAction({
           source,
+          actions: source.actions?.() ?? [],
           shortcutContext: readShortcutContext(target),
           position: resolveSelectionActionPosition({
             bounds:
@@ -225,6 +260,7 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
       const clicked = await api.contextMenu
         .show(
           [
+            ...(source.actions?.() ?? []).map(({ id, label }) => ({ id, label })),
             { id: "add", label: label(event.target) },
             { id: "copy", label: copyLabel() },
           ],
@@ -233,7 +269,13 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
         )
         .catch(() => null);
       if (!visibleSelectionSource(source, owner)) return;
-      if (clicked === "copy") {
+      const currentQuote = source.read();
+      const extraAction =
+        currentQuote && sameQuote(currentQuote, captured)
+          ? source.actions?.().find((action) => action.id === clicked)
+          : undefined;
+      if (extraAction) extraAction.run();
+      else if (clicked === "copy") {
         await writeTextToClipboard(copiedText).catch(() => false);
       } else if (clicked === "add") {
         const current = source.read();
@@ -254,6 +296,11 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
     <SelectionQuoteButton
       buttonRef={buttonRef}
       position={action.position}
+      actions={action.actions}
+      onAction={(selected) => {
+        setAction(null);
+        selected.run();
+      }}
       shortcut={shortcut}
       onAdd={() => {
         const captured = action.source.read();

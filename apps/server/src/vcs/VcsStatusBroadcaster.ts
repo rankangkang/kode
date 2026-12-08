@@ -258,10 +258,7 @@ function fingerprintStatusPart(status: unknown): string {
 function workingTreeFilesDigest(
   files: ReadonlyArray<VcsStatusLocalResult["workingTree"]["files"][number]>,
 ): string {
-  return NodeCrypto.createHash("sha256")
-    .update(JSON.stringify(files.map((file) => [file.path, file.insertions, file.deletions])))
-    .digest("hex")
-    .slice(0, 32);
+  return NodeCrypto.createHash("sha256").update(JSON.stringify(files)).digest("hex").slice(0, 32);
 }
 
 function projectLocalStatusForSubscriber(
@@ -277,7 +274,9 @@ function projectLocalStatusForSubscriber(
       files: [],
       filesOmitted: true,
       fileCount: files.length,
-      ...(files.length === 0 ? {} : { filesDigest: workingTreeFilesDigest(files) }),
+      ...(files.length === 0
+        ? {}
+        : { filesDigest: local.workingTree.filesDigest ?? workingTreeFilesDigest(files) }),
     },
   };
 }

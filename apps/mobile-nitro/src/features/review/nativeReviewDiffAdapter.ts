@@ -450,7 +450,9 @@ function prepareFileRows(file: ReviewRenderableFile): PreparedNativeReviewFileRo
       kind: "file",
       id: `${file.id}:header`,
       fileId: file.id,
-      filePath: file.path,
+      filePath: file.gitSourceKind
+        ? `${file.gitSourceKind === "staged" ? m(msg("Staged")) : m(msg("Unstaged"))} · ${file.path}`
+        : file.path,
       previousPath: file.previousPath,
       changeType: mapChangeType(file),
       additions: file.additions,
@@ -575,6 +577,7 @@ function prepareNativeReviewDiffData(parsedDiff: ReviewParsedDiff): PreparedNati
   const files = parsedDiff.files.map<NativeReviewDiffFile>((file) => ({
     id: file.id,
     path: file.path,
+    ...(file.gitSourceKind ? { gitSourceKind: file.gitSourceKind } : {}),
     language: resolveHighlightLanguage({ language: file.languageHint, path: file.path }),
     additions: file.additions,
     deletions: file.deletions,

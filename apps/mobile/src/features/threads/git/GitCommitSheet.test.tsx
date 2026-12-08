@@ -2,6 +2,7 @@ import type {
   GitActionRequestInput,
   RunVcsStackedActionInput,
 } from "@t3tools/client-runtime/state/vcs";
+import type { VcsStatusResult } from "@t3tools/contracts";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -23,7 +24,7 @@ const state = vi.hoisted(() => ({
   files: [
     { path: "include.ts", insertions: 1, deletions: 0 },
     { path: "later.ts", insertions: 1, deletions: 0 },
-  ],
+  ] as VcsStatusResult["workingTree"]["files"],
   slimStatus: undefined as
     | {
         readonly data: unknown;
@@ -48,6 +49,8 @@ const state = vi.hoisted(() => ({
   loading: false,
   headerSubtitle: undefined as string | undefined,
   ran: [] as object[],
+  generations: [] as unknown[],
+  generationFails: false,
   createdBranch: undefined as string | undefined,
   waitBeforeProgress: null as Promise<void> | null,
 }));
@@ -135,8 +138,20 @@ vi.mock("../../../state/query", () => ({
     };
   },
 }));
+vi.mock("../../../state/review", () => ({ reviewEnvironment: { diffPreview: () => null } }));
+vi.mock("../../../state/use-atom-command", () => ({
+  useAtomCommand: (command: unknown) => async (input: unknown) => {
+    if (command === "generate-message") {
+      state.generations.push(input);
+      return state.generationFails
+        ? { _tag: "Failure" }
+        : { _tag: "Success", value: { message: "fix: generated draft" } };
+    }
+    return { _tag: "Success", value: { status: "applied" } };
+  },
+}));
 vi.mock("../../../state/use-thread-selection", () => ({
-  useThreadSelection: () => ({ selectedThread: { environmentId: "environment" } }),
+  useThreadSelection: () => ({ selectedThread: { environmentId: "environment", id: "thread" } }),
 }));
 vi.mock("../../../state/use-selected-thread-worktree", () => ({
   useSelectedThreadWorktree: () => ({ selectedThreadCwd: state.cwd }),
@@ -170,7 +185,10 @@ vi.mock("../../../state/use-selected-thread-git-actions", () => ({
   }),
 }));
 vi.mock("../../../state/vcs", () => ({
-  vcsEnvironment: { status: (target: unknown) => target },
+  vcsEnvironment: {
+    status: (target: unknown) => target,
+    generateCommitMessage: "generate-message",
+  },
 }));
 
 import { GitCommitSheet } from "./GitCommitSheet";
@@ -208,7 +226,7 @@ function openSheet() {
     refresh: () => act(render),
     textContent: () => container.textContent ?? "",
     // The sheet closes on submit, so it unmounts once the commit settles.
-    commit: async (label = "Commit changes") => {
+    commit: async (label = "Stage all & Commit") => {
       await act(async () => state.buttons.findLast((b) => b.label === label)!.onPress());
       act(() => root.unmount());
     },
@@ -235,6 +253,7 @@ it("keeps excluded files and commit message after a failed commit until a commit
   expect(state.ran).toEqual([
     {
       action: "commit",
+      commitScope: "all",
       featureBranch: false,
       commitMessage: "fix: preserve commit message",
       expectedBranch: "main",
@@ -242,6 +261,7 @@ it("keeps excluded files and commit message after a failed commit until a commit
     },
     {
       action: "commit",
+      commitScope: "all",
       featureBranch: false,
       commitMessage: "fix: preserve commit message",
       expectedBranch: "main",
@@ -305,7 +325,7 @@ it("shows full-file subscription errors with retry for initial and refresh failu
     sheet.refresh();
     expect(state.texts.find((t) => t.accessibilityRole === "alert")).toBeUndefined();
     expect(state.pressables.some((p) => p.accessibilityLabel === "stale.ts")).toBe(true);
-    expect(state.buttons.find((b) => b.label === "Commit changes")?.disabled).toBe(false);
+    expect(state.buttons.find((b) => b.label === "Stage all & Commit")?.disabled).toBe(false);
     expect(state.buttons.find((b) => b.label === "Commit on a new branch")?.disabled).toBe(false);
 
     // Subsequent refresh failure with retained full-file data surfaces the error and disables stale commits.
@@ -322,7 +342,7 @@ it("shows full-file subscription errors with retry for initial and refresh failu
     expect(state.pressables.some((p) => p.accessibilityLabel === "stale.ts")).toBe(false);
     expect(state.buttons.find((b) => b.label === "Deselect all")).toBeUndefined();
     expect(sheet.textContent()).not.toContain("selected");
-    expect(state.buttons.find((b) => b.label === "Commit changes")?.disabled).toBe(true);
+    expect(state.buttons.find((b) => b.label === "Stage all & Commit")?.disabled).toBe(true);
     expect(state.buttons.find((b) => b.label === "Commit on a new branch")?.disabled).toBe(true);
     const refreshRetryButton = state.buttons.find((b) => b.label === "Try again");
     expect(refreshRetryButton).toBeDefined();
@@ -339,7 +359,7 @@ it("shows full-file subscription errors with retry for initial and refresh failu
     sheet.refresh();
     expect(state.texts.find((t) => t.accessibilityRole === "alert")).toBeUndefined();
     expect(state.pressables.some((p) => p.accessibilityLabel === "stale.ts")).toBe(false);
-    expect(state.buttons.find((b) => b.label === "Commit changes")?.disabled).toBe(true);
+    expect(state.buttons.find((b) => b.label === "Stage all & Commit")?.disabled).toBe(true);
     expect(state.buttons.find((b) => b.label === "Commit on a new branch")?.disabled).toBe(true);
 
     // Settling cleanly restores the current working tree view.
@@ -418,19 +438,20 @@ it("treats mismatched full-file status as pending and binds expectedBranch once 
     expect(sheet.headerSubtitle()).toBe("feature/next");
     expect(sheet.isLoading()).toBe(true);
     expect(sheet.hasFile("keep.ts")).toBe(false);
-    expect(sheet.isButtonDisabled("Commit changes")).toBe(true);
+    expect(sheet.isButtonDisabled("Stage all & Commit")).toBe(true);
     expect(sheet.isButtonDisabled("Commit on a new branch")).toBe(true);
 
     state.fullStatus = { data: featureFull };
     sheet.refresh();
     expect(sheet.isLoading()).toBe(false);
     expect(sheet.hasFile("feature.ts")).toBe(true);
-    expect(sheet.isButtonDisabled("Commit changes")).toBe(false);
+    expect(sheet.isButtonDisabled("Stage all & Commit")).toBe(false);
 
     await sheet.commit();
     expect(state.ran).toEqual([
       {
         action: "commit",
+        commitScope: "all",
         featureBranch: false,
         expectedBranch: "feature/next",
       },
@@ -444,17 +465,18 @@ it("treats mismatched full-file status as pending and binds expectedBranch once 
       expect(detachedSheet.headerSubtitle()).toBe("(detached HEAD)");
       expect(detachedSheet.isLoading()).toBe(true);
       expect(detachedSheet.hasFile("feature.ts")).toBe(false);
-      expect(detachedSheet.isButtonDisabled("Commit changes")).toBe(true);
+      expect(detachedSheet.isButtonDisabled("Stage all & Commit")).toBe(true);
 
       state.fullStatus = { data: detachedFull };
       detachedSheet.refresh();
       expect(detachedSheet.isLoading()).toBe(false);
       expect(detachedSheet.hasFile("detached.ts")).toBe(true);
-      expect(detachedSheet.isButtonDisabled("Commit changes")).toBe(false);
+      expect(detachedSheet.isButtonDisabled("Stage all & Commit")).toBe(false);
 
       await detachedSheet.commit();
       expect(state.ran.at(-1)).toEqual({
         action: "commit",
+        commitScope: "all",
         featureBranch: false,
       });
     } finally {
@@ -524,7 +546,7 @@ it("keeps excluded files when reopening after a failed feature-branch commit wit
     expect(retry.headerSubtitle()).toBe("feature/retry");
     expect(retry.isLoading()).toBe(true);
     expect(retry.hasFile("include.ts")).toBe(false);
-    expect(retry.isButtonDisabled("Commit changes")).toBe(true);
+    expect(retry.isButtonDisabled("Stage all & Commit")).toBe(true);
     expect(retry.isButtonDisabled("Commit on a new branch")).toBe(true);
 
     // Fresh full status arrives for the new branch: exclusions survive intact.
@@ -539,7 +561,7 @@ it("keeps excluded files when reopening after a failed feature-branch commit wit
     state.fullStatus = { data: mainFull };
     const secondRetry = openSheet();
     expect(secondRetry.isLoading()).toBe(true);
-    expect(secondRetry.isButtonDisabled("Commit changes")).toBe(true);
+    expect(secondRetry.isButtonDisabled("Stage all & Commit")).toBe(true);
 
     state.fullStatus = { data: featureFull };
     secondRetry.refresh();
@@ -552,18 +574,21 @@ it("keeps excluded files when reopening after a failed feature-branch commit wit
     expect(state.ran).toEqual([
       {
         action: "commit",
+        commitScope: "all",
         featureBranch: true,
         expectedBranch: "main",
         filePaths: ["include.ts"],
       },
       {
         action: "commit",
+        commitScope: "all",
         featureBranch: false,
         expectedBranch: "feature/retry",
         filePaths: ["include.ts"],
       },
       {
         action: "commit",
+        commitScope: "all",
         featureBranch: false,
         expectedBranch: "feature/retry",
         filePaths: ["include.ts"],
@@ -632,7 +657,7 @@ it("keeps exclusions from clearing prematurely when slim status advances before 
     expect(sheet.headerSubtitle()).toBe("feature/next");
     expect(sheet.isLoading()).toBe(true);
     expect(sheet.hasFile("include.ts")).toBe(false);
-    expect(sheet.isButtonDisabled("Commit changes")).toBe(true);
+    expect(sheet.isButtonDisabled("Stage all & Commit")).toBe(true);
 
     // Returning to main before full status moves proves exclusions were not cleared prematurely.
     state.slimStatus = { data: mainSlim };
@@ -649,12 +674,13 @@ it("keeps exclusions from clearing prematurely when slim status advances before 
     expect(sheet.isLoading()).toBe(false);
     expect(sheet.hasFile("feature.ts")).toBe(true);
     expect(sheet.isIncluded("later.ts")).toBe(true);
-    expect(sheet.isButtonDisabled("Commit changes")).toBe(false);
+    expect(sheet.isButtonDisabled("Stage all & Commit")).toBe(false);
 
     await sheet.commit();
     expect(state.ran).toEqual([
       {
         action: "commit",
+        commitScope: "all",
         featureBranch: false,
         expectedBranch: "feature/next",
       },
@@ -662,5 +688,76 @@ it("keeps exclusions from clearing prematurely when slim status advances before 
   } finally {
     state.slimStatus = undefined;
     state.fullStatus = undefined;
+  }
+});
+
+it("commits the staged version by default and includes unstaged files only after an explicit choice", async () => {
+  const previous = state.files;
+  state.files = [
+    {
+      path: "staged.ts",
+      insertions: 3,
+      deletions: 0,
+      staged: true,
+      unstaged: true,
+      stagedInsertions: 1,
+      stagedDeletions: 0,
+    },
+    { path: "later.ts", insertions: 2, deletions: 0, staged: false, unstaged: true },
+  ];
+  state.refName = "feature/index-first";
+  state.result = { commit: { status: "created" } };
+  state.ran = [];
+  try {
+    const staged = openSheet();
+    expect(staged.hasFile("staged.ts")).toBe(true);
+    expect(staged.hasFile("later.ts")).toBe(false);
+    await staged.commit("Commit staged changes");
+    expect(state.ran[0]).toMatchObject({ action: "commit", commitScope: "staged" });
+    expect(state.ran[0]).not.toHaveProperty("filePaths");
+    const all = openSheet();
+    act(() =>
+      state.buttons.findLast((button) => button.label === "Include unstaged changes")!.onPress(),
+    );
+    expect(all.hasFile("later.ts")).toBe(true);
+    await all.commit("Stage all & Commit");
+    expect(state.ran[1]).toMatchObject({ action: "commit", commitScope: "all" });
+  } finally {
+    state.files = previous;
+  }
+});
+
+it("generates an editable draft without committing and preserves text on generation failure", async () => {
+  const previous = state.files;
+  state.files = [{ path: "staged.ts", insertions: 1, deletions: 0, staged: true, unstaged: true }];
+  state.generations = [];
+  state.ran = [];
+  state.generationFails = false;
+  const sheet = openSheet();
+  try {
+    await act(async () =>
+      state.buttons.findLast((button) => button.label === "Generate message")!.onPress(),
+    );
+    expect(sheet.message()).toBe("fix: generated draft");
+    expect(state.generations[0]).toMatchObject({
+      input: { cwd: state.cwd, commitScope: "staged" },
+    });
+    expect(state.ran).toEqual([]);
+    sheet.setMessage("fix: edited by me");
+    act(() =>
+      state.buttons.findLast((button) => button.label === "Include unstaged changes")!.onPress(),
+    );
+    state.generationFails = true;
+    await act(async () =>
+      state.buttons.findLast((button) => button.label === "Generate message")!.onPress(),
+    );
+    expect(state.generations[1]).toMatchObject({ input: { commitScope: "all" } });
+    expect(sheet.message()).toBe("fix: edited by me");
+    expect(state.texts.some((text) => text.accessibilityRole === "alert")).toBe(true);
+    expect(state.ran).toEqual([]);
+  } finally {
+    sheet.close();
+    state.files = previous;
+    state.generationFails = false;
   }
 });

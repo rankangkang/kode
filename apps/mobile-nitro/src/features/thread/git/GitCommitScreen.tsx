@@ -1,8 +1,14 @@
+import {
+  revisionedQuery,
+  workingTreeStatusRevision,
+} from "@t3tools/client-runtime/state/revisionedQuery";
+import { reviewEnvironment } from "../../../state/review.ts";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
@@ -83,6 +89,9 @@ export function GitCommitScreen() {
     key === null ? undefined : entries.get(key),
   );
   const [message, setMessage] = useState(retained?.commitMessage ?? "");
+  const generationRequest = useRef<object | null>(null);
+  const [isGeneratingMessage, setIsGeneratingMessage] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [messageResetKey, setMessageResetKey] = useState(0);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(retained?.excluded ?? new Set());
   const [previousRetained, setPreviousRetained] = useState(retained);
@@ -123,14 +132,70 @@ export function GitCommitScreen() {
       setExcluded(new Set());
     }
   }
-  const busy = git.operationLabel !== null || createdBranch === null;
-  const files = hasCurrentFiles ? status.workingTree.files : [];
-  const selected = files.filter((file) => !excluded.has(file.path));
+  const busy = git.operationLabel !== null || createdBranch === null || isGeneratingMessage;
+  const [includeUnstaged, setIncludeUnstaged] = useState(false);
+  const changedFiles = hasCurrentFiles ? status.workingTree.files : [];
+  const stagedFiles = changedFiles.filter((file) => file.staged);
+  const commitAll = includeUnstaged || stagedFiles.length === 0;
+  const untrackedResult = useOptionalAtomValue(
+    target && changedFiles.some((file) => file.untracked)
+      ? revisionedQuery(
+          reviewEnvironment.diffPreview({
+            environmentId: target.environmentId,
+            input: { cwd: target.cwd, sourceKind: "unstaged", metadataOnly: true },
+          }),
+          null,
+          { detail: workingTreeStatusRevision(status) ?? "" },
+        )
+      : null,
+  );
+  const untrackedPreview = untrackedResult
+    ? AsyncResult.getOrElse(untrackedResult, () => null)
+    : null;
+  const untrackedStats = new Map(
+    untrackedPreview?.sources
+      ?.find((source) => source.kind === "unstaged")
+      ?.files?.map((file) => [file.path, file]),
+  );
+  const files = (commitAll ? changedFiles : stagedFiles).map((file) => ({
+    ...file,
+    insertions: commitAll
+      ? file.untracked
+        ? (untrackedStats.get(file.path)?.additions ?? file.insertions)
+        : file.insertions
+      : (file.stagedInsertions ?? file.insertions),
+    deletions: commitAll ? file.deletions : (file.stagedDeletions ?? file.deletions),
+  }));
+  const selected = files.filter((file) => !commitAll || !excluded.has(file.path));
   const allSelected = selected.length === files.length;
   const insertions = selected.reduce((sum, file) => sum + file.insertions, 0);
   const deletions = selected.reduce((sum, file) => sum + file.deletions, 0);
   const canCommit =
     git.canWrite && hasCurrentFiles && selected.length > 0 && !busy && target !== null;
+
+  const generateMessage = async () => {
+    if (!canCommit || target === null) return;
+    const request = {};
+    generationRequest.current = request;
+    setIsGeneratingMessage(true);
+    setGenerationError(null);
+    const result = await runAtomCommand(appAtomRegistry, vcsEnvironment.generateCommitMessage, {
+      environmentId: target.environmentId,
+      input: {
+        cwd: target.cwd,
+        threadId: threadRef.threadId,
+        commitScope: commitAll ? "all" : "staged",
+        ...(commitAll && !allSelected ? { filePaths: selected.map((file) => file.path) } : {}),
+      },
+    });
+    if (generationRequest.current !== request) return;
+    setIsGeneratingMessage(false);
+    if (result._tag === "Success") {
+      setMessage(result.value.message);
+      setMessageResetKey((current) => current + 1);
+    } else if (result._tag === "Failure")
+      setGenerationError(m(msg("Could not generate a commit message. Try again.")));
+  };
 
   const commit = async (featureBranch: boolean) => {
     if (!canCommit || target === null || (featureBranch && !git.canChangeBranch)) return;
@@ -153,10 +218,13 @@ export function GitCommitScreen() {
         target,
         {
           action: "commit",
+          commitScope: commitAll ? "all" : "staged",
           featureBranch,
           ...(commitMessage ? { commitMessage } : {}),
           ...(status?.refName ? { expectedBranch: status.refName } : {}),
-          ...(excluded.size > 0 ? { filePaths: selected.map((file) => file.path) } : {}),
+          ...(commitAll && excluded.size > 0
+            ? { filePaths: selected.map((file) => file.path) }
+            : {}),
           onProgress: (event) => {
             if (event.kind === "action_failed") checkedOutBranch = event.createdBranch;
           },
@@ -177,13 +245,15 @@ export function GitCommitScreen() {
     }
   };
 
-  const toggle = (path: string) =>
+  const toggle = (path: string) => {
+    if (busy) return;
     setExcluded((current) => {
       const next = new Set(current);
       if (next.has(path)) next.delete(path);
       else next.add(path);
       return next;
     });
+  };
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
@@ -213,9 +283,22 @@ export function GitCommitScreen() {
               defaultValue={message}
               placeholder={m(msg("Describe your changes…"))}
               onTextChanged={(change) => setMessage(change.text)}
+              onBeforeTextChange={(edit) => (isGeneratingMessage ? edit.text : edit.proposedText)}
               layout={{ minHeight: 96, maxHeight: 240 }}
             />
           </View>
+          <Button
+            label={
+              isGeneratingMessage ? m(msg("Generating message...")) : m(msg("Generate message"))
+            }
+            disabled={!canCommit}
+            onPress={() => void generateMessage()}
+          />
+          {generationError ? (
+            <Text fontSize={13} color={theme.danger}>
+              {generationError}
+            </Text>
+          ) : null}
           <Text fontSize={12} color={theme.secondary}>
             {m(msg("Leave empty to generate a message automatically."))}
           </Text>
@@ -243,6 +326,7 @@ export function GitCommitScreen() {
                 }
                 tone="text"
                 compact
+                disabled={busy}
                 onPress={() =>
                   setExcluded(allSelected ? new Set(files.map((file) => file.path)) : new Set())
                 }
@@ -278,7 +362,7 @@ export function GitCommitScreen() {
           ) : (
             <CardGroup>
               {files.map((file) => {
-                const included = !excluded.has(file.path);
+                const included = !commitAll || !excluded.has(file.path);
                 const slash = file.path.lastIndexOf("/");
                 return (
                   <SelectionRow
@@ -286,7 +370,7 @@ export function GitCommitScreen() {
                     title={file.path.slice(slash + 1)}
                     {...(slash >= 0 ? { subtitle: file.path.slice(0, slash) } : {})}
                     selected={included}
-                    disabled={false}
+                    disabled={busy}
                     leading={
                       <Icon
                         name={included ? "checkmark.circle.fill" : "circle"}
@@ -296,6 +380,45 @@ export function GitCommitScreen() {
                     }
                     trailing={
                       <View layout={{ flexDirection: "row", gap: 6 }}>
+                        {file.staged && file.unstaged ? (
+                          <Text fontSize={12} color={theme.secondary}>
+                            {m(msg("Partial"))}
+                          </Text>
+                        ) : null}
+                        {file.staged && !file.conflicted ? (
+                          <Button
+                            label={m(msg("Unstage file"))}
+                            disabled={!git.canWrite || busy}
+                            onPress={async () => {
+                              if (target === null) return;
+                              await runAtomCommand(appAtomRegistry, vcsEnvironment.unstageChanges, {
+                                environmentId: target.environmentId,
+                                input: { cwd: target.cwd, paths: [file.path] },
+                              });
+                              await runAtomCommand(appAtomRegistry, vcsEnvironment.refreshStatus, {
+                                environmentId: target.environmentId,
+                                input: { cwd: target.cwd, localOnly: true, omitResult: true },
+                              });
+                            }}
+                          />
+                        ) : null}
+                        {file.unstaged && !file.conflicted ? (
+                          <Button
+                            label={m(msg("Stage file"))}
+                            disabled={!git.canWrite || busy}
+                            onPress={async () => {
+                              if (target === null) return;
+                              await runAtomCommand(appAtomRegistry, vcsEnvironment.stageChanges, {
+                                environmentId: target.environmentId,
+                                input: { cwd: target.cwd, paths: [file.path] },
+                              });
+                              await runAtomCommand(appAtomRegistry, vcsEnvironment.refreshStatus, {
+                                environmentId: target.environmentId,
+                                input: { cwd: target.cwd, localOnly: true, omitResult: true },
+                              });
+                            }}
+                          />
+                        ) : null}
                         <Text fontSize={12} color={theme.done}>
                           {`+${formatDiffCount(file.insertions)}`}
                         </Text>
@@ -304,7 +427,9 @@ export function GitCommitScreen() {
                         </Text>
                       </View>
                     }
-                    onPress={() => toggle(file.path)}
+                    onPress={() => {
+                      if (commitAll) toggle(file.path);
+                    }}
                   />
                 );
               })}
@@ -312,8 +437,27 @@ export function GitCommitScreen() {
           )}
         </View>
         <View key="submit" layout={{ gap: 8 }}>
+          {stagedFiles.length > 0 ? (
+            <Button
+              label={
+                includeUnstaged
+                  ? m(msg("✓ Include unstaged changes"))
+                  : m(msg("Include unstaged changes"))
+              }
+              disabled={busy}
+              onPress={() => setIncludeUnstaged((value) => !value)}
+            />
+          ) : (
+            <Text fontSize={13} color={theme.secondary}>
+              {m(
+                msg(
+                  "The staging area is empty. Stage files above, or explicitly stage all and commit.",
+                ),
+              )}
+            </Text>
+          )}
           <Button
-            label={m(msg("Commit changes"))}
+            label={commitAll ? m(msg("Stage all & Commit")) : m(msg("Commit staged changes"))}
             icon="checkmark"
             tone="primary"
             fullWidth

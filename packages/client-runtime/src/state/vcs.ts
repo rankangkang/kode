@@ -516,6 +516,31 @@ export function createVcsEnvironmentAtoms<R, E>(
       );
       return statusReader(JSON.stringify([mode, key]));
     },
+    stageChanges: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:stage",
+      tag: WS_METHODS.gitStageChanges,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+      onSettled: invalidateRefs,
+    }),
+    generateCommitMessage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:generate-commit-message",
+      tag: WS_METHODS.gitGenerateCommitMessage,
+    }),
+    unstageChanges: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:unstage",
+      tag: WS_METHODS.gitUnstageChanges,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+      onSettled: invalidateRefs,
+    }),
+    discardChanges: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:discard",
+      tag: WS_METHODS.gitDiscardChanges,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+      onSettled: invalidateRefs,
+    }),
     pull: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:pull",
       tag: WS_METHODS.vcsPull,

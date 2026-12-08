@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type {
   AnnotationSide,
   CodeViewDiffItem,
@@ -8,7 +9,7 @@ import type {
 } from "@pierre/diffs";
 import type { CodeViewHandle, CodeViewProps } from "@pierre/diffs/react";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
-import { useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
@@ -20,7 +21,8 @@ import {
 
 import { nextFileCommentId } from "../files/fileCommentAnnotations";
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
-import { readDiffQuote } from "./diffSelectionQuote";
+import { readDiffQuote, readDiffSelection } from "./diffSelectionQuote";
+import type { SelectionAction } from "~/lib/selectionQuote";
 import { SelectionQuoteActions } from "../chat/SelectionQuoteActions";
 import { StyledDiffCodeView, type StyledDiffCodeViewOptions } from "./StyledDiffCodeView";
 
@@ -35,6 +37,7 @@ interface DiffCommentAnnotationEntry {
 interface DiffCommentAnnotationGroup {
   entries: DiffCommentAnnotationEntry[];
   imagePath?: string;
+  gitHunk?: { file: FileDiffMetadata; index: number };
 }
 
 type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
@@ -106,6 +109,15 @@ interface AnnotatableCodeViewProps {
   /** Git sends no patch for an image, so its row can show the file at this path instead. */
   imagePreviewPath?: (fileDiff: FileDiffMetadata) => string | null;
   renderImagePreview?: (path: string) => ReactNode;
+  renderHunkActions?: (
+    file: FileDiffMetadata,
+    hunkIndex: number,
+    selectionActive: boolean,
+  ) => ReactNode;
+  selectionActions?: (
+    file: FileDiffMetadata,
+    range: SelectedLineRange,
+  ) => readonly SelectionAction[];
 }
 
 interface DiffSelectionContext {
@@ -133,7 +145,10 @@ export function AnnotatableCodeView({
   onFileCollapsedChange,
   imagePreviewPath,
   renderImagePreview,
+  renderHunkActions,
+  selectionActions,
 }: AnnotatableCodeViewProps) {
+  const gt = useGT();
   const quoteRoot = useRef<HTMLDivElement>(null);
   const renderedDiffs = useRef(new WeakMap<HTMLElement, FileDiffMetadata>());
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
@@ -145,6 +160,15 @@ export function AnnotatableCodeView({
     id: string;
     range: SelectedLineRange;
   } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears Pierre line selection on Escape to stay in sync with SelectionQuoteActions dismissal
+  useEffect(() => {
+    if (!selectedLines) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedLines(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedLines]);
   const [draft, setDraft] = useState<{
     fileKey: string;
     filePath: string;
@@ -191,6 +215,16 @@ export function AnnotatableCodeView({
       const imagePath = imagePreviewPath?.(fileDiff) ?? null;
       const annotations = [
         ...persisted,
+        ...(renderHunkActions
+          ? fileDiff.hunks.map((hunk, index) => ({
+              side: hunk.additionCount > 0 ? ("additions" as const) : ("deletions" as const),
+              lineNumber:
+                hunk.additionCount > 0
+                  ? hunk.additionStart + hunk.additionCount - 1
+                  : hunk.deletionStart + hunk.deletionCount - 1,
+              metadata: { entries: [], gitHunk: { file: fileDiff, index } },
+            }))
+          : []),
         ...(draft?.fileKey === fileKey ? [draft.annotation] : []),
         ...(imagePath === null
           ? []
@@ -278,13 +312,63 @@ export function AnnotatableCodeView({
     });
   };
 
+  const readQuote = () => {
+    const textQuote = readDiffQuote(
+      quoteRoot.current,
+      renderedDiffs.current,
+      sectionId,
+      sectionTitle,
+    );
+    if (textQuote) return textQuote;
+    const selected = selectedLines ? filesByKey.get(selectedLines.id) : undefined;
+    if (!selected || !selectedLines) return null;
+    const comment = buildDiffReviewComment({
+      id: nextFileCommentId(),
+      sectionId: `selection:${sectionId}`.slice(0, 255),
+      sectionTitle,
+      filePath: selected.filePath,
+      fileDiff: selected.fileDiff,
+      range: selectedLines.range,
+      text: "",
+    });
+    return comment
+      ? { quote: { kind: "review" as const, comment }, clear: () => setSelectedLines(null) }
+      : null;
+  };
   return (
     <div ref={quoteRoot} className="contents">
       <SelectionQuoteActions
+        actions={() => {
+          const textSelection = quoteRoot.current
+            ? readDiffSelection(quoteRoot.current, renderedDiffs.current)
+            : null;
+          const selected = textSelection
+            ? files.find(
+                (file) =>
+                  file.fileDiff === textSelection.fileDiff ||
+                  file.fileDiff.cacheKey === textSelection.fileDiff.cacheKey,
+              )
+            : selectedLines
+              ? filesByKey.get(selectedLines.id)
+              : undefined;
+          const range = textSelection?.range ?? selectedLines?.range;
+          if (!selected || !range) return [];
+          const item = items.find((item) => item.id === selected.fileKey);
+          return [
+            ...(selectionActions?.(selected.fileDiff, range) ?? []),
+            ...(item
+              ? [
+                  {
+                    id: "diff-comment",
+                    label: gt`Comment`,
+                    run: () => beginComment(range, { item }),
+                  },
+                ]
+              : []),
+          ];
+        }}
         root={quoteRoot}
-        read={() =>
-          readDiffQuote(quoteRoot.current, renderedDiffs.current, sectionId, sectionTitle)
-        }
+        read={readQuote}
       />
       <StyledDiffCodeView<DiffCommentAnnotationGroup>
         key={codeViewKey}
@@ -328,7 +412,15 @@ export function AnnotatableCodeView({
             ? renderHeaderPrefix(item.fileDiff, item.id, item.collapsed === true)
             : null
         }
-        renderAnnotation={(...[annotation]) => {
+        renderAnnotation={(...[annotation, , item]) => {
+          if (annotation.metadata.gitHunk !== undefined)
+            return (
+              renderHunkActions?.(
+                annotation.metadata.gitHunk.file,
+                annotation.metadata.gitHunk.index,
+                selectedLines?.id === item.id,
+              ) ?? null
+            );
           if (annotation.metadata.imagePath !== undefined) {
             return renderImagePreview?.(annotation.metadata.imagePath) ?? null;
           }

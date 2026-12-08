@@ -4243,6 +4243,19 @@ export const layerWsRpc = (
                 refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }), Effect.as(result)),
             }),
           ),
+        [WS_METHODS.gitStageChanges]: (input) =>
+          gitWorkflow
+            .stageChanges(input)
+            .pipe(Effect.ensuring(refreshGitStatus(input.cwd).pipe(Effect.ignore))),
+        [WS_METHODS.gitGenerateCommitMessage]: (input) => gitWorkflow.generateCommitMessage(input),
+        [WS_METHODS.gitUnstageChanges]: (input) =>
+          gitWorkflow
+            .unstageChanges(input)
+            .pipe(Effect.ensuring(refreshGitStatus(input.cwd).pipe(Effect.ignore))),
+        [WS_METHODS.gitDiscardChanges]: (input) =>
+          gitWorkflow
+            .discardChanges(input)
+            .pipe(Effect.ensuring(refreshGitStatus(input.cwd).pipe(Effect.ignore))),
         [WS_METHODS.gitRunStackedAction]: (input) =>
           Stream.callback<
             GitActionProgressEvent,

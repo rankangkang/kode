@@ -6,6 +6,7 @@ export interface NativeReviewDiffSource {
 export interface NativeReviewDiffFile {
   readonly id: string;
   readonly path: string;
+  readonly gitSourceKind?: "staged" | "unstaged";
   /** A @pierre/highlights language name. */
   readonly language: string;
   readonly additions: number;

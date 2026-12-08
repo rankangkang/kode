@@ -1,3 +1,4 @@
+import { sourceControlReviewFileId } from "@t3tools/client-runtime/state/review";
 import { msg, useLocale, useMessages } from "gt-react-native";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
@@ -79,7 +80,12 @@ function getCachedReviewFile(
       rows: [],
       cacheKey: `${diffHash}:${stat.path}`,
     }),
-    id: stat.path,
+    id: sourceControlReviewFileId(stat),
+    ...(stat.sourceKind ? { gitSourceKind: stat.sourceKind } : {}),
+    ...(stat.fingerprint ? { fingerprint: stat.fingerprint } : {}),
+    ...(stat.untracked === undefined ? {} : { untracked: stat.untracked }),
+    ...(stat.partialSupported === undefined ? {} : { partialSupported: stat.partialSupported }),
+    ...(stat.conflicted === undefined ? {} : { conflicted: stat.conflicted }),
     path: stat.path,
     previousPath: stat.previousPath,
     additions: stat.additions,
@@ -159,7 +165,7 @@ export function useReviewDiffData(input: {
   const locale = useLocale();
   const selectedSectionId = selectedSection?.id ?? null;
   const source = selectedSection?.source;
-  const lazySource = source?.truncated && source.files ? source : null;
+  const lazySource = (source?.truncated || source?.patchesDeferred) && source.files ? source : null;
   const sectionDiff: ReviewParsedDiff = lazySource
     ? { kind: "empty" }
     : getCachedReviewParsedDiff({
@@ -209,9 +215,9 @@ export function useReviewDiffData(input: {
               ? reviewEnvironment.diffFilePatch({
                   environmentId,
                   input: {
-                    cacheKey: scope,
+                    cacheKey: `${scope}:${file.sourceKind ?? lazySource.kind}:${file.fingerprint ?? lazySource.diffHash}`,
                     // Newer preview revisions refresh patches read under an older one.
-                    preview: { cwd, sourceKind: lazySource.kind },
+                    preview: { cwd, sourceKind: file.sourceKind ?? lazySource.kind },
                     request: {
                       cwd,
                       ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
@@ -220,7 +226,7 @@ export function useReviewDiffData(input: {
                         path: file.path,
                         previousPath: file.previousPath,
                         ...(file.changeType ? { changeType: file.changeType } : {}),
-                        sourceKind: lazySource.kind,
+                        sourceKind: file.sourceKind ?? lazySource.kind,
                       },
                     },
                   },
@@ -252,7 +258,8 @@ export function useReviewDiffData(input: {
       const index =
         fileId === null
           ? (seedIndices[0] ?? -1)
-          : (lazySource?.files?.findIndex((file) => file.path === fileId) ?? -1);
+          : (lazySource?.files?.findIndex((file) => sourceControlReviewFileId(file) === fileId) ??
+            -1);
       if (index < 0) return;
       setRequested((current) => {
         const previous = current.scope === scope ? current.indices : [];

@@ -134,6 +134,9 @@ export const VcsPullInput = Schema.Struct({
 });
 export type VcsPullInput = typeof VcsPullInput.Type;
 
+export const GitCommitScope = Schema.Literals(["staged", "all"]);
+export type GitCommitScope = typeof GitCommitScope.Type;
+
 export const GitRunStackedActionInput = Schema.Struct({
   actionId: TrimmedNonEmptyStringSchema,
   cwd: NonBlankString,
@@ -142,11 +145,96 @@ export const GitRunStackedActionInput = Schema.Struct({
   featureBranch: Schema.optional(Schema.Boolean),
   /** The branch the user confirmed; the action fails if the checkout has moved off it. */
   expectedBranch: Schema.optional(GitRefName),
+  /** Explicitly commit only staged index entries ("staged") or stage everything ("all"). */
+  commitScope: Schema.optional(GitCommitScope),
   filePaths: Schema.optional(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
   threadId: Schema.optional(ThreadId),
   projectId: Schema.optional(ProjectId),
 });
 export type GitRunStackedActionInput = typeof GitRunStackedActionInput.Type;
+
+export const GitGenerateCommitMessageInput = Schema.Struct({
+  cwd: NonBlankString,
+  commitScope: GitCommitScope,
+  filePaths: Schema.optionalKey(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
+  threadId: Schema.optionalKey(ThreadId),
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type GitGenerateCommitMessageInput = typeof GitGenerateCommitMessageInput.Type;
+
+export const GitGenerateCommitMessageResult = Schema.Struct({
+  message: TrimmedNonEmptyStringSchema,
+});
+export type GitGenerateCommitMessageResult = typeof GitGenerateCommitMessageResult.Type;
+
+export const GitLineSelectionRange = Schema.Struct({
+  start: PositiveInt,
+  end: PositiveInt,
+  side: Schema.Literals(["additions", "deletions"]),
+  endSide: Schema.optionalKey(Schema.Literals(["additions", "deletions"])),
+});
+export type GitLineSelectionRange = typeof GitLineSelectionRange.Type;
+
+export const GitPartialChangeTarget = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("hunk"),
+    hunkIndex: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("lines"),
+    range: GitLineSelectionRange,
+  }),
+]);
+export type GitPartialChangeTarget = typeof GitPartialChangeTarget.Type;
+
+export const GitPartialChangeInput = Schema.Struct({
+  path: GitFilePath,
+  previousPath: Schema.optionalKey(Schema.NullOr(GitFilePath)),
+  expectedFingerprint: Schema.optionalKey(TrimmedNonEmptyStringSchema),
+  ignoreWhitespace: Schema.optionalKey(Schema.Boolean),
+  target: GitPartialChangeTarget,
+});
+export type GitPartialChangeInput = typeof GitPartialChangeInput.Type;
+
+const GitExpectedFileRevision = Schema.Struct({
+  path: GitFilePath,
+  previousPath: Schema.optionalKey(Schema.NullOr(GitFilePath)),
+  sourceKind: Schema.Literals(["staged", "unstaged"]),
+  fingerprint: TrimmedNonEmptyStringSchema,
+  ignoreWhitespace: Schema.optionalKey(Schema.Boolean),
+});
+
+export const GitStageChangesInput = Schema.Struct({
+  cwd: NonBlankString,
+  paths: Schema.optionalKey(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
+  partial: Schema.optionalKey(GitPartialChangeInput),
+  expectedFiles: Schema.optionalKey(Schema.Array(GitExpectedFileRevision)),
+});
+export type GitStageChangesInput = typeof GitStageChangesInput.Type;
+
+export const GitUnstageChangesInput = Schema.Struct({
+  cwd: NonBlankString,
+  paths: Schema.optionalKey(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
+  partial: Schema.optionalKey(GitPartialChangeInput),
+  expectedFiles: Schema.optionalKey(Schema.Array(GitExpectedFileRevision)),
+});
+export type GitUnstageChangesInput = typeof GitUnstageChangesInput.Type;
+
+export const GitDiscardChangesInput = Schema.Struct({
+  cwd: NonBlankString,
+  scope: Schema.Literals(["unstaged", "all"]),
+  paths: Schema.optionalKey(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
+  partial: Schema.optionalKey(GitPartialChangeInput),
+  expectedFiles: Schema.optionalKey(Schema.Array(GitExpectedFileRevision)),
+});
+export type GitDiscardChangesInput = typeof GitDiscardChangesInput.Type;
+
+export const GitWorkingTreeMutationResult = Schema.Struct({
+  status: Schema.Literals(["applied", "stale", "locked", "partial"]),
+  affectedPaths: Schema.Array(GitFilePath),
+  message: Schema.optionalKey(TrimmedNonEmptyStringSchema),
+});
+export type GitWorkingTreeMutationResult = typeof GitWorkingTreeMutationResult.Type;
 
 export const VcsListRefsInput = Schema.Struct({
   cwd: NonBlankString,
@@ -242,6 +330,14 @@ const VcsStatusLocalShape = {
         path: GitFilePath,
         insertions: NonNegativeInt,
         deletions: NonNegativeInt,
+        staged: Schema.optional(Schema.Boolean),
+        unstaged: Schema.optional(Schema.Boolean),
+        untracked: Schema.optional(Schema.Boolean),
+        conflicted: Schema.optional(Schema.Boolean),
+        stagedInsertions: Schema.optional(NonNegativeInt),
+        stagedDeletions: Schema.optional(NonNegativeInt),
+        unstagedInsertions: Schema.optional(NonNegativeInt),
+        unstagedDeletions: Schema.optional(NonNegativeInt),
       }),
     ),
     filesOmitted: Schema.optional(Schema.Boolean),
@@ -249,6 +345,12 @@ const VcsStatusLocalShape = {
     filesDigest: Schema.optional(TrimmedNonEmptyString),
     insertions: NonNegativeInt,
     deletions: NonNegativeInt,
+    stagedFileCount: Schema.optional(NonNegativeInt),
+    unstagedFileCount: Schema.optional(NonNegativeInt),
+    stagedInsertions: Schema.optional(NonNegativeInt),
+    stagedDeletions: Schema.optional(NonNegativeInt),
+    unstagedInsertions: Schema.optional(NonNegativeInt),
+    unstagedDeletions: Schema.optional(NonNegativeInt),
   }),
   branchChanges: Schema.optional(
     Schema.Struct({
