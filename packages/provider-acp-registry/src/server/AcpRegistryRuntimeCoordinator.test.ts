@@ -37,51 +37,81 @@ describe("AcpRegistryRuntimeCoordinator", () => {
     }).pipe(Effect.provide(AcpRegistryRuntimeCoordinator.layer)),
   );
 
-  it.effect("replays and replaces late command advertisements per provider instance", () =>
+  it.effect("keeps advertised skills scoped to their provider instance and workspace", () =>
     Effect.gen(function* () {
       const coordinator = yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
       const codex = ProviderInstanceId.make("acpRegistry_codex");
       const kilo = ProviderInstanceId.make("acpRegistry_kilo");
       const firstSeen = yield* Deferred.make<void>();
       const replacementSeen = yield* Deferred.make<void>();
-      const received: Array<AcpRegistryAvailableCommands> = [];
+      const received: Array<{ cwd: string; commands: AcpRegistryAvailableCommands }> = [];
 
-      yield* coordinator.publishAvailableCommands(codex, {
+      yield* coordinator.publishAvailableCommands(codex, "/project-a", {
         slashCommands: [{ name: "status" }],
         skills: [{ name: "workspace-skill", path: "acp://skill/workspace-skill", enabled: true }],
       });
       const consumer = yield* coordinator
-        .watchAvailableCommands(codex, (commands) =>
+        .watchAvailableCommands(codex, ({ cwd, commands }) =>
           Effect.gen(function* () {
-            received.push(commands);
-            yield* received.length === 1
-              ? Deferred.succeed(firstSeen, undefined)
-              : Deferred.succeed(replacementSeen, undefined);
+            received.push({ cwd, commands });
+            if (received.length === 1) yield* Deferred.succeed(firstSeen, undefined);
+            if (received.length === 3) yield* Deferred.succeed(replacementSeen, undefined);
           }),
         )
         .pipe(Effect.forkChild);
       yield* Deferred.await(firstSeen);
 
-      yield* coordinator.publishAvailableCommands(kilo, {
+      yield* coordinator.publishAvailableCommands(kilo, "/project-a", {
         slashCommands: [{ name: "review" }],
         skills: [],
       });
-      yield* coordinator.publishAvailableCommands(codex, { slashCommands: [], skills: [] });
+      yield* coordinator.publishAvailableCommands(codex, "/project-b", {
+        slashCommands: [],
+        skills: [{ name: "other-project", path: "acp://skill/other-project", enabled: true }],
+      });
+      yield* coordinator.publishAvailableCommands(codex, "/project-a", {
+        slashCommands: [],
+        skills: [],
+      });
       yield* Deferred.await(replacementSeen);
       yield* Fiber.interrupt(consumer);
 
       expect(received).toEqual([
         {
-          slashCommands: [{ name: "status" }],
-          skills: [{ name: "workspace-skill", path: "acp://skill/workspace-skill", enabled: true }],
+          cwd: "/project-a",
+          commands: {
+            slashCommands: [{ name: "status" }],
+            skills: [
+              { name: "workspace-skill", path: "acp://skill/workspace-skill", enabled: true },
+            ],
+          },
         },
-        { slashCommands: [], skills: [] },
+        {
+          cwd: "/project-b",
+          commands: {
+            slashCommands: [],
+            skills: [{ name: "other-project", path: "acp://skill/other-project", enabled: true }],
+          },
+        },
+        { cwd: "/project-a", commands: { slashCommands: [], skills: [] } },
       ]);
-      expect(yield* coordinator.getAvailableCommands(kilo)).toEqual(
-        Option.some({ slashCommands: [{ name: "review" }], skills: [] }),
-      );
+      expect(
+        (yield* coordinator.getAvailableCommands(kilo, "/project-a")).pipe(
+          Option.map((entry) => entry.commands),
+        ),
+      ).toEqual(Option.some({ slashCommands: [{ name: "review" }], skills: [] }));
+      expect(
+        (yield* coordinator.getAvailableCommands(codex, "/project-b")).pipe(
+          Option.map((entry) => entry.commands.skills.map((skill) => skill.name)),
+        ),
+      ).toEqual(Option.some(["other-project"]));
       yield* coordinator.clearAvailableCommands(codex);
-      expect(Option.isNone(yield* coordinator.getAvailableCommands(codex))).toBe(true);
+      expect(Option.isNone(yield* coordinator.getAvailableCommands(codex, "/project-a"))).toBe(
+        true,
+      );
+      expect(Option.isNone(yield* coordinator.getAvailableCommands(codex, "/project-b"))).toBe(
+        true,
+      );
     }).pipe(Effect.provide(AcpRegistryRuntimeCoordinator.layer)),
   );
 

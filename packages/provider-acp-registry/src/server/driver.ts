@@ -1,5 +1,6 @@
 import {
   officialAcpRegistryIconUrlForAgentId,
+  PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
   ProviderDriverKind,
   resolveOfficialAcpRegistryIconUrl,
   type AcpRegistryOperationError,
@@ -12,6 +13,7 @@ import { AcpRegistrySettings } from "../settings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as Clock from "effect/Clock";
+import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -20,14 +22,20 @@ import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { AcpRegistryAdapterV2Driver, type AcpRegistryAdapterV2DriverEnv } from "./adapter.ts";
+import {
+  makeAcpRegistryAdapterV2Driver,
+  type AcpRegistryAdapterV2DriverEnv,
+  type AcpRegistryAdapterV2Options,
+} from "./adapter.ts";
 import { makeAcpRegistryTextGeneration } from "./textGeneration.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
@@ -36,6 +44,8 @@ import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
+  type ProviderDriverMetadata,
+  type ProviderWorkspaceSnapshot,
 } from "@t3tools/provider-core/server/driver";
 import {
   providerModelsFromSettings,
@@ -48,8 +58,8 @@ import {
   type ProviderSnapshotSettings,
 } from "@t3tools/provider-core/server/snapshotSettings";
 import {
-  type AcpRegistryAvailableCommands,
   type AcpRegistryConfigurationProbe,
+  type AcpRegistryConfigurationProbeInput,
   type AcpRegistryConfigurationProbeResult,
   type AcpRegistryLiveConfiguration,
   type AcpRegistryModelDiscovery,
@@ -141,10 +151,6 @@ export function updateAcpRegistryEnrichmentCache(input: {
   };
 }
 const EMPTY_CAPABILITIES = createModelCapabilities({ optionDescriptors: [] });
-const MAINTENANCE = makeManualOnlyProviderMaintenanceCapabilities({
-  provider: DRIVER_KIND,
-  packageName: null,
-});
 
 function modelsFromDiscovery(
   discovery:
@@ -264,6 +270,7 @@ function acpRegistrySnapshotReadiness(
 }
 
 interface SnapshotIdentity {
+  readonly driverKind?: ProviderDriverKind;
   readonly instanceId: ProviderInstance["instanceId"];
   readonly displayName: string | undefined;
   readonly accentColor: string | undefined;
@@ -291,7 +298,7 @@ function baseSnapshot(
         officialAcpRegistryIconUrlForAgentId(input.settings.agentId));
   return {
     instanceId: input.instanceId,
-    driver: DRIVER_KIND,
+    driver: input.driverKind ?? DRIVER_KIND,
     ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     ...(iconUrl ? { iconUrl } : {}),
@@ -331,15 +338,42 @@ function baseSnapshot(
   };
 }
 
-function applyAcpRegistryAvailableCommands(
-  provider: ServerProvider,
-  commands: Option.Option<AcpRegistryAvailableCommands>,
-): ServerProvider {
-  return Option.match(commands, {
-    onNone: () => provider,
-    onSome: ({ slashCommands, skills }) => ({ ...provider, slashCommands, skills }),
-  });
-}
+export const probeAcpRegistryWorkspaceForCwd = Effect.fn("AcpRegistryDriver.probeWorkspaceForCwd")(
+  function* <Requirements>(
+    machineSnapshot: ServerProvider,
+    input: AcpRegistryConfigurationProbeInput,
+    probeConfiguration: AcpRegistryConfigurationProbe<Requirements>,
+    readLive: Effect.Effect<
+      Option.Option<AcpRegistryRuntimeCoordinator.AcpRegistryWorkspaceCommands>
+    >,
+  ): Effect.fn.Return<ProviderWorkspaceSnapshot, AcpRegistryOperationError, Requirements> {
+    if (!machineSnapshot.enabled) return machineSnapshot;
+    if (!machineSnapshot.installed) return { ...machineSnapshot, slashCommandsPending: true };
+    const previous = yield* readLive;
+    const now = yield* Clock.currentTimeMillis;
+    if (
+      Option.isSome(previous) &&
+      now - previous.value.updatedAt < PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS
+    ) {
+      return { ...machineSnapshot, ...previous.value.commands, slashCommandsPending: false };
+    }
+    const probed = yield* Effect.result(
+      probeConfiguration({ ...input, waitForCommandUpdates: true }),
+    );
+    // A real session can advertise while the discovery session is still starting.
+    const latest = yield* readLive;
+    if (Option.isSome(latest) && (Option.isNone(previous) || latest.value !== previous.value)) {
+      return { ...machineSnapshot, ...latest.value.commands, slashCommandsPending: false };
+    }
+    if (Result.isFailure(probed)) return yield* probed.failure;
+    return {
+      ...machineSnapshot,
+      slashCommands: probed.success.slashCommands,
+      skills: probed.success.skills,
+      slashCommandsPending: probed.success.slashCommandsPending === true,
+    };
+  },
+);
 
 export function applyAcpRegistryLiveConfiguration(
   provider: ServerProvider,
@@ -613,14 +647,14 @@ export type AcpRegistryDriverEnv =
   | Digest.Digest
   | ProviderHost.ProviderHost;
 
-export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryDriverEnv> = {
-  driverKind: DRIVER_KIND,
-  metadata: {
-    displayName: "ACP Registry",
-    snapshotOmitsDisplayName: true,
-    supportsMultipleInstances: true,
-    hasDefaultInstance: false,
+export const makeAcpRegistryDriver = (
+  options: Pick<AcpRegistryAdapterV2Options, "normalizeCommands" | "rewriteUserText"> & {
+    readonly driverKind: ProviderDriverKind;
+    readonly metadata: ProviderDriverMetadata;
   },
+): ProviderDriver<AcpRegistrySettings, AcpRegistryDriverEnv> => ({
+  driverKind: options.driverKind,
+  metadata: options.metadata,
   configSchema: AcpRegistrySettings,
   defaultConfig: () => decodeSettings({}),
   create: Effect.fn("AcpRegistryDriver.create")(function* ({
@@ -631,6 +665,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     enabled,
     config,
   }) {
+    const driverKind = options.driverKind;
     const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
     const runtimeCoordinator = yield* Effect.serviceOption(
       AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
@@ -651,10 +686,11 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     const hostEnvironment = yield* HostProcess.Environment;
     const host = yield* ProviderHost.ProviderHost;
     const continuationIdentity = defaultProviderContinuationIdentity({
-      driverKind: DRIVER_KIND,
+      driverKind,
       instanceId,
     });
     const identity = {
+      driverKind,
       instanceId,
       displayName,
       accentColor,
@@ -665,24 +701,29 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       environment,
       hostEnvironment,
     );
-    const orchestrationAdapter = yield* AcpRegistryAdapterV2Driver.create({
-      instanceId,
-      displayName,
-      accentColor,
-      environment,
-      enabled,
-      config,
-    }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ProviderDriverError({
-            driver: DRIVER_KIND,
-            instanceId,
-            detail: "Failed to build ACP Registry orchestration adapter.",
-            cause,
-          }),
-      ),
-    );
+    const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
+    yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
+    const workspaceProbeSemaphore = yield* Semaphore.make(2);
+    const orchestrationAdapter = yield* makeAcpRegistryAdapterV2Driver(options)
+      .create({
+        instanceId,
+        displayName,
+        accentColor,
+        environment,
+        enabled,
+        config,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderDriverError({
+              driver: driverKind,
+              instanceId,
+              detail: "Failed to build ACP Registry orchestration adapter.",
+              cause,
+            }),
+        ),
+      );
     const readinessInput = {
       ...identity,
       settings: effectiveConfig,
@@ -764,13 +805,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         return yield* withAcceptedFallback(provider);
       }
       const coordinator = runtimeCoordinator.value;
-      const withCommands = applyAcpRegistryAvailableCommands(
-        provider,
-        yield* coordinator.getAvailableCommands(instanceId),
-      );
       const liveSnapshot = yield* coordinator.getLiveConfigurationWithRevision(instanceId);
       yield* observeLiveRevision(liveSnapshot.revision);
-      const base = yield* withAcceptedFallback(withCommands);
+      const base = yield* withAcceptedFallback(provider);
       const withConfiguration = Option.isSome(liveSnapshot.configuration)
         ? yield* applyLiveConfiguration(base, liveSnapshot.configuration.value)
         : base;
@@ -839,7 +876,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           },
         },
         (input) =>
-          probeAcpRegistryConfiguration(input).pipe(
+          probeAcpRegistryConfiguration(input, options.normalizeCommands).pipe(
             Effect.tap((result) =>
               Ref.set(modelsFromSelectRef, result.modelsFromModelSelect === true),
             ),
@@ -989,7 +1026,13 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     const snapshot = yield* makeManagedServerProvider<
       ProviderSnapshotSettings<AcpRegistrySettings>
     >({
-      resolveMaintenance: () => Effect.succeed(MAINTENANCE),
+      resolveMaintenance: () =>
+        Effect.succeed(
+          makeManualOnlyProviderMaintenanceCapabilities({
+            provider: driverKind,
+            packageName: null,
+          }),
+        ),
       getSettings: snapshotSettings.getSettings,
       streamSettings: snapshotSettings.streamSettings,
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
@@ -1088,18 +1131,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
 
         const publishLiveCommands = runtimeCoordinator.value.watchAvailableCommands(
           instanceId,
-          ({ slashCommands, skills }) =>
-            liveSnapshotSemaphore.withPermit(
-              getSnapshot.pipe(
-                Effect.flatMap((current) =>
-                  publishSnapshot({
-                    ...current,
-                    slashCommands,
-                    skills,
-                  }),
-                ),
-              ),
-            ),
+          ({ cwd }) => Queue.offer(workspaceRescans, cwd),
         );
         const publishLiveConfiguration = Ref.get(lastObservedLiveRevision).pipe(
           Effect.flatMap((afterRevision) =>
@@ -1165,7 +1197,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       Effect.mapError(
         (cause) =>
           new ProviderDriverError({
-            driver: DRIVER_KIND,
+            driver: driverKind,
             instanceId,
             detail: "Failed to build the ACP Registry provider snapshot.",
             cause,
@@ -1232,7 +1264,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
 
     return {
       instanceId,
-      driverKind: DRIVER_KIND,
+      driverKind,
       continuationIdentity,
       displayName,
       accentColor,
@@ -1242,10 +1274,49 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         ...snapshot,
         refresh: snapshot.refresh.pipe(Effect.tap(() => controller.refreshMethods ?? Effect.void)),
       },
+      snapshotForCwd: (cwd) =>
+        workspaceProbeSemaphore.withPermit(
+          snapshot.getSnapshot.pipe(
+            Effect.flatMap((machineSnapshot) =>
+              probeAcpRegistryWorkspaceForCwd(
+                machineSnapshot,
+                {
+                  instanceId,
+                  settings: effectiveConfig,
+                  cwd,
+                  environment: providerProbeEnvironment(processEnvironment),
+                },
+                (input) =>
+                  probeAcpRegistryConfiguration(input, options.normalizeCommands).pipe(
+                    Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+                    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    Effect.provideService(Path.Path, path),
+                    Effect.provideService(SecureRandom.SecureRandom, random),
+                  ),
+                Option.isSome(runtimeCoordinator)
+                  ? runtimeCoordinator.value.getAvailableCommands(instanceId, cwd)
+                  : Effect.succeedNone,
+              ),
+            ),
+            Effect.mapError(
+              (cause) =>
+                new ProviderDriverError({
+                  driver: driverKind,
+                  instanceId,
+                  detail: `Failed to discover ACP workspace skills for '${cwd}'.`,
+                  cause,
+                }),
+            ),
+          ),
+        ),
+      workspaceRescans: Stream.fromQueue(workspaceRescans),
       invalidateCaches: liveSnapshotSemaphore
         .withPermit(
           (Option.isSome(runtimeCoordinator)
-            ? runtimeCoordinator.value.clearLiveConfiguration(instanceId)
+            ? runtimeCoordinator.value
+                .clearLiveConfiguration(instanceId)
+                .pipe(Effect.andThen(runtimeCoordinator.value.clearAvailableCommands(instanceId)))
             : Effect.void
           ).pipe(
             Effect.andThen(clearLearnedModels),
@@ -1382,4 +1453,14 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       },
     } satisfies ProviderInstance;
   }),
-};
+});
+
+export const AcpRegistryDriver = makeAcpRegistryDriver({
+  driverKind: DRIVER_KIND,
+  metadata: {
+    displayName: "ACP Registry",
+    snapshotOmitsDisplayName: true,
+    supportsMultipleInstances: true,
+    hasDefaultInstance: false,
+  },
+});

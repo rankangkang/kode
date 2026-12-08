@@ -32,6 +32,10 @@ export const PROVIDER_CHIP_ICONS: Readonly<
     tintsIcon: false,
     accent: "#D97757",
   },
+  codebuddy: {
+    source: require("../../assets/context-chip-icons/provider-codebuddy.png"),
+    tintsIcon: true,
+  },
   codex: {
     source: require("../../assets/context-chip-icons/provider-codex.png"),
     tintsIcon: true,

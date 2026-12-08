@@ -37,7 +37,11 @@ import { importComposerContextClipboard } from "../lib/composerContextClipboard"
 import { startComposerDraftOperation } from "../state/composerDraftOperations";
 import { appAtomRegistry } from "../state/atom-registry";
 import { queuedEditAttachmentIds } from "../state/queued-run-edit";
-import { enrichedModelDetails, enrichedModelReference } from "../lib/enrichedLinkPresentation";
+import {
+  enrichedModelDetails,
+  enrichedModelReference,
+  enrichedSkillInstructionsPath,
+} from "../lib/enrichedLinkPresentation";
 import { useModelMentions } from "../state/model-mentions";
 import { mobilePreferencesAtom } from "../state/preferences";
 import { useOpenThreadLink } from "../features/threads/useOpenThreadLink";
@@ -336,7 +340,7 @@ export function ComposerEditor({
               : undefined)
           }
           {...(selectedSkill?.description ? { skillDescription: selectedSkill.description } : {})}
-          {...(selectedSkill?.path && onOpenMention
+          {...(selectedSkill && enrichedSkillInstructionsPath(selectedSkill) && onOpenMention
             ? {
                 onOpenSkill: () => {
                   setSelected(null);
