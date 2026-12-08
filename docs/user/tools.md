@@ -47,7 +47,13 @@ file reaches the server as written. Header values and OAuth client secrets show 
 and the next settings save moves them to the secret store.
 
 Most servers that sign in with OAuth need nothing more: the first agent session that uses one shows
-a notice with a **Sign in** button. Some, such as Google's, only accept a client you registered with
+a notice with a **Sign in** button. On desktop, supported browser sign-ins finish automatically,
+including for remote environments, when you use a browser on the same computer as the desktop app.
+You can open the paste field while desktop sign-in keeps waiting. Both paths share the same
+sign-in: success closes the dialog, and a failed submission leaves automatic sign-in available
+until that attempt expires. If it expires, start a new sign-in from the dialog.
+On web, mobile, or if automatic sign-in is unavailable, paste the browser's final redirect address
+into **Finish sign-in**. Some servers, such as Google's, only accept a client you registered with
 them yourself. In Settings → Tools, edit the server and fill in **OAuth client**, or give that
 client's ID and secret under `oauth` in the file, the secret as a `${NAME}` variable or saved by an
 agent like any other key:

@@ -2,6 +2,7 @@
 import * as Schema from "effect/Schema";
 import * as NodeHttp from "node:http";
 import { codexAuthorizationRequest, codexCallbackUrl } from "@t3tools/shared/codexAuthHandoff";
+import { oauthCallbackUrl } from "./oauthCallback.ts";
 
 export class CodexAuthCallbackError extends Schema.TaggedError<CodexAuthCallbackError>()(
   "CodexAuthCallbackError",
@@ -16,6 +17,10 @@ const listeners = new Map<string, AbortController>();
 
 export function cancelCodexAuthCallback(authorizationUrl: string) {
   const { state } = codexAuthorizationRequest(authorizationUrl);
+  cancelOAuthCallback(state);
+}
+
+export function cancelOAuthCallback(state: string) {
   listeners.get(state)?.abort();
 }
 
@@ -27,6 +32,24 @@ export async function receiveCodexAuthCallback(
   signal?: AbortSignal,
 ) {
   const request = codexAuthorizationRequest(authorizationUrl);
+  return receiveOAuthCallback(request, openBrowser, destination, signal, codexCallbackUrl);
+}
+
+export async function receiveOAuthCallback(
+  request: {
+    readonly authorizationUrl: string;
+    readonly redirectUri: string;
+    readonly state: string;
+  },
+  openBrowser: (url: string) => Promise<boolean>,
+  destination?: (callbackUrl: string) => string,
+  signal?: AbortSignal,
+  validateCallback = oauthCallbackUrl,
+  options: {
+    readonly timeoutMs?: number;
+    readonly openBrowserOnBindError?: boolean;
+  } = {},
+) {
   if (listeners.has(request.state))
     throw new Error("This sign-in is already open on this computer.");
   const abort = new AbortController();
@@ -39,17 +62,18 @@ export async function receiveCodexAuthCallback(
   const server = NodeHttp.createServer((incoming, response) => {
     try {
       if (incoming.method !== "GET") throw new Error("method");
-      const url = codexCallbackUrl(
+      const url = validateCallback(
         new URL(incoming.url ?? "/", request.redirectUri).toString(),
         request.redirectUri,
         request.state,
       ).toString();
       const returnUrl = destination?.(url);
       response.setHeader("cache-control", "no-store");
+      response.setHeader("connection", "close");
       response.setHeader("referrer-policy", "no-referrer");
       response.setHeader("x-content-type-options", "nosniff");
       if (returnUrl) {
-        response.writeHead(303, { location: returnUrl }).end();
+        response.writeHead(303, { location: returnUrl }).end(() => callback.resolve(url));
       } else {
         response.setHeader(
           "content-security-policy",
@@ -59,9 +83,9 @@ export async function receiveCodexAuthCallback(
           .writeHead(200, { "content-type": "text/html; charset=utf-8" })
           .end(
             '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>T3 Code</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to T3 Code</h1><p>Your sign-in response has been received. T3 Code is finishing the connection. You can close this tab.</p></main></body></html>',
+            () => callback.resolve(url),
           );
       }
-      callback.resolve(url);
     } catch {
       response.writeHead(400).end("This response does not belong to the active sign-in.");
     }
@@ -70,7 +94,7 @@ export async function receiveCodexAuthCallback(
   abort.signal.addEventListener("abort", cancelled, { once: true });
   const timer = setTimeout(
     () => callback.reject(new Error("Sign-in expired. Try again.")),
-    300_000,
+    options.timeoutMs ?? 300_000,
   );
   timer.unref();
   try {
@@ -79,11 +103,16 @@ export async function receiveCodexAuthCallback(
       server.once("error", () =>
         reject(
           new Error(
-            "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in T3 Code.",
+            "The callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in T3 Code.",
           ),
         ),
       );
       server.listen(Number(new URL(request.redirectUri).port), "127.0.0.1", resolve);
+    }).catch(async (error: unknown) => {
+      if (options.openBrowserOnBindError && !abort.signal.aborted) {
+        await Promise.race([openBrowser(request.authorizationUrl), callback.promise]);
+      }
+      throw error;
     });
     if (abort.signal.aborted) throw new Error("Sign-in cancelled on this computer.");
     const opened = await Promise.race([openBrowser(request.authorizationUrl), callback.promise]);

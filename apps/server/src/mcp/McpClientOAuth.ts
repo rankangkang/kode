@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { MCP_SIGN_IN_TIMEOUT_MS, oauthCallbackUrl } from "@t3tools/shared/oauthCallback";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
@@ -64,6 +65,7 @@ const encodeRegistration = Schema.encodeEffect(
 
 interface Discovery {
   readonly issuer: string;
+  readonly responseIssuerSupported: boolean;
   readonly authorizationEndpoint: string;
   readonly tokenEndpoint: string;
   readonly registrationEndpoint: string | undefined;
@@ -84,7 +86,7 @@ interface PendingSignIn {
 }
 
 const REFRESH_MARGIN_MS = 5 * 60_000;
-const PENDING_TTL_MS = 10 * 60_000;
+const PENDING_TTL_MS = MCP_SIGN_IN_TIMEOUT_MS;
 /** RFC 6749 token error codes; anything else an upstream sends is not shown. */
 const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set([
   "invalid_request",
@@ -227,7 +229,8 @@ function discoveryFrom(
   const scopes = protectedResource?.scopes_supported;
   const methods = authServer?.token_endpoint_auth_methods_supported;
   return {
-    issuer,
+    issuer: named,
+    responseIssuerSupported: authServer?.authorization_response_iss_parameter_supported === true,
     authorizationEndpoint,
     tokenEndpoint,
     // Like the token endpoint, wherever the issuer's verified metadata puts it: registration
@@ -361,9 +364,11 @@ const make = Effect.gen(function* () {
     const resource = parseCredentialDestination(url);
     if (resource === undefined) return null;
     const protectedResource =
-      (yield* metadata(
-        metadataUrl(resource, ".well-known", "oauth-protected-resource", resource.pathname),
-      )) ??
+      (resource.pathname === "/"
+        ? undefined
+        : yield* metadata(
+            metadataUrl(resource, ".well-known", "oauth-protected-resource", resource.pathname),
+          )) ??
       (yield* metadata(metadataUrl(resource, ".well-known", "oauth-protected-resource"))) ??
       (yield* challengedMetadata(resource));
     // A resource document naming another resource describes some other server (RFC 9728 §3.3).
@@ -513,7 +518,7 @@ const make = Effect.gen(function* () {
     if (!tokenEndpointTrusted(server, discovery.issuer, discovery.tokenEndpoint)) {
       return yield* refuseTrust(server);
     }
-    // Nothing listens here: the user pastes back the address the browser was sent to.
+    // The client receives this loopback callback on its own device, including for remote hosts.
     const port = yield* random.intBetween(20_000, 60_000);
     const redirectUri = `http://127.0.0.1:${port}/callback`;
     const registered =
@@ -592,21 +597,26 @@ const make = Effect.gen(function* () {
       if (pending.get(key) === attempt) pending.delete(key);
       return yield* fail(server, `Start the sign-in to ${server.name} again.`);
     }
-    const callback = parsePasted(callbackUrl);
-    if (callback === undefined) {
+    if (parsePasted(callbackUrl) === undefined) {
       return yield* fail(
         server,
         "That isn't an address. Paste the whole address from your browser.",
       );
     }
+    const callback = yield* Effect.try({
+      try: () => oauthCallbackUrl(callbackUrl, attempt.redirectUri, attempt.state),
+      catch: () =>
+        fail(
+          server,
+          "That address isn't from this sign-in. Paste the address your browser went to after you approved.",
+        ),
+    });
+    const issuers = callback.searchParams.getAll("iss");
     if (
-      `${callback.origin}${callback.pathname}` !== attempt.redirectUri ||
-      callback.searchParams.get("state") !== attempt.state
+      (attempt.discovery.responseIssuerSupported && issuers.length !== 1) ||
+      (issuers.length > 0 && (issuers.length !== 1 || issuers[0] !== attempt.discovery.issuer))
     ) {
-      return yield* fail(
-        server,
-        "That address isn't from this sign-in. Paste the address your browser went to after you approved.",
-      );
+      return yield* fail(server, "That sign-in response doesn't match the expected issuer.");
     }
     const code = callback.searchParams.get("code");
     if (code === null) {

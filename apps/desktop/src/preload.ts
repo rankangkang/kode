@@ -9,6 +9,7 @@ import type {
   DesktopSnapShotEvent,
 } from "@t3tools/contracts";
 import { exposeClerkBridge } from "@clerk/electron/preload";
+import { MCP_SIGN_IN_TIMEOUT_MS } from "@t3tools/shared/oauthCallback";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
@@ -321,6 +322,18 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.RECEIVE_PROVIDER_AUTH_CALLBACK_CHANNEL, url),
   cancelProviderAuthCallback: (url: string) =>
     ipcRenderer.invoke(IpcChannels.CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL, url),
+  receiveMcpAuthCallback: (
+    authorizationUrl: string,
+    openBrowser = true,
+    timeoutMs = MCP_SIGN_IN_TIMEOUT_MS,
+  ) =>
+    ipcRenderer.invoke(IpcChannels.RECEIVE_MCP_AUTH_CALLBACK_CHANNEL, {
+      authorizationUrl,
+      openBrowser,
+      timeoutMs,
+    }),
+  cancelMcpAuthCallback: (url: string) =>
+    ipcRenderer.invoke(IpcChannels.CANCEL_MCP_AUTH_CALLBACK_CHANNEL, url),
   startFileDrag: (input) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, input),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CHANNEL, url),
   readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
