@@ -39,6 +39,10 @@ import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
   {
+    readonly stageChanges: GitVcsDriver.GitVcsDriver["Service"]["stageChanges"];
+    readonly generateCommitMessage: GitManager.GitManager["Service"]["generateCommitMessage"];
+    readonly unstageChanges: GitVcsDriver.GitVcsDriver["Service"]["unstageChanges"];
+    readonly discardChanges: GitVcsDriver.GitVcsDriver["Service"]["discardChanges"];
     readonly repositoryRoot: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>;
     readonly hasCommit: (input: {
       readonly cwd: string;
@@ -309,7 +313,32 @@ export const make = Effect.gen(function* () {
     (input: Input) =>
       ensureGit(operation, input.cwd).pipe(Effect.andThen(run(input)));
 
+  const mutate = <I extends { readonly cwd: string }>(
+    operation: string,
+    input: I,
+    action: (
+      input: I,
+    ) => Effect.Effect<import("@t3tools/contracts").GitWorkingTreeMutationResult, GitCommandError>,
+  ) =>
+    ensureGitCommand(operation, input.cwd).pipe(
+      Effect.flatMap((handle) => withCheckoutLease(handle.repository.rootPath, action(input))),
+      Effect.ensuring(gitManager.invalidateLocalStatus(input.cwd)),
+    );
+
   return GitWorkflowService.of({
+    generateCommitMessage: routeGitManager(
+      "GitWorkflowService.generateCommitMessage",
+      gitManager.generateCommitMessage,
+    ),
+    stageChanges: Effect.fn("GitWorkflowService.stageChanges")((input) =>
+      mutate("GitWorkflowService.stageChanges", input, git.stageChanges),
+    ),
+    unstageChanges: Effect.fn("GitWorkflowService.unstageChanges")((input) =>
+      mutate("GitWorkflowService.unstageChanges", input, git.unstageChanges),
+    ),
+    discardChanges: Effect.fn("GitWorkflowService.discardChanges")((input) =>
+      mutate("GitWorkflowService.discardChanges", input, git.discardChanges),
+    ),
     repositoryRoot: Effect.fn("GitWorkflowService.repositoryRoot")(function (cwd) {
       return registry.detect({ cwd }).pipe(
         Effect.map((handle) => (handle?.kind === "git" ? handle.repository.rootPath : null)),

@@ -1,3 +1,4 @@
+export { uncommittedReviewSource, sourceControlReviewFileId } from "../sourceControlReview.ts";
 import {
   type ReviewDiffPreviewInput,
   type ReviewDiffPreviewResult,

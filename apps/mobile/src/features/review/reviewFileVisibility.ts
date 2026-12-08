@@ -13,7 +13,7 @@ function getReviewFileExpansionKeys(
   return files.map((file) => {
     const occurrence = seen.get(file.path) ?? 0;
     seen.set(file.path, occurrence + 1);
-    return `${occurrence}:${file.path}`;
+    return `${file.gitSourceKind ?? occurrence}:${file.path}`;
   });
 }
 
@@ -24,29 +24,6 @@ function getExpandedReviewFileKeys(
   if (storedKeys === undefined) return keys;
   const stored = new Set(storedKeys);
   return keys.filter((key) => stored.has(key));
-}
-
-function getValidReviewFileIds(
-  files: ReadonlyArray<ReviewRenderableFile>,
-  fileIds: ReadonlyArray<string> | undefined,
-): ReadonlyArray<string> {
-  if (fileIds === undefined) {
-    return files.map((file) => file.id);
-  }
-
-  const fileIdSet = new Set(files.map((file) => file.id));
-  return fileIds.filter((id) => fileIdSet.has(id));
-}
-
-function getValidExplicitReviewFileIds(
-  files: ReadonlyArray<ReviewRenderableFile>,
-  fileIds: ReadonlyArray<string> | undefined,
-): ReadonlyArray<string> {
-  if (fileIds === undefined) {
-    return [];
-  }
-
-  return getValidReviewFileIds(files, fileIds);
 }
 
 function toggleReviewFileId(fileIds: ReadonlyArray<string>, fileId: string): ReadonlyArray<string> {
@@ -67,6 +44,10 @@ function withStoredOutsideView(
   const visible = new Set(inView);
   const outside = stored.filter((entry) => !visible.has(entry));
   return outside.length === 0 ? next : [...outside, ...next];
+}
+
+function viewedToken(file: ReviewRenderableFile) {
+  return `${file.gitSourceKind ?? "review"}:${file.path}\0${file.fingerprint ?? file.cacheKey}`;
 }
 
 export function useReviewFileVisibility(input: {
@@ -94,7 +75,10 @@ export function useReviewFileVisibility(input: {
       .map((file) => file.id);
   }, [cachedExpandedFileIds, expansionKeys, files]);
   const viewedFileIds = useMemo(
-    () => getValidExplicitReviewFileIds(files, cachedViewedFileIds),
+    () =>
+      files
+        .filter((file) => cachedViewedFileIds?.includes(viewedToken(file)))
+        .map((file) => file.id),
     [cachedViewedFileIds, files],
   );
   const collapsedFileIds = useMemo(() => {
@@ -135,12 +119,18 @@ export function useReviewFileVisibility(input: {
       }
 
       const shouldCollapse = !viewedFileIds.includes(fileId);
-      updateReviewViewedFileIds(threadKey, sectionId, (existing) =>
-        withStoredOutsideView(
-          files.map((file) => file.id),
-          existing,
-          toggleReviewFileId(getValidExplicitReviewFileIds(files, existing), fileId),
-        ),
+      const file = files.find((file) => file.id === fileId);
+      if (!file) return;
+      const token = viewedToken(file);
+      updateReviewViewedFileIds(threadKey, sectionId, (existing = []) =>
+        existing.includes(token)
+          ? existing.filter((value) => value !== token)
+          : [
+              ...existing.filter(
+                (value) => !value.startsWith(`${file.gitSourceKind ?? "review"}:${file.path}\0`),
+              ),
+              token,
+            ],
       );
 
       const key = expansionKeys[files.findIndex((file) => file.id === fileId)];

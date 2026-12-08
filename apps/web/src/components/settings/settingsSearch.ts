@@ -906,6 +906,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("collapsed expanded collapse expand files pull request pr code tab")],
   },
   {
+    id: "default-diff-view",
+    title: msg("Default diff view"),
+    to: "/settings/diffs",
+    searchTerms: [msg("uncommitted staged unstaged branch source control")],
+  },
+  {
     id: "diff-layout",
     title: msg("Diff layout"),
     to: "/settings/diffs",

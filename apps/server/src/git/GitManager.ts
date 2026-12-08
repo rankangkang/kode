@@ -22,6 +22,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import {
   GitActionProgressEvent,
+  type GitGenerateCommitMessageInput,
+  type GitGenerateCommitMessageResult,
   GitActionProgressPhase,
   GitCommandError,
   GitPreparePullRequestThreadInput,
@@ -195,6 +197,9 @@ export interface GitCreatePullRequestResult {
 export class GitManager extends Context.Service<
   GitManager,
   {
+    readonly generateCommitMessage: (
+      input: GitGenerateCommitMessageInput,
+    ) => Effect.Effect<GitGenerateCommitMessageResult, GitManagerServiceError>;
     readonly createWorktree: (
       input: VcsCreateWorktreeInput,
       options?: GitVcsDriver.CreateWorktreeOptions,
@@ -955,6 +960,34 @@ export const make = Effect.gen(function* () {
       ));
     return { settings: resolveProjectSettings(settings, projectId).settings, projectId };
   });
+  const textGenerationSettingsFor = Effect.fn("GitManager.textGenerationSettingsFor")(
+    (input: {
+      readonly cwd: string;
+      readonly threadId?: ThreadId | undefined;
+      readonly projectId?: ProjectId | undefined;
+    }) =>
+      projectSettingsFor(input).pipe(
+        Effect.flatMap(({ settings, projectId }) =>
+          settings.sourceControlWriterModelSelection === null
+            ? Effect.succeed({
+                modelSelection: settings.textGenerationModelSelection,
+                projectId,
+                style: settings.sourceControlWritingStyle,
+              })
+            : providerRegistry.getProviders.pipe(
+                Effect.map((providers) => ({
+                  modelSelection: ServerSettings.resolveSourceControlWriterModelSelection(
+                    settings,
+                    providers,
+                    projectId,
+                  ),
+                  projectId,
+                  style: settings.sourceControlWritingStyle,
+                })),
+              ),
+        ),
+      ),
+  );
   const readThreadContext = Effect.fnUntraced(
     function* (threadId: ThreadId | undefined) {
       if (threadId === undefined) return NO_THREAD_CONTEXT;
@@ -2810,12 +2843,14 @@ export const make = Effect.gen(function* () {
       branch: string | null;
       commitMessage?: string;
       includeBranch?: boolean;
+      stagedOnly?: boolean;
       filePaths?: readonly string[];
       settings: SourceControlTextGenerationSettings;
     }) {
       const customCommit = parseCustomCommitMessage(input.commitMessage ?? "");
       const context = yield* gitCore.prepareCommitContext(input.cwd, input.filePaths, {
         includePatch: customCommit === null,
+        stagedOnly: input.stagedOnly === true,
       });
       if (!context) {
         return null;
@@ -2860,6 +2895,41 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const generateCommitMessage: GitManager["Service"]["generateCommitMessage"] = Effect.fn(
+    "GitManager.generateCommitMessage",
+  )(
+    function* (input) {
+      const settings = yield* textGenerationSettingsFor(input);
+      const status = yield* gitCore.statusDetails(input.cwd);
+      const suggestion = yield* resolveCommitAndBranchSuggestion({
+        cwd: input.cwd,
+        branch: status.branch,
+        stagedOnly: input.commitScope === "staged",
+        ...(input.filePaths ? { filePaths: input.filePaths } : {}),
+        settings,
+      });
+      if (!suggestion)
+        return yield* new GitManagerError({
+          operation: "generateCommitMessage",
+          cwd: input.cwd,
+          detail: "There are no changes in the selected commit scope.",
+        });
+      return { message: suggestion.commitMessage };
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitManagerError({
+              operation: "generateCommitMessage",
+              cwd: input.cwd,
+              detail: "Failed to generate a commit message.",
+              cause,
+            }),
+        ),
+      ),
+  );
+
   const runCommitStep = Effect.fn("runCommitStep")(function* (
     settings: SourceControlTextGenerationSettings,
     cwd: string,
@@ -2871,6 +2941,7 @@ export const make = Effect.gen(function* () {
     progressReporter?: GitActionProgressReporter,
     actionId?: string,
     expectedBranch?: string,
+    commitScope?: "staged" | "all",
   ) {
     const emit = (event: GitActionProgressPayload) =>
       progressReporter && actionId
@@ -2903,6 +2974,7 @@ export const make = Effect.gen(function* () {
         branch,
         ...(commitMessage ? { commitMessage } : {}),
         ...(filePaths ? { filePaths } : {}),
+        stagedOnly: commitScope === "staged",
         settings,
       });
     }
@@ -2964,10 +3036,14 @@ export const make = Effect.gen(function* () {
       .commit(cwd, suggestion.subject, suggestion.body, {
         timeoutMs: COMMIT_TIMEOUT_MS,
         ...(expectedBranch !== undefined ? { expectedBranch } : {}),
-        stage: {
-          ...(filePaths ? { filePaths } : {}),
-          ...(!preResolvedSuggestion && customCommit ? { unverified: true } : {}),
-        },
+        ...(commitScope === "staged"
+          ? {}
+          : {
+              stage: {
+                ...(filePaths ? { filePaths } : {}),
+                ...(!preResolvedSuggestion && customCommit ? { unverified: true } : {}),
+              },
+            }),
         ...(commitProgress ? { progress: commitProgress } : {}),
       })
       .pipe(Effect.catchTags({ GitNothingToCommitError: () => Effect.succeed(null) }));
@@ -4574,6 +4650,7 @@ export const make = Effect.gen(function* () {
     beforeCheckout: Effect.Effect<void, GitManagerServiceError>,
     commitMessage?: string,
     filePaths?: readonly string[],
+    stagedOnly = false,
   ) {
     // A detached checkout is identified by its commit; an unborn one has neither.
     const readStartPoint = Effect.fn("GitManager.readStartPoint")(function* (
@@ -4592,6 +4669,7 @@ export const make = Effect.gen(function* () {
       ...(commitMessage ? { commitMessage } : {}),
       ...(filePaths ? { filePaths } : {}),
       includeBranch: true,
+      stagedOnly,
       settings,
     });
     if (!suggestion) {
@@ -4661,6 +4739,20 @@ export const make = Effect.gen(function* () {
             (!initialStatus.hasUpstream || (yield* createPrNeedsPush(input.cwd, initialStatus))));
         const wantsPr = input.action === "create_pr" || input.action === "commit_push_pr";
 
+        if (
+          wantsCommit &&
+          input.commitScope === "staged" &&
+          initialStatus.hasWorkingTreeChanges &&
+          initialStatus.workingTree.stagedFileCount === 0
+        ) {
+          return yield* new GitManagerError({
+            operation: "runStackedAction",
+            cwd: input.cwd,
+            detail:
+              "The staging area is empty. Stage changes or explicitly include unstaged changes before committing.",
+          });
+        }
+
         if (input.featureBranch && !wantsCommit) {
           return yield* new GitManagerError({
             operation: "runStackedAction",
@@ -4708,26 +4800,7 @@ export const make = Effect.gen(function* () {
         let commitMessageForStep = input.commitMessage;
         let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
 
-        const textGenerationSettings = yield* projectSettingsFor(input).pipe(
-          Effect.flatMap(({ settings, projectId }) =>
-            settings.sourceControlWriterModelSelection === null
-              ? Effect.succeed({
-                  modelSelection: settings.textGenerationModelSelection,
-                  projectId,
-                  style: settings.sourceControlWritingStyle,
-                })
-              : providerRegistry.getProviders.pipe(
-                  Effect.map((providers) => ({
-                    modelSelection: ServerSettings.resolveSourceControlWriterModelSelection(
-                      settings,
-                      providers,
-                      projectId,
-                    ),
-                    projectId,
-                    style: settings.sourceControlWritingStyle,
-                  })),
-                ),
-          ),
+        const textGenerationSettings = yield* textGenerationSettingsFor(input).pipe(
           Effect.mapError(
             (cause) =>
               new GitManagerError({
@@ -4754,6 +4827,7 @@ export const make = Effect.gen(function* () {
             options?.beforeCheckout ?? Effect.void,
             input.commitMessage,
             input.filePaths,
+            input.commitScope === "staged",
           );
           branchStep = result.branchStep;
           commitMessageForStep = result.resolvedCommitMessage;
@@ -4789,6 +4863,7 @@ export const make = Effect.gen(function* () {
                   options?.progressReporter,
                   progress.actionId,
                   stepBranch,
+                  input.commitScope,
                 ),
               ),
             )
@@ -4887,6 +4962,7 @@ export const make = Effect.gen(function* () {
   );
 
   return GitManager.of({
+    generateCommitMessage,
     createWorktree,
     updateWorktreeSubmodules,
     localStatus,

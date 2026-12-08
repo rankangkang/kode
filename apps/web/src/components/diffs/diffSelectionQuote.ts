@@ -11,7 +11,7 @@ function lineSide(row: HTMLElement): SelectionSide {
 }
 
 /** Native text selection in one diff file, not the gutter's review-comment selection. */
-function readDiffSelection(
+export function readDiffSelection(
   root: HTMLElement,
   rendered: WeakMap<HTMLElement, FileDiffMetadata>,
   selection = document.getSelection(),

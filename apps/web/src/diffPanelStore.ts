@@ -3,6 +3,8 @@ import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-de
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   trimAsciiWhitespace,
+  DEFAULT_DIFF_SCOPE,
+  type DefaultDiffScope,
   type RunId,
   type ScopedThreadRef,
   type ThreadId,
@@ -23,7 +25,7 @@ export interface ToolCallDiffTarget {
 export type DiffPanelSelection =
   | ({ kind: "tool-call" } & ToolCallDiffTarget)
   | { kind: "branch"; baseRef: string | null }
-  | { kind: "unstaged" }
+  | { kind: "uncommitted" | "staged" | "unstaged" }
   | { kind: "commit"; sha: string; baseRef: string | null }
   | {
       kind: "turn";
@@ -35,14 +37,17 @@ export type DiffPanelSelection =
       repository?: string;
     };
 
-const DEFAULT_SELECTION: DiffPanelSelection = { kind: "branch", baseRef: null };
+const DEFAULT_SELECTION: DiffPanelSelection = { kind: DEFAULT_DIFF_SCOPE };
 
 interface DiffPanelStoreState {
   byThreadKey: Record<string, DiffPanelSelection>;
   branchBaseRefByThreadKey: Record<string, string | null>;
   /** A tracked repository the Git scopes read instead of the thread's folder. */
   gitRepositoryPathByThreadKey: Record<string, string>;
-  selectGitScope: (ref: ScopedThreadRef, scope: "branch" | "unstaged") => void;
+  selectGitScope: (
+    ref: ScopedThreadRef,
+    scope: "branch" | "uncommitted" | "staged" | "unstaged",
+  ) => void;
   selectBranchBaseRef: (ref: ScopedThreadRef, baseRef: string | null) => void;
   selectToolCall: (ref: ScopedThreadRef, target: ToolCallDiffTarget) => void;
   selectTurn: (ref: ScopedThreadRef, turnId: RunId, filePath?: string) => void;
@@ -93,9 +98,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
             byThreadKey: {
               ...state.byThreadKey,
               [threadKey]:
-                scope === "branch"
-                  ? { kind: "branch", baseRef: previousBaseRef }
-                  : { kind: "unstaged" },
+                scope === "branch" ? { kind: "branch", baseRef: previousBaseRef } : { kind: scope },
             },
             branchBaseRefByThreadKey:
               previous?.kind === "branch" || previous?.kind === "commit"
@@ -230,7 +233,22 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
     }),
     {
       name: "t3code:diff-panel-state:v1",
-      version: 2,
+      version: 3,
+      migrate: (persisted) => {
+        const state = persisted as Pick<
+          DiffPanelStoreState,
+          "byThreadKey" | "branchBaseRefByThreadKey" | "gitRepositoryPathByThreadKey"
+        >;
+        return {
+          ...state,
+          byThreadKey: Object.fromEntries(
+            Object.entries(state.byThreadKey ?? {}).map(([key, value]) => [
+              key,
+              value.kind === "unstaged" ? { kind: "uncommitted" } : value,
+            ]),
+          ),
+        };
+      },
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
@@ -288,9 +306,16 @@ export const useDiffPanelSessionStore = create<DiffPanelSessionStoreState>()((se
 export function selectThreadDiffPanelSelection(
   byThreadKey: Record<string, DiffPanelSelection>,
   ref: ScopedThreadRef | null | undefined,
+  defaultScope: DefaultDiffScope = DEFAULT_DIFF_SCOPE,
 ): DiffPanelSelection {
-  if (!ref) return DEFAULT_SELECTION;
-  return byThreadKey[scopedThreadKey(ref)] ?? DEFAULT_SELECTION;
+  const fallback: DiffPanelSelection =
+    defaultScope === "branch"
+      ? { kind: "branch", baseRef: null }
+      : defaultScope === "unstaged"
+        ? { kind: "unstaged" }
+        : DEFAULT_SELECTION;
+  if (!ref) return fallback;
+  return byThreadKey[scopedThreadKey(ref)] ?? fallback;
 }
 
 export function selectThreadBranchBaseRef(

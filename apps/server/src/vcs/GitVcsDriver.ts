@@ -15,6 +15,10 @@ import { ChildProcessSpawner } from "effect/process";
 
 import {
   GitCommandError,
+  type GitStageChangesInput,
+  type GitUnstageChangesInput,
+  type GitDiscardChangesInput,
+  type GitWorkingTreeMutationResult,
   VcsCheckpointStorageError,
   VcsProcessExitError,
   VcsRepositoryDetectionError,
@@ -59,6 +63,7 @@ export interface ExecuteGitInput {
   readonly cwd: string;
   readonly args: ReadonlyArray<string>;
   readonly stdin?: string | Uint8Array;
+  readonly binaryStdout?: boolean;
   readonly env?: NodeJS.ProcessEnv;
   readonly allowNonZeroExit?: boolean;
   readonly timeoutMs?: number | null;
@@ -76,6 +81,7 @@ export interface ExecuteGitInput {
 export interface ExecuteGitResult {
   readonly exitCode: ChildProcessSpawner.ExitCode;
   readonly stdout: string;
+  readonly stdoutBytes?: Uint8Array;
   readonly stderr: string;
   readonly stdoutTruncated: boolean;
   readonly stderrTruncated: boolean;
@@ -450,7 +456,7 @@ export class GitVcsDriver extends Context.Service<
     readonly prepareCommitContext: (
       cwd: string,
       filePaths?: readonly string[],
-      options?: { readonly includePatch?: boolean },
+      options?: { readonly includePatch?: boolean; readonly stagedOnly?: boolean },
     ) => Effect.Effect<GitPreparedCommitContext | null, GitCommandError>;
     readonly commit: (
       cwd: string,
@@ -494,6 +500,15 @@ export class GitVcsDriver extends Context.Service<
     readonly getReviewDiffFileContents: (
       input: ReviewDiffFileContentsInput,
     ) => Effect.Effect<ReviewDiffFileContentsResult, GitCommandError>;
+    readonly stageChanges: (
+      input: GitStageChangesInput,
+    ) => Effect.Effect<GitWorkingTreeMutationResult, GitCommandError>;
+    readonly unstageChanges: (
+      input: GitUnstageChangesInput,
+    ) => Effect.Effect<GitWorkingTreeMutationResult, GitCommandError>;
+    readonly discardChanges: (
+      input: GitDiscardChangesInput,
+    ) => Effect.Effect<GitWorkingTreeMutationResult, GitCommandError>;
     readonly readConfigValue: (
       cwd: string,
       key: string,

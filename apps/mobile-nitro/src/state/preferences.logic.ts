@@ -237,6 +237,11 @@ const NavigationTabSchema = Schema.Literals(NAVIGATION_TAB_ORDER);
 const ThreadRowLayoutSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
 
 const Preferences = Schema.Struct({
+  defaultDiffScope: Schema.optional(
+    Schema.Literals(["uncommitted", "unstaged", "branch", "latest"]),
+  ),
+  reviewSelections: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  reviewViewed: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   /** The client `language` setting: a locale code or "system", as apps/mobile saves it. */
   language: Schema.String,
   theme: ThemePreference,

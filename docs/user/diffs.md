@@ -7,13 +7,25 @@ Inspect changes, browse or edit workspace files, and send line-specific feedback
 Open the Diff pane in the right panel (web and desktop) and choose a source from the source picker:
 
 - **Turn changes**: Files edited, committed, or conflict-resolved by a specific turn (excludes unrelated files brought in by `git pull`/`merge`/`rebase`).
-- **Uncommitted**: Current working-tree changes.
-- **Changes**: Full branch comparison against your base branch.
+- **Uncommitted** (default): Separate **Staged changes** and **Unstaged changes**, including untracked files. A partially staged file appears in both groups, each showing its own diff.
+- **Staged**: Changes prepared for the next commit.
+- **Unstaged**: Edits made since the staged version.
+- **Branch changes**: Full branch comparison against your base branch.
 - **Commits**: Inspect up to the newest 100 local commits individually.
 
 In [multi-repo projects](./multi-repo-projects.md), use the repository picker beside the source picker to filter by repository.
 
 - **Find in diff**: Click into a diff and press `mod+f` to search across all loaded files (automatically unfolds matching files; `Enter` / `Shift+Enter` navigates matches).
+
+## Prepare a commit
+
+Stage or unstage individual files from their diff headers or the changed-files list. On web and desktop, each supported text hunk also has actions; select changed lines to stage or unstage just that selection. Comment and Add to chat remain available alongside these actions. On mobile, use **Stage and discard** to select a file and hunk.
+
+**Viewed** records your reading progress independently of staging. A file's mark clears when its compared content changes.
+
+Use **Commit** in the diff or the thread's Git controls. The default commit includes only staged changes; remaining edits stay in the working tree. To include them, explicitly enable **Include unstaged changes**. When nothing is staged, the dialog offers **Stage all & Commit** and lets you stage individual files first. Use **Generate message** to fill an editable draft before committing, or leave the message empty to generate it when submitting. Generated messages use the same selected scope.
+
+**Discard unstaged** restores tracked files to their staged versions and deletes selected untracked files. **Discard all uncommitted changes**, under the file's additional actions, also removes staged changes. Both require confirmation. Unstage preserves working files.
 
 ## Workspace files
 
@@ -30,6 +42,7 @@ Select lines in any diff or workspace file to leave a review comment. Comments a
 
 Configure defaults in **Settings → Diffs & pull requests**:
 
+- **Default diff view**: Uncommitted, Unstaged, Branch changes, or Latest turn. Each thread remembers a manually selected scope; direct turn and commit links open that comparison. Mobile exposes this preference in its diff menu.
 - **Diff layout**: Unified (stacked) or split (side-by-side).
 - **Diff colors**: Standard or colorblind-friendly palettes.
 - **Hide whitespace changes**: Ignore whitespace-only edits.

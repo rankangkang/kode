@@ -1,3 +1,6 @@
+import { useDiffPanelStore } from "~/diffPanelStore";
+import { vcsEnvironment } from "~/state/vcs";
+import { reportWorkingTreeMutationResult } from "~/components/diffs/sourceControlActions";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -914,6 +917,32 @@ function OpenCommandPaletteDialog(props: {
           editorCwd,
         )
       : null;
+  const diffThreadRef = activeThread
+    ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+    : null;
+  const diffCwd = useDiffPanelStore((state) =>
+    diffThreadRef
+      ? (state.gitRepositoryPathByThreadKey[scopedThreadKey(diffThreadRef)] ?? editorCwd)
+      : null,
+  );
+  const diffAccess = useFilesystemReadAccess(diffThreadRef?.environmentId ?? null, messages);
+  const canWriteDiff = useEnvironmentScope(
+    diffThreadRef?.environmentId ?? null,
+    AuthSourceControlWriteScope,
+  );
+  const diffStatus = useEnvironmentQuery(
+    diffAccess.canReadFiles && diffThreadRef && diffCwd
+      ? vcsEnvironment.status({
+          environmentId: diffThreadRef.environmentId,
+          input: { cwd: diffCwd },
+        })
+      : null,
+  );
+  const stageDiffFiles = useAtomCommand(vcsEnvironment.stageChanges);
+  const unstageDiffFiles = useAtomCommand(vcsEnvironment.unstageChanges);
+  const refreshDiffStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
+    reportFailure: false,
+  });
   const currentThreadActionItems = useCommandPaletteThreadActions({
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
@@ -1773,6 +1802,86 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(...currentThreadActionItems);
+  if (diffThreadRef && diffCwd && diffStatus.data?.isRepo) {
+    const scopes = [
+      ["diff.scopeUncommitted", "uncommitted", gt`Diff: Show Uncommitted`],
+      ["diff.scopeStaged", "staged", gt`Diff: Show Staged`],
+      ["diff.scopeUnstaged", "unstaged", gt`Diff: Show Unstaged`],
+      ["diff.scopeBranch", "branch", gt`Diff: Show Branch Changes`],
+    ] as const;
+    for (const [command, scope, title] of scopes)
+      actionItems.push({
+        kind: "action",
+        value: command,
+        title,
+        shortcutCommand: command,
+        searchTerms: ["git", "diff", "review", scope],
+        icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          useDiffPanelStore.getState().selectGitScope(diffThreadRef, scope);
+          useRightPanelStore.getState().open(diffThreadRef, "diff");
+        },
+      });
+    actionItems.push(
+      {
+        kind: "action",
+        value: "diff.stageAll",
+        title: gt`Git: Stage All`,
+        shortcutCommand: "diff.stageAll",
+        searchTerms: ["git", "stage", "index"],
+        icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
+        disabled: !canWriteDiff,
+        run: async () => {
+          const result = await stageDiffFiles({
+            environmentId: diffThreadRef.environmentId,
+            input: { cwd: diffCwd },
+          });
+          reportWorkingTreeMutationResult(result);
+          await refreshDiffStatus({
+            environmentId: diffThreadRef.environmentId,
+            input: { cwd: diffCwd, localOnly: true, omitResult: true },
+          });
+        },
+      },
+      {
+        kind: "action",
+        value: "diff.unstageAll",
+        title: gt`Git: Unstage All`,
+        shortcutCommand: "diff.unstageAll",
+        searchTerms: ["git", "unstage", "index"],
+        icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
+        disabled: !canWriteDiff,
+        run: async () => {
+          const result = await unstageDiffFiles({
+            environmentId: diffThreadRef.environmentId,
+            input: { cwd: diffCwd },
+          });
+          reportWorkingTreeMutationResult(result);
+          await refreshDiffStatus({
+            environmentId: diffThreadRef.environmentId,
+            input: { cwd: diffCwd, localOnly: true, omitResult: true },
+          });
+        },
+      },
+      {
+        kind: "action",
+        value: "diff.toggleViewed",
+        title: gt`Diff: Toggle Viewed`,
+        shortcutCommand: "diff.toggleViewed",
+        searchTerms: ["diff", "viewed", "review"],
+        icon: <FileSearchIcon className={ITEM_ICON_CLASS} />,
+        disabled: activeRightPanelSurface?.kind !== "diff",
+        run: async () => {
+          window.dispatchEvent(
+            new CustomEvent("t3:diff-toggle-viewed", {
+              detail: scopedThreadKey(diffThreadRef),
+              cancelable: true,
+            }),
+          );
+        },
+      },
+    );
+  }
 
   actionItems.push({
     kind: "action",

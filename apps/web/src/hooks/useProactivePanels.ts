@@ -1,7 +1,8 @@
 import type { RunId, ScopedThreadRef, ThreadLinkedPullRequest } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useRef } from "react";
-import { useDiffPanelStore } from "../diffPanelStore";
+import { useClientSettings } from "./useSettings";
+import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../diffPanelStore";
 import {
   selectActiveRightPanelSurface,
   pullRequestSurface,
@@ -65,6 +66,7 @@ export function useProactivePanels(input: {
     visiblePullRequestCount,
     onDiffPanelOpen,
   } = input;
+  const defaultDiffScope = useClientSettings((settings) => settings.defaultDiffScope);
   const proactivePanelObservationRef = useRef<ReturnType<
     typeof observeProactivePanelUserChoice
   > | null>(null);
@@ -177,6 +179,18 @@ export function useProactivePanels(input: {
         diffAction === "defer" || shouldDeferLink ? previousRunningTurnId : activeRunningTurnId,
     };
     if (diffAction !== "open" || newlyCompletedTurnId === null) return;
+    const selected = selectThreadDiffPanelSelection(
+      useDiffPanelStore.getState().byThreadKey,
+      threadRef,
+      defaultDiffScope,
+    );
+    if (
+      openSurface?.kind === "diff" &&
+      (selected.kind === "uncommitted" ||
+        selected.kind === "staged" ||
+        selected.kind === "unstaged")
+    )
+      return;
     if (
       !panels.openProactive(
         threadRef,
@@ -186,13 +200,19 @@ export function useProactivePanels(input: {
     ) {
       return;
     }
-    useDiffPanelStore.getState().selectGitScope(threadRef, "branch");
+    if (
+      selected?.kind !== "uncommitted" &&
+      selected?.kind !== "staged" &&
+      selected?.kind !== "unstaged"
+    )
+      useDiffPanelStore.getState().selectTurn(threadRef, newlyCompletedTurnId);
     onDiffPanelOpen?.();
   }, [
     activeLatestRun?.runId,
     activeLatestRun?.status,
     activeRunningTurnId,
     clientSettingsHydrated,
+    defaultDiffScope,
     hasLinkedPullRequestDetail,
     isGitRepo,
     latestRunSettled,

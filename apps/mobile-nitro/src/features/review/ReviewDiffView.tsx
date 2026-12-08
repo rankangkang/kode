@@ -123,6 +123,7 @@ export function ReviewDiffView(
     readonly source?: boolean;
     readonly wordWrap: boolean;
     readonly refreshing?: boolean;
+    readonly bottomAccessoryInset?: number;
     readonly handle?: Ref<ReviewDiffHandle>;
   },
 ) {
@@ -240,7 +241,7 @@ export function ReviewDiffView(
     <NativeReviewDiff
       layout={{ flex: 1 }}
       contentInsetTop={insets.top}
-      contentInsetBottom={insets.bottom}
+      contentInsetBottom={insets.bottom + (props.bottomAccessoryInset ?? 0)}
       tokensResetKey={tokensResetKey}
       collapsedFileIdsJson={JSON.stringify(props.collapsedFileIds)}
       viewedFileIdsJson={JSON.stringify(props.viewedFileIds)}

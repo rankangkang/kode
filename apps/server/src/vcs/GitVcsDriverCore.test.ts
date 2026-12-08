@@ -181,8 +181,10 @@ it.effect("runs background Git in its own lane so user commands never queue behi
       concurrency: "unbounded",
     }).pipe(Effect.forkChild);
 
-    yield* TestClock.adjust("2 seconds");
-    const started = yield* Queue.takeAll(starts);
+    const started = yield* Effect.all(
+      Array.from({ length: 6 }, () => Queue.take(starts)),
+      { concurrency: "unbounded" },
+    );
     assert.deepStrictEqual([...started].toSorted(), [
       "background",
       "background",
@@ -5483,11 +5485,18 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
         const status = yield* driver.statusDetails(cwd);
 
-        assert.deepEqual(status.workingTree.files, [
-          { path: "café notes.md", insertions: 1, deletions: 0 },
-          { path: "src/new.ts", insertions: 1, deletions: 0 },
-          { path: "src/old.ts", insertions: 0, deletions: 0 },
-        ]);
+        assert.deepEqual(
+          status.workingTree.files.map(({ path, insertions, deletions }) => ({
+            path,
+            insertions,
+            deletions,
+          })),
+          [
+            { path: "café notes.md", insertions: 1, deletions: 0 },
+            { path: "src/new.ts", insertions: 1, deletions: 0 },
+            { path: "src/old.ts", insertions: 0, deletions: 0 },
+          ],
+        );
         yield* driver.commit(cwd, "Commit selection", "", {
           stage: { filePaths: status.workingTree.files.map((file) => file.path) },
         });
@@ -5513,11 +5522,18 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
         const status = yield* driver.statusDetails(nestedCwd);
 
-        assert.deepEqual(status.workingTree.files, [
-          { path: "nested/new.txt", insertions: 0, deletions: 0 },
-          { path: "nested/tracked.txt", insertions: 1, deletions: 0 },
-          { path: "README.md", insertions: 1, deletions: 0 },
-        ]);
+        assert.deepEqual(
+          status.workingTree.files.map(({ path, insertions, deletions }) => ({
+            path,
+            insertions,
+            deletions,
+          })),
+          [
+            { path: "nested/new.txt", insertions: 0, deletions: 0 },
+            { path: "nested/tracked.txt", insertions: 1, deletions: 0 },
+            { path: "README.md", insertions: 1, deletions: 0 },
+          ],
+        );
         // The root is what the paths above are relative to, not the nested cwd, and it keeps
         // the trailing space so the resolved editor target is the file that exists.
         assert.equal(status.workingTree.rootPath, NodeFS.realpathSync.native(cwd));
@@ -9484,3 +9500,440 @@ it.layer(layerTest)("branch change totals after a failed read", (it) => {
     }),
   );
 });
+
+it.effect(
+  "stages only the selected hunk and commits the index while later edits stay in the worktree",
+  () =>
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const original = Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n") + "\n";
+      yield* writeTextFile(cwd, "lines.txt", original);
+      yield* git(cwd, ["add", "."]);
+      yield* git(cwd, ["commit", "-m", "baseline"]);
+      const edited = original
+        .replace("line 1\n", "first change\n")
+        .replace("line 35\n", "last change\n");
+      yield* writeTextFile(cwd, "lines.txt", edited);
+      const preview = yield* driver.getReviewDiffPreview({
+        cwd,
+        sourceKind: "unstaged",
+        includeFileFingerprints: true,
+        file: { path: "lines.txt", previousPath: null, sourceKind: "unstaged" },
+      });
+      const fingerprint = preview.sources[0]?.files?.[0]?.fingerprint;
+      assert.isString(fingerprint);
+      assert.equal(
+        (yield* driver.stageChanges({
+          cwd,
+          partial: {
+            path: "lines.txt",
+            expectedFingerprint: fingerprint!,
+            target: { kind: "hunk", hunkIndex: 0 },
+          },
+        })).status,
+        "applied",
+      );
+      assert.equal(
+        yield* git(cwd, ["show", ":0:lines.txt"]),
+        original.replace("line 1\n", "first change\n").trim(),
+      );
+      assert.equal(yield* fs.readFileString(NodePath.join(cwd, "lines.txt")), edited);
+      const context = yield* driver.prepareCommitContext(cwd, undefined, { stagedOnly: true });
+      assert.include(context?.stagedPatch ?? "", "+first change");
+      assert.notInclude(context?.stagedPatch ?? "", "+last change");
+      const status = yield* driver.statusDetailsLocal(cwd);
+      assert.equal(status.workingTree.stagedFileCount, 1);
+      assert.equal(status.workingTree.unstagedFileCount, 1);
+      const stale = yield* driver.stageChanges({
+        cwd,
+        partial: {
+          path: "lines.txt",
+          expectedFingerprint: fingerprint!,
+          target: { kind: "hunk", hunkIndex: 0 },
+        },
+      });
+      assert.equal(stale.status, "stale");
+      yield* driver.commit(cwd, "selected change", "");
+      assert.equal(
+        yield* git(cwd, ["show", "HEAD:lines.txt"]),
+        original.replace("line 1\n", "first change\n").trim(),
+      );
+      assert.equal(yield* fs.readFileString(NodePath.join(cwd, "lines.txt")), edited);
+      assert.include(yield* git(cwd, ["diff"]), "+last change");
+      yield* driver.stageChanges({ cwd });
+      yield* driver.unstageChanges({ cwd });
+      assert.equal(yield* git(cwd, ["diff", "--cached"]), "");
+      assert.equal(yield* fs.readFileString(NodePath.join(cwd, "lines.txt")), edited);
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
+
+it.effect(
+  "keeps opposite staged and unstaged changes visible, and preserves the index when discarding unstaged",
+  () =>
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      yield* writeTextFile(cwd, "README.md", "staged version\n");
+      yield* driver.stageChanges({ cwd, paths: ["README.md"] });
+      yield* writeTextFile(cwd, "README.md", "# test\n");
+      for (const sourceKind of ["staged", "unstaged"] as const) {
+        const preview = yield* driver.getReviewDiffPreview({
+          cwd,
+          sourceKind,
+          metadataOnly: true,
+          includeFileFingerprints: true,
+        });
+        assert.equal(preview.sources[0]?.files?.length, 1);
+      }
+      assert.equal((yield* driver.statusDetailsLocal(cwd)).workingTree.stagedFileCount, 1);
+      yield* driver.discardChanges({ cwd, scope: "unstaged", paths: ["README.md"] });
+      assert.equal(yield* fs.readFileString(NodePath.join(cwd, "README.md")), "staged version\n");
+      assert.include(yield* git(cwd, ["diff", "--cached"]), "+staged version");
+      yield* fs.writeFileString(NodePath.join(cwd, ".git", "index.lock"), "locked");
+      assert.equal((yield* driver.unstageChanges({ cwd })).status, "locked");
+      yield* fs.remove(NodePath.join(cwd, ".git", "index.lock"));
+      yield* driver.discardChanges({ cwd, scope: "all", paths: ["README.md"] });
+      assert.equal(yield* fs.readFileString(NodePath.join(cwd, "README.md")), "# test\n");
+      assert.equal(yield* git(cwd, ["diff", "--cached"]), "");
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
+
+it.effect.each(["stage", "unstage", "discard-unstaged", "discard-all"] as const)(
+  "matches native Git when applying %s to a staged rename with a recreated old path",
+  (action) =>
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* makeTmpDir();
+      const native = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const original = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join("");
+      yield* writeTextFile(cwd, "before.txt", original);
+      yield* git(cwd, ["add", "."]);
+      yield* git(cwd, ["commit", "-m", "rename baseline"]);
+      yield* git(cwd, ["mv", "before.txt", "after.txt"]);
+      yield* writeTextFile(cwd, "after.txt", `${original}later edit\n`);
+      yield* writeTextFile(cwd, "before.txt", "unrelated new contents\n");
+      yield* fs.copy(cwd, native);
+      const paths = ["after.txt"];
+      const renamePaths = ["before.txt", "after.txt"];
+      const sourceKind = action === "unstage" ? "staged" : "unstaged";
+      const preview = yield* driver.getReviewDiffPreview({
+        cwd,
+        sourceKind,
+        metadataOnly: true,
+        includeFileFingerprints: true,
+      });
+      const reviewed = preview.sources[0]?.files?.find((file) => file.path === "after.txt");
+      assert.isString(reviewed?.fingerprint);
+      const input = {
+        cwd,
+        paths,
+        expectedFiles: [
+          {
+            path: "after.txt",
+            previousPath: reviewed!.previousPath,
+            sourceKind,
+            fingerprint: reviewed!.fingerprint!,
+          },
+        ],
+      } as const;
+      const result =
+        action === "stage"
+          ? yield* driver.stageChanges(input)
+          : action === "unstage"
+            ? yield* driver.unstageChanges(input)
+            : yield* driver.discardChanges({
+                ...input,
+                scope: action === "discard-all" ? "all" : "unstaged",
+              });
+      yield* git(
+        native,
+        action === "stage"
+          ? ["add", "--", ...paths]
+          : action === "unstage"
+            ? ["restore", "--staged", "--", ...renamePaths]
+            : action === "discard-all"
+              ? ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...renamePaths]
+              : ["restore", "--worktree", "--", ...paths],
+      );
+      assert.equal(result.status, "applied");
+      assert.equal(
+        yield* git(cwd, ["ls-files", "--stage"]),
+        yield* git(native, ["ls-files", "--stage"]),
+      );
+      assert.equal(
+        yield* git(cwd, ["rev-parse", "HEAD"]),
+        yield* git(native, ["rev-parse", "HEAD"]),
+      );
+      for (const file of renamePaths) {
+        const actualPath = NodePath.join(cwd, file);
+        const nativePath = NodePath.join(native, file);
+        assert.equal(yield* fs.exists(actualPath), yield* fs.exists(nativePath));
+        if (yield* fs.exists(nativePath))
+          assert.deepStrictEqual(yield* fs.readFile(actualPath), yield* fs.readFile(nativePath));
+      }
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
+
+it.effect("keeps both status records for a staged deletion with a recreated untracked file", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* makeTmpDir();
+    const native = yield* makeTmpDir();
+    yield* initRepoWithCommit(cwd);
+    yield* git(cwd, ["rm", "README.md"]);
+    yield* writeTextFile(cwd, "README.md", "replacement contents\n");
+    yield* fs.copy(cwd, native);
+    const status = yield* driver.statusDetailsLocal(cwd);
+    assert.equal(status.workingTree.stagedFileCount, 1);
+    assert.equal(status.workingTree.unstagedFileCount, 1);
+    assert.include(status.workingTree.files[0], {
+      path: "README.md",
+      staged: true,
+      unstaged: true,
+      untracked: true,
+    });
+    const result = yield* driver.unstageChanges({ cwd });
+    yield* git(native, ["restore", "--staged", "--", "."]);
+    assert.equal(result.status, "applied");
+    assert.deepStrictEqual(result.affectedPaths, ["README.md"]);
+    assert.equal(
+      yield* git(cwd, ["ls-files", "--stage"]),
+      yield* git(native, ["ls-files", "--stage"]),
+    );
+    assert.deepStrictEqual(
+      yield* fs.readFile(NodePath.join(cwd, "README.md")),
+      yield* fs.readFile(NodePath.join(native, "README.md")),
+    );
+  }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
+
+it.effect("previews recreated untracked files independently of their staged deletions", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* makeTmpDir();
+    yield* initRepoWithCommit(cwd);
+    yield* git(cwd, ["rm", "README.md"]);
+    yield* writeTextFile(cwd, "README.md", "replacement contents\n");
+    const indexBefore = yield* git(cwd, ["hash-object", ".git/index"]);
+    const staged = yield* driver.getReviewDiffPreview({ cwd, sourceKind: "staged" });
+    assert.equal(staged.sources[0]?.files?.[0]?.changeType, "deleted");
+    for (const singleFile of [false, true]) {
+      const preview = yield* driver.getReviewDiffPreview({
+        cwd,
+        sourceKind: "unstaged",
+        metadataOnly: !singleFile,
+        includeFileFingerprints: true,
+        ...(singleFile
+          ? { file: { path: "README.md", previousPath: null, sourceKind: "unstaged" as const } }
+          : {}),
+      });
+      assert.lengthOf(preview.sources[0]?.files ?? [], 1);
+      assert.include(preview.sources[0]?.files?.[0], {
+        path: "README.md",
+        changeType: "new",
+        sourceKind: "unstaged",
+        untracked: true,
+      });
+      assert.isString(preview.sources[0]?.files?.[0]?.fingerprint);
+      if (singleFile) assert.include(preview.sources[0]?.diff ?? "", "+replacement contents");
+    }
+    const combined = yield* driver.getReviewDiffPreview({ cwd, sourceKind: "working-tree" });
+    assert.equal(combined.sources[0]?.files?.[0]?.changeType, "deleted");
+    assert.notInclude(combined.sources[0]?.diff ?? "", "+replacement contents");
+    assert.equal(yield* git(cwd, ["hash-object", ".git/index"]), indexBefore);
+    assert.equal(
+      yield* fs.readFileString(NodePath.join(cwd, "README.md")),
+      "replacement contents\n",
+    );
+  }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
+
+it.effect("uses the reviewed whitespace mode for guarded whole-file mutations", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* makeTmpDir();
+    yield* initRepoWithCommit(cwd);
+    const original = yield* fs.readFileString(NodePath.join(cwd, "README.md"));
+    yield* writeTextFile(cwd, "README.md", `${original}reviewed change\n`);
+    const expected = (sourceKind: "staged" | "unstaged") =>
+      Effect.gen(function* () {
+        const preview = yield* driver.getReviewDiffPreview({
+          cwd,
+          sourceKind,
+          metadataOnly: true,
+          includeFileFingerprints: true,
+          ignoreWhitespace: true,
+        });
+        const fingerprint = preview.sources[0]?.files?.find(
+          (file) => file.path === "README.md",
+        )?.fingerprint;
+        assert.isString(fingerprint);
+        return [
+          { path: "README.md", sourceKind, fingerprint: fingerprint!, ignoreWhitespace: true },
+        ];
+      });
+    assert.equal(
+      (yield* driver.stageChanges({
+        cwd,
+        paths: ["README.md"],
+        expectedFiles: yield* expected("unstaged"),
+      })).status,
+      "applied",
+    );
+    assert.include(yield* git(cwd, ["show", ":README.md"]), "reviewed change");
+    assert.equal(
+      (yield* driver.unstageChanges({
+        cwd,
+        paths: ["README.md"],
+        expectedFiles: yield* expected("staged"),
+      })).status,
+      "applied",
+    );
+    assert.equal(yield* git(cwd, ["show", ":README.md"]), original.trim());
+    assert.equal(
+      (yield* driver.discardChanges({
+        cwd,
+        scope: "unstaged",
+        paths: ["README.md"],
+        expectedFiles: yield* expected("unstaged"),
+      })).status,
+      "applied",
+    );
+    assert.equal(yield* fs.readFileString(NodePath.join(cwd, "README.md")), original);
+  }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
+
+it.effect("supports an unborn index and refuses stale discard and conflicted bulk staging", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* makeTmpDir();
+    yield* git(cwd, ["init"]);
+    yield* writeTextFile(cwd, "new.txt", "unborn file\n");
+    yield* driver.stageChanges({ cwd });
+    assert.equal(
+      (yield* driver.getReviewDiffPreview({ cwd, sourceKind: "staged" })).sources[0]?.files?.[0]
+        ?.path,
+      "new.txt",
+    );
+    yield* driver.unstageChanges({ cwd });
+    assert.equal(yield* fs.readFileString(NodePath.join(cwd, "new.txt")), "unborn file\n");
+    assert.equal(yield* git(cwd, ["ls-files"]), "");
+    yield* initRepoWithCommit(cwd);
+    yield* writeTextFile(cwd, "README.md", "reviewed change\n");
+    const reviewed = yield* driver.getReviewDiffPreview({
+      cwd,
+      sourceKind: "unstaged",
+      includeFileFingerprints: true,
+      file: { sourceKind: "unstaged", path: "README.md", previousPath: null },
+    });
+    const fingerprint = reviewed.sources[0]?.files?.[0]?.fingerprint;
+    assert.isString(fingerprint);
+    yield* writeTextFile(cwd, "README.md", "later change\n");
+    const stale = yield* driver.discardChanges({
+      cwd,
+      scope: "unstaged",
+      paths: ["README.md"],
+      expectedFiles: [{ path: "README.md", sourceKind: "unstaged", fingerprint: fingerprint! }],
+    });
+    assert.equal(stale.status, "stale");
+    assert.equal(yield* fs.readFileString(NodePath.join(cwd, "README.md")), "later change\n");
+    const oid = yield* gitWithStdin(cwd, ["hash-object", "-w", "--stdin"], "conflict\n");
+    yield* gitWithStdin(
+      cwd,
+      ["update-index", "--index-info"],
+      `0 ${oid}\tREADME.md\n100644 ${oid} 1\tREADME.md\n100644 ${oid} 2\tREADME.md\n100644 ${oid} 3\tREADME.md\n`,
+    );
+    yield* driver.stageChanges({ cwd });
+    assert.include(yield* git(cwd, ["ls-files", "--unmerged"]), "README.md");
+  }).pipe(Effect.provide(layerTest), Effect.scoped),
+);
+
+it.effect(
+  "preserves filtered CRLF bytes and executable modes across partial changes and deleted directories",
+  () =>
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      yield* writeTextFile(cwd, ".gitattributes", "*.sh text eol=crlf\n");
+      const original = Array.from({ length: 40 }, (_, index) => `line ${index}\r\n`).join("");
+      const file = NodePath.join(cwd, "nested/script.sh");
+      yield* writeTextFile(cwd, "nested/script.sh", original);
+      yield* fs.chmod(file, 0o755);
+      yield* git(cwd, ["add", "."]);
+      yield* git(cwd, ["update-index", "--chmod=+x", "nested/script.sh"]);
+      yield* git(cwd, ["commit", "-m", "script baseline"]);
+      const changed = original
+        .replace("line 1\r\n", "first change\r\n")
+        .replace("line 35\r\n", "last change\r\n");
+      yield* fs.writeFileString(file, changed);
+      const target = { kind: "hunk" as const, hunkIndex: 0 };
+      const preview = (sourceKind: "staged" | "unstaged") =>
+        driver.getReviewDiffPreview({
+          cwd,
+          sourceKind,
+          includeFileFingerprints: true,
+          file: { path: "nested/script.sh", previousPath: null, sourceKind },
+        });
+      const unstaged = yield* preview("unstaged");
+      yield* driver.stageChanges({
+        cwd,
+        partial: {
+          path: "nested/script.sh",
+          expectedFingerprint: unstaged.sources[0]!.files![0]!.fingerprint!,
+          target,
+        },
+      });
+      assert.include(yield* git(cwd, ["show", ":0:nested/script.sh"]), "first change");
+      assert.notInclude(yield* git(cwd, ["show", ":0:nested/script.sh"]), "last change");
+      assert.equal(yield* fs.readFileString(file), changed);
+      assert.match(yield* git(cwd, ["ls-files", "--stage", "nested/script.sh"]), /^100755 /);
+      const staged = yield* preview("staged");
+      yield* driver.unstageChanges({
+        cwd,
+        partial: {
+          path: "nested/script.sh",
+          expectedFingerprint: staged.sources[0]!.files![0]!.fingerprint!,
+          target,
+        },
+      });
+      assert.equal(yield* git(cwd, ["diff", "--cached"]), "");
+      assert.equal(yield* fs.readFileString(file), changed);
+      yield* fs.remove(NodePath.join(cwd, "nested"), { recursive: true });
+      const deleted = yield* preview("unstaged");
+      yield* driver.stageChanges({ cwd, paths: ["nested/script.sh"] });
+      const stagedDeletion = yield* preview("staged");
+      yield* driver.unstageChanges({
+        cwd,
+        partial: {
+          path: "nested/script.sh",
+          expectedFingerprint: stagedDeletion.sources[0]!.files![0]!.fingerprint!,
+          target,
+        },
+      });
+      assert.equal(yield* git(cwd, ["diff", "--cached"]), "");
+      yield* driver.discardChanges({
+        cwd,
+        scope: "unstaged",
+        partial: {
+          path: "nested/script.sh",
+          expectedFingerprint: deleted.sources[0]!.files![0]!.fingerprint!,
+          target,
+        },
+      });
+      assert.equal(yield* fs.readFileString(file), original);
+      assert.equal((yield* fs.stat(file)).mode & 0o777, 0o755);
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+);

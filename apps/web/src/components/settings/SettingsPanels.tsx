@@ -745,6 +745,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
+      defaultDiffScope: DEFAULT_UNIFIED_SETTINGS.defaultDiffScope,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
@@ -1707,6 +1708,65 @@ export function DiffsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="diffs" title={gt`Diffs`}>
+        <SettingsRow
+          {...setting("default-diff-view")}
+          description={gt`Choose the initial comparison for threads without a saved diff view.`}
+          control={
+            <Select
+              value={settings.defaultDiffScope}
+              onValueChange={(value) => {
+                if (
+                  value === "uncommitted" ||
+                  value === "unstaged" ||
+                  value === "branch" ||
+                  value === "latest"
+                ) {
+                  updateSettings({ defaultDiffScope: value });
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-40"
+                aria-label={gt`Default diff view`}
+              >
+                <SelectValue>
+                  {settings.defaultDiffScope === "branch"
+                    ? gt`Branch changes`
+                    : settings.defaultDiffScope === "unstaged"
+                      ? gt`Unstaged`
+                      : settings.defaultDiffScope === "latest"
+                        ? gt`Latest turn`
+                        : gt`Uncommitted`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem hideIndicator value="uncommitted">
+                  <T>Uncommitted</T>
+                </SelectItem>
+                <SelectItem hideIndicator value="unstaged">
+                  <T>Unstaged</T>
+                </SelectItem>
+                <SelectItem hideIndicator value="branch">
+                  <T>Branch changes</T>
+                </SelectItem>
+                <SelectItem hideIndicator value="latest">
+                  <T>Latest turn</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+          resetAction={
+            settings.defaultDiffScope !== DEFAULT_UNIFIED_SETTINGS.defaultDiffScope ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset default diff view`}
+                onClick={() =>
+                  updateSettings({ defaultDiffScope: DEFAULT_UNIFIED_SETTINGS.defaultDiffScope })
+                }
+              />
+            ) : null
+          }
+        />
         <SettingsRow
           {...setting("diff-layout")}
           description={gt`Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.`}

@@ -56,12 +56,20 @@ export interface CapturedSelectionQuote {
   clear?: () => void;
 }
 
+export interface SelectionAction {
+  readonly id: string;
+  readonly label: string;
+  readonly destructive?: boolean;
+  readonly run: () => void;
+}
+
 export interface SelectionSource {
   element: HTMLElement;
   owner: string;
   read: () => CapturedSelectionQuote | null;
   editableTarget?: (target: EventTarget | null) => boolean;
   nativeMenu?: boolean;
+  actions?: () => readonly SelectionAction[];
 }
 
 export const SelectionQuoteContext = createContext<{
