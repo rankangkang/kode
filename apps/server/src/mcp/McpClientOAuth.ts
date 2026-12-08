@@ -144,6 +144,15 @@ function parsePasted(text: string): URL | undefined {
   return undefined;
 }
 
+function metadataUrl(base: URL, ...paths: ReadonlyArray<string>): string {
+  const url = new URL(base.origin);
+  url.pathname = paths
+    .map((path) => path.replace(/^\/+|\/+$/g, ""))
+    .filter(Boolean)
+    .join("/");
+  return url.toString();
+}
+
 /** Equal as identifiers: RFC 8414 and 9728 compare them exactly, a trailing slash aside. */
 const sameIdentifier = (left: string, right: string) =>
   left.replace(/\/$/, "") === right.replace(/\/$/, "");
@@ -351,10 +360,11 @@ const make = Effect.gen(function* () {
     if (cached !== undefined && now - cached.at < DISCOVERY_TTL_MS) return cached.value;
     const resource = parseCredentialDestination(url);
     if (resource === undefined) return null;
-    const resourcePath = resource.pathname === "/" ? "" : resource.pathname;
     const protectedResource =
-      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource${resourcePath}`)) ??
-      (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`)) ??
+      (yield* metadata(
+        metadataUrl(resource, ".well-known", "oauth-protected-resource", resource.pathname),
+      )) ??
+      (yield* metadata(metadataUrl(resource, ".well-known", "oauth-protected-resource"))) ??
       (yield* challengedMetadata(resource));
     // A resource document naming another resource describes some other server (RFC 9728 §3.3).
     const named = stringOf(protectedResource?.resource);
@@ -367,14 +377,19 @@ const make = Effect.gen(function* () {
       Array.isArray(servers) && typeof servers[0] === "string" ? servers[0] : resource.origin;
     const issuer = parseCredentialDestination(issuerText);
     if (issuer === undefined) return null;
-    const issuerPath = issuer.pathname === "/" ? "" : issuer.pathname;
     const authServer =
-      (yield* metadata(`${issuer.origin}/.well-known/oauth-authorization-server${issuerPath}`)) ??
-      (yield* metadata(`${issuer.origin}/.well-known/openid-configuration${issuerPath}`)) ??
+      (yield* metadata(
+        metadataUrl(issuer, ".well-known", "oauth-authorization-server", issuer.pathname),
+      )) ??
+      (yield* metadata(
+        metadataUrl(issuer, ".well-known", "openid-configuration", issuer.pathname),
+      )) ??
       // OpenID Connect Discovery appends to an issuer's path instead.
-      (issuerPath === ""
+      (issuer.pathname === "/"
         ? undefined
-        : yield* metadata(`${issuer.origin}${issuerPath}/.well-known/openid-configuration`));
+        : yield* metadata(
+            metadataUrl(issuer, issuer.pathname, ".well-known", "openid-configuration"),
+          ));
     const value = discoveryFrom(issuer.toString(), protectedResource, authServer);
     discovered.set(url, { at: now, value });
     return value;

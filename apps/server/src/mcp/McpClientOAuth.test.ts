@@ -27,6 +27,8 @@ const oauthServer = (
     readonly tokenEndpointBase?: string;
     readonly authorizationServer?: string;
     readonly issuer?: string;
+    readonly issuerPath?: string;
+    readonly metadataPath?: string;
     readonly basicOnly?: boolean;
     readonly tokenError?: string;
     /** Where the metadata lives: the usual well-knowns, only under an issuer's path (OpenID
@@ -62,7 +64,8 @@ const oauthServer = (
               };
               const path = (request.url ?? "").split("?")[0] ?? "";
               const issuer =
-                options.issuer ?? (discovery === "oidc-appended" ? `${base}/tenant` : base);
+                options.issuer ??
+                `${base}${options.issuerPath ?? (discovery === "oidc-appended" ? "/tenant" : "")}`;
               const resourceDocument = {
                 resource: `${base}/mcp`,
                 authorization_servers: [options.authorizationServer ?? issuer],
@@ -78,9 +81,10 @@ const oauthServer = (
                 return response.end();
               }
               const metadataPath =
-                discovery === "oidc-appended"
+                options.metadataPath ??
+                (discovery === "oidc-appended"
                   ? "/tenant/.well-known/openid-configuration"
-                  : "/.well-known/oauth-authorization-server";
+                  : "/.well-known/oauth-authorization-server");
               if (path === metadataPath) {
                 if (options.oversizedMetadata) {
                   response.writeHead(200, { "content-type": "application/json" });
@@ -405,14 +409,33 @@ it.effect("keeps one grant per server address, even when two share a name", () =
 
 it.effect("finds metadata under an issuer's path and in a sign-in challenge", () =>
   Effect.gen(function* () {
-    for (const discovery of ["oidc-appended", "challenge"] as const) {
-      const mock = yield* oauthServer({ discovery });
+    for (const options of [
+      { discovery: "oidc-appended" },
+      { discovery: "challenge" },
+      {
+        issuerPath: "/oauth2/",
+        metadataPath: "/.well-known/oauth-authorization-server/oauth2",
+      },
+      {
+        issuerPath: "/oauth2/",
+        metadataPath: "/.well-known/openid-configuration/oauth2",
+      },
+      {
+        issuerPath: "/oauth2/",
+        metadataPath: "/oauth2/.well-known/openid-configuration",
+      },
+      {
+        issuerPath: "/tenant/team%2Fname/",
+        metadataPath: "/tenant/team%2Fname/.well-known/openid-configuration",
+      },
+    ] as const) {
+      const mock = yield* oauthServer(options);
       const oauth = yield* McpClientOAuth.McpClientOAuth;
       const server: ResolvedMcpServer = {
-        name: `found-${discovery}`,
+        name: "found",
         transport: { type: "http", url: mock.url, headers: [] },
       };
-      assert.strictEqual(yield* oauth.status(server), "signedOut", discovery);
+      assert.strictEqual(yield* oauth.status(server), "signedOut", JSON.stringify(options));
     }
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
