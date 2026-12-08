@@ -32,6 +32,43 @@ const mockAgentPath = NodePath.join(__dirname, "../../scripts/acp-mock-agent.ts"
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
 
 describe("ACP Registry probe", () => {
+  it.live(
+    "workspace discovery keeps the later project catalog after initial built-in commands",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* probeAcpRegistryConfiguration({
+          instanceId,
+          settings: decodeSettings({ agentId: "mock-agent" }),
+          cwd: process.cwd(),
+          environment: process.env,
+          waitForCommandUpdates: true,
+        }).pipe(
+          Effect.provide(
+            Layer.mock(AcpRegistrySupport.AcpRegistryCatalog)({
+              resolve: (_settings, cwd) =>
+                Effect.succeed({
+                  distribution: "local" as const,
+                  spawn: {
+                    command: "node",
+                    args: [mockAgentPath],
+                    cwd,
+                    env: {
+                      ...process.env,
+                      T3_ACP_ANTIGRAVITY: "1",
+                      T3_ACP_AVAILABLE_COMMANDS: "project-review,$project-skill",
+                      T3_ACP_AVAILABLE_COMMANDS_DELAY_MS: "1500",
+                    },
+                  },
+                }),
+            }),
+          ),
+        );
+        expect(result.slashCommands.map((command) => command.name)).toEqual(["project-review"]);
+        expect(result.skills.map((skill) => skill.name)).toEqual(["project-skill"]);
+        expect(result.slashCommandsPending).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it("returns advertised auth methods and de-duplicated models", () => {
     const result = acpRegistryProbeResult(instanceId, {
       sessionId: "probe-session",

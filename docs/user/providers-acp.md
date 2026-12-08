@@ -4,6 +4,8 @@ T3 Code can run any coding agent from the official [ACP Registry](https://agentc
 
 T3 Code negotiates ACP v2 preview when supported and falls back to ACP v1 automatically. For `claude-agent-acp`, set `CLAUDE_AGENT_ACP_EXPERIMENTAL_V2=0` in the instance's environment overrides if you need ACP v1.
 
+For CodeBuddy, choose **CodeBuddy** under **Add provider → Show more** to use its dedicated integration. Install the [CodeBuddy CLI](https://www.codebuddy.cn/docs/cli/acp) on your T3 Code server and sign in there, or configure `CODEBUDDY_API_KEY` in the provider's environment. Set `CODEBUDDY_INTERNET_ENVIRONMENT` to `internal` for China or `ioa` for iOA; leave it unset for international accounts. The integration lists callable project, personal, and plugin Skills in the Skill menu. Selected Skills work at the start of a message, within a sentence, or together with other Skills. Existing generic ACP instances stay available; select the dedicated CodeBuddy provider for new threads to use its Skill integration.
+
 ## Add an agent
 
 - **From the ACP Registry**: Open **Settings → Providers → Add provider → Show more**, search for an agent compatible with your server, click **Add**, and complete sign-in. Registry agents are third-party code—review an agent's source and license before adding it.

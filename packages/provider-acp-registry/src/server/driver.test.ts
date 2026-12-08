@@ -13,11 +13,13 @@ import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { AcpRegistrySettings } from "../settings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -28,9 +30,13 @@ import {
   applyAcpRegistryLiveConfiguration,
   buildCheckedAcpRegistrySnapshot,
   isAcpRegistryCacheValid,
+  probeAcpRegistryWorkspaceForCwd,
   updateAcpRegistryEnrichmentCache,
 } from "./driver.ts";
-import { normalizeAcpRegistryLiveConfiguration } from "./probe.ts";
+import {
+  normalizeAcpRegistryLiveConfiguration,
+  type AcpRegistryConfigurationProbeResult,
+} from "./probe.ts";
 
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
 const identity = {
@@ -96,6 +102,113 @@ function providerWithModels(
     },
   });
 }
+
+describe("ACP workspace skills", () => {
+  const machine = providerWithModels([], null);
+  const input = {
+    instanceId: identity.instanceId,
+    settings: decodeSettings({ agentId: "test-agent" }),
+    cwd: "/project-a",
+    environment: {},
+  };
+  const emptyProbe: AcpRegistryConfigurationProbeResult = {
+    probe: {
+      instanceId: identity.instanceId,
+      ready: true,
+      icon: null,
+      authMethods: [],
+      models: [],
+      currentModelId: null,
+      configOptions: [],
+      sessionManagement: noSessionManagement,
+    },
+    slashCommands: [],
+    skills: [],
+  };
+
+  it.effect("discovers only the requested project's skills before its first turn", () =>
+    Effect.gen(function* () {
+      for (const cwd of ["/project-a", "/project-b"]) {
+        const result = yield* probeAcpRegistryWorkspaceForCwd(
+          machine,
+          { ...input, cwd },
+          (probeInput) =>
+            Effect.succeed({
+              ...emptyProbe,
+              skills: [
+                {
+                  name: probeInput.cwd.slice(1),
+                  path: `acp://skill${probeInput.cwd}`,
+                  enabled: true,
+                },
+              ],
+            }),
+          Effect.succeedNone,
+        );
+        expect(result.skills).toEqual([
+          { name: cwd.slice(1), path: `acp://skill${cwd}`, enabled: true },
+        ]);
+        expect(result.models).toEqual(machine.models);
+      }
+      const pending = yield* probeAcpRegistryWorkspaceForCwd(
+        machine,
+        input,
+        () => Effect.succeed({ ...emptyProbe, slashCommandsPending: true }),
+        Effect.succeedNone,
+      );
+      expect(pending.slashCommandsPending).toBe(true);
+    }),
+  );
+
+  it.effect("a late discovery result cannot erase a real session's skills", () =>
+    Effect.gen(function* () {
+      const live = yield* Ref.make<
+        Option.Option<AcpRegistryRuntimeCoordinator.AcpRegistryWorkspaceCommands>
+      >(Option.none());
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const scan = yield* probeAcpRegistryWorkspaceForCwd(
+        machine,
+        input,
+        () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(emptyProbe),
+          ),
+        Ref.get(live),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* Ref.set(
+        live,
+        Option.some({
+          cwd: input.cwd,
+          commands: {
+            slashCommands: [],
+            skills: [{ name: "live-skill", path: "acp://skill/live-skill", enabled: true }],
+          },
+          updatedAt: 0,
+        }),
+      );
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(scan)).skills.map((skill) => skill.name)).toEqual(["live-skill"]);
+
+      yield* Ref.update(
+        live,
+        Option.map((entry) => ({
+          ...entry,
+          commands: { slashCommands: [], skills: [] },
+        })),
+      );
+      const cleared = yield* probeAcpRegistryWorkspaceForCwd(
+        machine,
+        input,
+        () => Effect.die("Fresh live advertisements must not start another agent"),
+        Ref.get(live),
+      );
+      expect(cleared.skills).toEqual([]);
+    }),
+  );
+});
 
 describe("acpRegistrySnapshotReadiness", () => {
   it("keeps authentication unknown when an agent permits a discovery session before sign-in", () => {

@@ -414,6 +414,7 @@ export interface AcpRegistryConfigurationProbeInput {
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
   readonly modelDiscovery?: AcpRegistryModelDiscovery;
+  readonly waitForCommandUpdates?: boolean;
 }
 
 type AcpRegistryManagementInput = AcpRegistryConfigurationProbeInput;
@@ -422,6 +423,7 @@ export interface AcpRegistryConfigurationProbeResult {
   readonly probe: AcpRegistryProbeResult;
   readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
   readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly slashCommandsPending?: boolean;
   readonly modelsFromModelSelect?: boolean;
 }
 
@@ -520,7 +522,10 @@ const isolateDeepSeekProbeHistory = Effect.fn("AcpRegistryProbe.isolateDeepSeekP
 );
 
 export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeConfiguration")(
-  function* (input: AcpRegistryConfigurationProbeInput) {
+  function* (
+    input: AcpRegistryConfigurationProbeInput,
+    normalizeCommands = normalizeAcpRegistryCommands,
+  ) {
     const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
     const probeTimeoutMs = resolveProviderProbeTimeoutMs(
       "acp_registry",
@@ -628,7 +633,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
       yield* runtime.handleSessionUpdate((notification) => {
         const update = notification.update;
         if (update.sessionUpdate === "available_commands_update") {
-          return Ref.set(commandsRef, normalizeAcpRegistryCommands(update.availableCommands)).pipe(
+          return Ref.set(commandsRef, normalizeCommands(update.availableCommands)).pipe(
             Effect.andThen(Deferred.succeed(commandsAdvertised, undefined)),
             Effect.asVoid,
           );
@@ -673,9 +678,12 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
             : Deferred.await(modelsAdvertised).pipe(
                 Effect.timeoutOption(MODEL_ADVERTISEMENT_GRACE),
               ),
-          Deferred.await(commandsAdvertised).pipe(
-            Effect.timeoutOption(COMMAND_ADVERTISEMENT_GRACE),
-          ),
+          // Project skills may follow an initial advertisement containing only built-ins.
+          input.waitForCommandUpdates
+            ? Effect.sleep(COMMAND_ADVERTISEMENT_GRACE)
+            : Deferred.await(commandsAdvertised).pipe(
+                Effect.timeoutOption(COMMAND_ADVERTISEMENT_GRACE),
+              ),
         ],
         { concurrency: "unbounded" },
       );
@@ -691,6 +699,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         resolved,
         started,
         commands: yield* Ref.get(commandsRef),
+        commandsPending: !(yield* Deferred.isDone(commandsAdvertised)),
         liveConfiguration,
         runtime,
       };
@@ -721,6 +730,7 @@ export const probeAcpRegistryConfiguration = Effect.fn("AcpRegistryProbe.probeCo
         ),
         slashCommands: session.commands.slashCommands,
         skills: session.commands.skills,
+        slashCommandsPending: session.commandsPending,
         modelsFromModelSelect: session.liveConfiguration.modelsFromModelSelect === true,
       };
       // Runs in the probe session before it is deleted, outside the setup deadline.
