@@ -7,7 +7,12 @@ import {
   receiveConnectAuth,
   cancelConnectAuth,
 } from "./methods/connectAuth.ts";
-import { receiveProviderAuthCallback, cancelProviderAuthCallback } from "./methods/providerAuth.ts";
+import {
+  receiveProviderAuthCallback,
+  cancelProviderAuthCallback,
+  receiveMcpAuthCallback,
+  cancelMcpAuthCallback,
+} from "./methods/providerAuth.ts";
 import {
   appleSpeechAvailable,
   appleSpeechPrepare,
@@ -207,6 +212,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(cancelConnectAuth);
   yield* ipc.handle(receiveProviderAuthCallback);
   yield* ipc.handle(cancelProviderAuthCallback);
+  yield* ipc.handle(receiveMcpAuthCallback);
+  yield* ipc.handle(cancelMcpAuthCallback);
   yield* ipc.handle(openSystemSettings);
   yield* ipc.handle(checkSystemPermission);
   yield* ipc.handle(appleSpeechAvailable);

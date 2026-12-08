@@ -27,7 +27,10 @@ const oauthServer = (
     readonly tokenEndpointBase?: string;
     readonly authorizationServer?: string;
     readonly issuer?: string;
+    readonly issuerPath?: string;
+    readonly metadataPath?: string;
     readonly basicOnly?: boolean;
+    readonly responseIssuerSupported?: boolean;
     readonly tokenError?: string;
     /** Where the metadata lives: the usual well-knowns, only under an issuer's path (OpenID
      * Connect), or only in the challenge to an unauthenticated request. */
@@ -62,7 +65,8 @@ const oauthServer = (
               };
               const path = (request.url ?? "").split("?")[0] ?? "";
               const issuer =
-                options.issuer ?? (discovery === "oidc-appended" ? `${base}/tenant` : base);
+                options.issuer ??
+                `${base}${options.issuerPath ?? (discovery === "oidc-appended" ? "/tenant" : "")}`;
               const resourceDocument = {
                 resource: `${base}/mcp`,
                 authorization_servers: [options.authorizationServer ?? issuer],
@@ -78,9 +82,10 @@ const oauthServer = (
                 return response.end();
               }
               const metadataPath =
-                discovery === "oidc-appended"
+                options.metadataPath ??
+                (discovery === "oidc-appended"
                   ? "/tenant/.well-known/openid-configuration"
-                  : "/.well-known/oauth-authorization-server";
+                  : "/.well-known/oauth-authorization-server");
               if (path === metadataPath) {
                 if (options.oversizedMetadata) {
                   response.writeHead(200, { "content-type": "application/json" });
@@ -91,6 +96,12 @@ const oauthServer = (
                   authorization_endpoint: `${base}/authorize`,
                   token_endpoint: `${options.tokenEndpointBase ?? base}/token`,
                   registration_endpoint: `${options.tokenEndpointBase ?? base}/register`,
+                  ...(options.responseIssuerSupported === undefined
+                    ? {}
+                    : {
+                        authorization_response_iss_parameter_supported:
+                          options.responseIssuerSupported,
+                      }),
                   ...(options.basicOnly
                     ? { token_endpoint_auth_methods_supported: ["client_secret_basic"] }
                     : {}),
@@ -255,6 +266,96 @@ it.effect("ignores metadata that names another issuer", () =>
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect("validates the response issuer before exchanging an authorization code", () =>
+  Effect.gen(function* () {
+    for (const options of [
+      { supported: undefined, issuerPath: "" },
+      { supported: false, issuerPath: "" },
+      { supported: true, issuerPath: "" },
+      {
+        supported: true,
+        issuerPath: "/oauth2/",
+        metadataPath: "/.well-known/oauth-authorization-server/oauth2",
+      },
+    ]) {
+      const mock = yield* oauthServer({
+        ...(options.supported === undefined ? {} : { responseIssuerSupported: options.supported }),
+        ...(options.issuerPath ? { issuerPath: options.issuerPath } : {}),
+        ...(options.metadataPath ? { metadataPath: options.metadataPath } : {}),
+      });
+      const expectedIssuer = `${mock.base}${options.issuerPath}`;
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      const server: ResolvedMcpServer = {
+        name: "issuer",
+        transport: { type: "http", url: mock.url, headers: [] },
+      };
+      const callback = approve((yield* oauth.start(server)).authorizationUrl);
+      const duplicateState = new URL(callback);
+      duplicateState.searchParams.append("state", "extra");
+      assert.include(
+        (yield* Effect.flip(oauth.complete(server, duplicateState.toString()))).detail,
+        "isn't from this sign-in",
+      );
+      const duplicateCode = new URL(callback);
+      duplicateCode.searchParams.set("iss", expectedIssuer);
+      duplicateCode.searchParams.append("code", "other");
+      assert.include(
+        (yield* Effect.flip(oauth.complete(server, duplicateCode.toString()))).detail,
+        "isn't from this sign-in",
+      );
+      for (const malformed of ["code-and-error", "fragment", "credentials"]) {
+        const invalid = new URL(callback);
+        invalid.searchParams.set("iss", expectedIssuer);
+        if (malformed === "code-and-error") invalid.searchParams.set("error", "access_denied");
+        if (malformed === "fragment") invalid.hash = "unexpected";
+        if (malformed === "credentials") invalid.username = "unexpected";
+        assert.include(
+          (yield* Effect.flip(oauth.complete(server, invalid.toString()))).detail,
+          "isn't from this sign-in",
+        );
+        assert.deepStrictEqual(mock.grants, []);
+      }
+      for (const issuers of [
+        ["https://wrong.example"],
+        [expectedIssuer.endsWith("/") ? expectedIssuer.slice(0, -1) : `${expectedIssuer}/`],
+        [expectedIssuer, expectedIssuer],
+      ]) {
+        const invalid = new URL(callback);
+        for (const issuer of issuers) invalid.searchParams.append("iss", issuer);
+        const error = yield* Effect.flip(oauth.complete(server, invalid.toString()));
+        assert.include(error.detail, "issuer");
+        assert.deepStrictEqual(mock.grants, []);
+      }
+      if (options.supported === true) {
+        const error = yield* Effect.flip(oauth.complete(server, callback.toString()));
+        assert.include(error.detail, "issuer");
+        assert.deepStrictEqual(mock.grants, []);
+        const denied = new URL(callback);
+        denied.searchParams.delete("code");
+        denied.searchParams.set("error", "access_denied");
+        assert.include(
+          (yield* Effect.flip(oauth.complete(server, denied.toString()))).detail,
+          "issuer",
+        );
+        denied.searchParams.set("iss", expectedIssuer);
+        assert.include(
+          (yield* Effect.flip(oauth.complete(server, denied.toString()))).detail,
+          "was declined",
+        );
+        assert.deepStrictEqual(mock.grants, []);
+      } else {
+        yield* oauth.complete(server, callback.toString());
+        assert.deepStrictEqual(mock.grants, ["authorization_code"]);
+        yield* oauth.signOut(server);
+      }
+      const valid = approve((yield* oauth.start(server)).authorizationUrl);
+      valid.searchParams.set("iss", expectedIssuer);
+      yield* oauth.complete(server, valid.toString());
+      assert.strictEqual(yield* oauth.status(server), "signedIn");
+    }
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect("refreshes a Basic-only client with Basic, and a new client ID needs a new sign-in", () =>
   Effect.gen(function* () {
     const mock = yield* oauthServer({ basicOnly: true });
@@ -405,14 +506,33 @@ it.effect("keeps one grant per server address, even when two share a name", () =
 
 it.effect("finds metadata under an issuer's path and in a sign-in challenge", () =>
   Effect.gen(function* () {
-    for (const discovery of ["oidc-appended", "challenge"] as const) {
-      const mock = yield* oauthServer({ discovery });
+    for (const options of [
+      { discovery: "oidc-appended" },
+      { discovery: "challenge" },
+      {
+        issuerPath: "/oauth2/",
+        metadataPath: "/.well-known/oauth-authorization-server/oauth2",
+      },
+      {
+        issuerPath: "/oauth2/",
+        metadataPath: "/.well-known/openid-configuration/oauth2",
+      },
+      {
+        issuerPath: "/oauth2/",
+        metadataPath: "/oauth2/.well-known/openid-configuration",
+      },
+      {
+        issuerPath: "/tenant/team%2Fname/",
+        metadataPath: "/tenant/team%2Fname/.well-known/openid-configuration",
+      },
+    ] as const) {
+      const mock = yield* oauthServer(options);
       const oauth = yield* McpClientOAuth.McpClientOAuth;
       const server: ResolvedMcpServer = {
-        name: `found-${discovery}`,
+        name: "found",
         transport: { type: "http", url: mock.url, headers: [] },
       };
-      assert.strictEqual(yield* oauth.status(server), "signedOut", discovery);
+      assert.strictEqual(yield* oauth.status(server), "signedOut", JSON.stringify(options));
     }
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

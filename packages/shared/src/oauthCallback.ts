@@ -27,8 +27,57 @@ export function oauthCallbackUrl(value: string, redirectUri: string, state: stri
   return callback;
 }
 
+export const MCP_SIGN_IN_TIMEOUT_MS = 10 * 60_000;
+
 /** A URL copied from an address bar, which can hide its `http://`. Throws if it isn't one. */
 export function pastedUrl(value: string, protocol = "http:") {
   const pasted = value.trim();
   return new URL(/^[a-z][a-z\d+.-]*:\/\//iu.test(pasted) ? pasted : `${protocol}//${pasted}`);
+}
+
+export function loopbackAuthorizationRequest(value: string) {
+  const url = new URL(value);
+  if (
+    value.length > 16_384 ||
+    !(url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1")) ||
+    url.username ||
+    url.password ||
+    url.hash
+  )
+    throw new Error("Invalid OAuth sign-in request.");
+  const single = (key: string) => {
+    const values = url.searchParams.getAll(key);
+    if (values.length !== 1 || !values[0]) throw new Error("Invalid OAuth sign-in request.");
+    return values[0];
+  };
+  const redirectUri = single("redirect_uri");
+  const redirect = new URL(redirectUri);
+  const state = single("state");
+  if (
+    redirect.protocol !== "http:" ||
+    redirect.hostname !== "127.0.0.1" ||
+    !redirect.port ||
+    Number(redirect.port) < 1024 ||
+    redirect.username ||
+    redirect.password ||
+    redirect.search ||
+    redirect.hash ||
+    state.length < 16 ||
+    state.length > 512 ||
+    single("response_type") !== "code" ||
+    single("code_challenge_method") !== "S256" ||
+    !/^[\w-]{43}$/u.test(single("code_challenge"))
+  )
+    throw new Error("Invalid OAuth sign-in request.");
+  single("client_id");
+  return { authorizationUrl: url.toString(), redirectUri, state };
+}
+
+export function isLoopbackAuthorizationRequest(value: string) {
+  try {
+    loopbackAuthorizationRequest(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
