@@ -76,7 +76,7 @@ const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 export interface AcpRegistryAdapterV2Options {
   readonly driverKind?: ProviderDriverKind;
   readonly normalizeCommands?: typeof normalizeAcpRegistryCommands;
-  readonly rewriteUserText?: AcpAdapterV2Flavor["rewriteUserText"];
+  readonly prepareUserMessage?: AcpAdapterV2Flavor["prepareUserMessage"];
   readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]["instanceId"];
   readonly settings: AcpRegistrySettings;
   readonly environment: NodeJS.ProcessEnv;
@@ -270,7 +270,9 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     copilotRouting !== undefined || prefersHttpMcpTransport(options.settings);
   const flavor: AcpAdapterV2Flavor = {
     driver: options.driverKind ?? ACP_REGISTRY_PROVIDER,
-    ...(options.rewriteUserText === undefined ? {} : { rewriteUserText: options.rewriteUserText }),
+    ...(options.prepareUserMessage === undefined
+      ? {}
+      : { prepareUserMessage: options.prepareUserMessage }),
     // Cancelling a Copilot prompt also kills the background agents it started.
     capabilities: isCopilot
       ? {
@@ -452,7 +454,7 @@ export type AcpRegistryAdapterV2DriverEnv =
 export const makeAcpRegistryAdapterV2Driver = (
   options: Pick<
     AcpRegistryAdapterV2Options,
-    "driverKind" | "normalizeCommands" | "rewriteUserText"
+    "driverKind" | "normalizeCommands" | "prepareUserMessage"
   >,
 ): ProviderAdapterDriver<AcpRegistrySettings, AcpRegistryAdapterV2DriverEnv> => ({
   driverKind: options.driverKind ?? ACP_REGISTRY_PROVIDER,

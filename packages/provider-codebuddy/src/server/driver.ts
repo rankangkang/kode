@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { CodeBuddySettings } from "../settings.ts";
-import { makeCodeBuddySkillRewriter, normalizeCodeBuddyCommands } from "./skills.ts";
+import { makeCodeBuddySkillPreparation, normalizeCodeBuddyCommands } from "./skills.ts";
 
 const DRIVER_KIND = ProviderDriverKind.make("codebuddy");
 const decodeSettings = Schema.decodeSync(CodeBuddySettings);
@@ -46,7 +46,7 @@ export const CodeBuddyDriver: ProviderDriver<CodeBuddySettings, CodeBuddyDriverE
         detail: "CodeBuddy requires the ACP workspace catalog service.",
       });
     }
-    const rewriteUserText = yield* makeCodeBuddySkillRewriter(input.instanceId).pipe(
+    const prepareUserMessage = yield* makeCodeBuddySkillPreparation(input.instanceId).pipe(
       Effect.provideService(
         AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
         coordinator.value,
@@ -56,7 +56,7 @@ export const CodeBuddyDriver: ProviderDriver<CodeBuddySettings, CodeBuddyDriverE
       driverKind: DRIVER_KIND,
       metadata: CodeBuddyDriver.metadata,
       normalizeCommands: normalizeCodeBuddyCommands,
-      rewriteUserText,
+      prepareUserMessage,
     }).create({
       ...input,
       config: decodeAcpSettings({

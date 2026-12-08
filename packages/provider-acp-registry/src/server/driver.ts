@@ -648,7 +648,7 @@ export type AcpRegistryDriverEnv =
   | ProviderHost.ProviderHost;
 
 export const makeAcpRegistryDriver = (
-  options: Pick<AcpRegistryAdapterV2Options, "normalizeCommands" | "rewriteUserText"> & {
+  options: Pick<AcpRegistryAdapterV2Options, "normalizeCommands" | "prepareUserMessage"> & {
     readonly driverKind: ProviderDriverKind;
     readonly metadata: ProviderDriverMetadata;
   },

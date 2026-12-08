@@ -478,13 +478,16 @@ export interface AcpAdapterV2Flavor {
   ) => Effect.Effect<AcpPromptOutcomeCheck>;
   readonly requiresSignIn?: (cause: unknown) => boolean;
   /**
-   * Runs before attachment paths, T3 instructions and native slash-command detection,
-   * so a rewrite can turn the user's text into a native command.
+   * Runs before attachment paths, T3 instructions and native slash-command detection.
    */
-  readonly rewriteUserText?: (
+  readonly prepareUserMessage?: (
     text: string,
     turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
-  ) => Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner>;
+  ) => Effect.Effect<
+    { readonly text: string; readonly content: ReadonlyArray<EffectAcpSchema.ContentBlock> },
+    never,
+    ChildProcessSpawner.ChildProcessSpawner
+  >;
   readonly driver: ProviderDriverKind;
   readonly capabilities: OrchestrationV2ProviderCapabilities;
   readonly supportsNativeGoals?: Effect.Effect<boolean>;
@@ -11029,17 +11032,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
             ...(toolExposure === undefined ? {} : { toolExposure }),
           } satisfies T3AcpInstructionState;
-          const userText =
-            flavor.rewriteUserText === undefined
-              ? turnInput.message.text
+          const userMessage =
+            flavor.prepareUserMessage === undefined
+              ? { text: turnInput.message.text, content: [] }
               : yield* flavor
-                  .rewriteUserText(turnInput.message.text, turnInput)
+                  .prepareUserMessage(turnInput.message.text, turnInput)
                   .pipe(
                     Effect.provideService(
                       ChildProcessSpawner.ChildProcessSpawner,
                       childProcessSpawner,
                     ),
                   );
+          const userText = userMessage.text;
           const messageText = yield* providerMessageTextWithAttachmentPaths({
             text: userText,
             attachments: turnInput.message.attachments,
@@ -11085,7 +11089,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const promptText = flavor.buildAttachmentPrompt ? trimMessageText(text) : text;
           const prompt: Array<EffectAcpSchema.ContentBlock> =
             promptText.length > 0 ? [{ type: "text", text: promptText }] : [];
-          prompt.push(...attachmentBlocks);
+          prompt.push(...userMessage.content, ...attachmentBlocks);
           if (prompt.length === 0) {
             return yield* new ProviderAdapter.ProviderAdapterProtocolError({
               driver,

@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 
-import { makeCodeBuddySkillRewriter, normalizeCodeBuddyCommands } from "./skills.ts";
+import { makeCodeBuddySkillPreparation, normalizeCodeBuddyCommands } from "./skills.ts";
 
 describe("CodeBuddy skills", () => {
   it("recognizes CodeBuddy's advertised skills without changing generic ACP classification", () => {
@@ -71,26 +71,64 @@ describe("CodeBuddy skills", () => {
         skills: [skill],
         slashCommands: [],
       });
-      const rewrite = yield* makeCodeBuddySkillRewriter(instanceId);
-      expect(yield* rewrite("Price $5", { runtimePolicy: { cwd } })).toBe("Price $5");
-      const pending = yield* rewrite("$project-review --fix $5", {
+      const prepare = yield* makeCodeBuddySkillPreparation(instanceId);
+      expect(yield* prepare("Price $5", { runtimePolicy: { cwd } })).toEqual({
+        text: "Price $5",
+        content: [],
+      });
+      const pending = yield* prepare("$project-review --fix $5", {
         runtimePolicy: { cwd },
       }).pipe(Effect.forkChild);
       yield* coordinator.publishAvailableCommands(instanceId, cwd, {
         skills: [skill],
         slashCommands: [],
       });
-      expect(yield* Fiber.join(pending)).toBe("/project-review --fix $5");
+      expect(yield* Fiber.join(pending)).toEqual({ text: "/project-review --fix $5", content: [] });
+
+      yield* coordinator.publishAvailableCommands(instanceId, cwd, {
+        skills: [skill, { name: "plugin:scan", path: "acp://skill/plugin%3Ascan", enabled: true }],
+        slashCommands: [],
+      });
+      const pluginSelection = {
+        type: "resource_link",
+        name: "plugin:scan",
+        uri: "skill://plugin%3Ascan",
+        _meta: { skillName: "plugin:scan", autoAttached: true },
+      };
+      expect(
+        yield* prepare("Use $project-review and $plugin:scan with $HOME", {
+          runtimePolicy: { cwd },
+        }),
+      ).toEqual({
+        text: "Use /project-review and /plugin:scan with $HOME",
+        content: [
+          {
+            type: "resource_link",
+            name: "project-review",
+            uri: "skill://project-review",
+            _meta: { skillName: "project-review", autoAttached: true },
+          },
+          pluginSelection,
+        ],
+      });
+      expect(
+        yield* prepare("$project-review --fix $plugin:scan $plugin:scan", {
+          runtimePolicy: { cwd },
+        }),
+      ).toEqual({
+        text: "/project-review --fix /plugin:scan /plugin:scan",
+        content: [pluginSelection],
+      });
 
       yield* coordinator.publishAvailableCommands(instanceId, cwd, {
         skills: [],
         slashCommands: [],
       });
-      const removed = yield* rewrite("$project-review", { runtimePolicy: { cwd } }).pipe(
+      const removed = yield* prepare("$project-review", { runtimePolicy: { cwd } }).pipe(
         Effect.forkChild,
       );
       yield* TestClock.adjust("5 seconds");
-      expect(yield* Fiber.join(removed)).toBe("$project-review");
+      expect(yield* Fiber.join(removed)).toEqual({ text: "$project-review", content: [] });
     }).pipe(Effect.provide(AcpRegistryRuntimeCoordinator.layer)),
   );
 });

@@ -689,8 +689,8 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
       driver: ACP_TEST_DRIVER,
       capabilities: AcpProviderCapabilitiesV2,
       supportsCompaction: true,
-      rewriteUserText: (text) =>
-        prepareAttachments ? Effect.succeed(text) : prepare.pipe(Effect.as(text)),
+      prepareUserMessage: (text) =>
+        (prepareAttachments ? Effect.void : prepare).pipe(Effect.as({ text, content: [] })),
       ...(prepareAttachments
         ? {
             buildAttachmentPrompt: () => prepare.pipe(Effect.as([])),
@@ -2316,6 +2316,11 @@ describe("AcpAdapterV2", () => {
         const protocolEvents = yield* Queue.unbounded<EffectAcpProtocol.AcpProtocolLogEvent>();
         const instanceId = ProviderInstanceId.make("acp-test-instruction-transitions");
         const threadId = ThreadId.make("thread-acp-instruction-transitions");
+        const selectedContext = {
+          type: "resource_link" as const,
+          name: "requested-context",
+          uri: "test://requested-context",
+        };
         yield* (yield* McpProviderSessions.McpProviderSessions).set({
           environmentId: EnvironmentId.make("environment-acp-instruction-transitions"),
           threadId,
@@ -2330,6 +2335,12 @@ describe("AcpAdapterV2", () => {
           flavor: {
             driver: ACP_TEST_DRIVER,
             capabilities: AcpProviderCapabilitiesV2,
+            prepareUserMessage: (text) =>
+              Effect.succeed(
+                text === "  $repro-skill"
+                  ? { text: "  /repro-skill", content: [selectedContext] }
+                  : { text, content: [] },
+              ),
             makeRuntime: makeMockRuntime({
               childProcessSpawner,
               mockAgentPath,
@@ -2402,6 +2413,7 @@ describe("AcpAdapterV2", () => {
                 modeSets,
                 prompt: promptBlocks.map((block) => block.text).join("\n"),
                 textBlockCount: promptBlocks.length,
+                content: rawProtocolRequestParam(event, "prompt"),
               };
             }
           }
@@ -2411,10 +2423,14 @@ describe("AcpAdapterV2", () => {
         assert.isTrue(command.prompt.startsWith("/compact"));
         assert.notInclude(command.prompt, "<t3_code_instructions>");
         assert.equal(command.textBlockCount, 1);
-        const whitespaceCommand = yield* runTurn(1, defaultPolicy, "  /repro-skill");
+        const whitespaceCommand = yield* runTurn(1, defaultPolicy, "  $repro-skill");
         assert.equal(whitespaceCommand.prompt, "  /repro-skill");
         assert.equal(whitespaceCommand.textBlockCount, 1);
         assert.notInclude(whitespaceCommand.prompt, "<t3_code_instructions>");
+        assert.deepEqual(whitespaceCommand.content, [
+          { type: "text", text: "  /repro-skill" },
+          selectedContext,
+        ]);
         const firstDefault = yield* runTurn(2, defaultPolicy, "First default request.");
         assert.equal(firstDefault.textBlockCount, 2);
         assert.include(firstDefault.prompt, "T3 Code interaction mode: Default");
