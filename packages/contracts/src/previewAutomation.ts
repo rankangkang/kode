@@ -158,6 +158,10 @@ export type PreviewAutomationDialogInput = typeof PreviewAutomationDialogInput.T
 
 export const PreviewAutomationOpenInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
+  runtime: Schema.optional(Schema.Literals(["server", "desktop"])).annotate({
+    description:
+      "Default server. desktop requests a new native tab on the user's device, with thread-scoped consent. Omit tabId and profileId; the device uses its default browser profile.",
+  }),
   url: Schema.optional(BoundedUrl).annotate({
     description: `First page URL. ${URL_GUIDANCE} Omit to open a blank tab.`,
   }),
@@ -184,6 +188,12 @@ export const PreviewAutomationOpenInput = Schema.Struct({
     (input) =>
       !(input.tabId !== undefined && input.reuseExistingTab === false) ||
       "tabId cannot be combined with reuseExistingTab=false.",
+  ),
+  Schema.makeFilter(
+    (input) =>
+      input.runtime !== "desktop" ||
+      (input.tabId === undefined && input.profileId === undefined) ||
+      "A new desktop tab uses the device's default profile. Omit tabId and profileId.",
   ),
 );
 export type PreviewAutomationOpenInput = typeof PreviewAutomationOpenInput.Type;

@@ -77,6 +77,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.projectsWatchFile
   | typeof WS_METHODS.serverGetDatabaseStorage
   | typeof WS_METHODS.subscribeTerminalMetadata
+  | typeof WS_METHODS.subscribeBrowserOpenRequests
   | typeof WS_METHODS.subscribePreviewEvents
   | typeof WS_METHODS.subscribeHtmlPreviewTheme
   | typeof WS_METHODS.subscribeDiscoveredLocalServers

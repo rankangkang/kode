@@ -1,3 +1,4 @@
+import { BrowserOpenRequest, BrowserOpenAnswerInput, BrowserOpenRequestError } from "./preview.ts";
 import {
   EditorRequestError,
   ReaderDocumentInput,
@@ -639,6 +640,8 @@ export const WS_METHODS = {
   terminalClose: "terminal.close",
 
   previewOpen: "preview.open",
+  previewAnswerBrowserOpen: "preview.answerBrowserOpen",
+  subscribeBrowserOpenRequests: "subscribeBrowserOpenRequests",
   previewResize: "preview.resize",
   previewAdjust: "preview.adjust",
   previewClose: "preview.close",
@@ -2262,6 +2265,19 @@ const WsTerminalCloseRpc = Rpc.make(WS_METHODS.terminalClose, {
   error: Schema.Union([TerminalError, EnvironmentAuthorizationError]),
 });
 
+const WsPreviewAnswerBrowserOpenRpc = Rpc.make(WS_METHODS.previewAnswerBrowserOpen, {
+  payload: BrowserOpenAnswerInput,
+  success: Schema.NullOr(PreviewSessionSnapshot),
+  error: Schema.Union([BrowserOpenRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsSubscribeBrowserOpenRequestsRpc = Rpc.make(WS_METHODS.subscribeBrowserOpenRequests, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(BrowserOpenRequest),
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsPreviewOpenRpc = Rpc.make(WS_METHODS.previewOpen, {
   payload: PreviewOpenInput,
   success: PreviewSessionSnapshot,
@@ -3019,6 +3035,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsTerminalCloseRpc,
   WsSubscribeTerminalMetadataRpc,
   WsPreviewOpenRpc,
+  WsPreviewAnswerBrowserOpenRpc,
+  WsSubscribeBrowserOpenRequestsRpc,
   WsPreviewResizeRpc,
   WsPreviewAdjustRpc,
   WsPreviewCloseRpc,

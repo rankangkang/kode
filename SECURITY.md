@@ -81,6 +81,12 @@ confidentiality; the proof key remains with the client.
 9. **Filesystem writes escaping workspace path rules.** Reads are separate:
    `filesystem:read` intentionally covers the whole OS account.
 
+Native browser access belongs to the client device. A remote agent can request a tab, but opening
+it and sharing the device's browser profile requires that device's thread grant. The desktop
+checks this locally before mounting a new requested page; approving or forging a server-side
+request record alone cannot grant access. Pausing sharing stops new opens and automation while
+preserving already opened pages.
+
 ## Intended, not vulnerabilities
 
 - A full-scope session gives a shell. Leaking its token is serious, but the bug

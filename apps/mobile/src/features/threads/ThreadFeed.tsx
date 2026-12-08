@@ -1,3 +1,4 @@
+import { BrowserOpenRequestCard } from "./BrowserOpenRequestCard";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -274,6 +275,7 @@ import {
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
   isSecretRequestActivityGroup,
+  isBrowserOpenRequestActivityGroup,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
   type WorkRowCopyCoordinator,
@@ -2333,6 +2335,14 @@ function renderFeedEntry(
       />
     );
   }
+
+  if (entry.type === "activity-group" && isBrowserOpenRequestActivityGroup(entry))
+    return (
+      <BrowserOpenRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+      />
+    );
 
   if (entry.type === "activity-group" && isSecretRequestActivityGroup(entry)) {
     return (

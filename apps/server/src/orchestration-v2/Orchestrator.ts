@@ -775,6 +775,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.completion-delivery.dispose":
     case "thread.created.record":
       return command.parentThreadId;
+    case "browser_open_request.record":
     case "secret_request.record":
     case "link_request.record":
     case "handoff_request.record":
@@ -6879,7 +6880,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  const dismissPendingSecretRequests = Effect.fn("Orchestrator.dismissPendingSecretRequests")(
+  const dismissPendingUserRequests = Effect.fn("Orchestrator.dismissPendingUserRequests")(
     function* (input: {
       readonly command: Extract<
         OrchestrationV2Command,
@@ -6891,14 +6892,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }) {
       const pending = yield* projectionStore
         .getThreadRecords(input.command.threadId, ["turnItems"], {
-          turnItemTypes: ["secret_request"],
+          turnItemTypes: ["secret_request", "browser_open_request"],
           turnItemRunId: input.run.id,
-          turnItemStatuses: ["waiting"],
+          turnItemStatuses: ["waiting", "running"],
         })
         .pipe(mapDispatchError(input.command));
       const emitEvent = emit(input.events, input.command);
       for (const item of pending.turnItems) {
-        if (item.type !== "secret_request" || item.secretStatus !== "pending") continue;
+        if (item.type !== "secret_request" && item.type !== "browser_open_request") continue;
+        if (
+          item.type === "secret_request"
+            ? item.secretStatus !== "pending"
+            : item.browserStatus !== "pending" && item.browserStatus !== "opening"
+        )
+          continue;
+        const cancelled =
+          item.type === "secret_request"
+            ? { ...item, secretStatus: "cancelled" as const }
+            : { ...item, browserStatus: "cancelled" as const };
         yield* emitEvent({
           type: "turn-item.updated",
           threadId: input.command.threadId,
@@ -6907,9 +6918,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           providerInstanceId: input.run.providerInstanceId,
           occurredAt: input.now,
           payload: {
-            ...item,
+            ...cancelled,
             status: "cancelled",
-            secretStatus: "cancelled",
             completedAt: input.now,
             updatedAt: input.now,
           },
@@ -7231,7 +7241,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         input.createdBy === "user" &&
         input.scheduledTaskId === undefined
       ) {
-        yield* dismissPendingSecretRequests({
+        yield* dismissPendingUserRequests({
           command: input.command,
           events: input.events,
           run: targetRun,
@@ -7704,7 +7714,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
     }
-    yield* dismissPendingSecretRequests({
+    yield* dismissPendingUserRequests({
       command: input.command,
       events: input.events,
       run: targetRun,
@@ -12070,6 +12080,124 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchBrowserOpenRequestRecord = Effect.fn(
+    "orchestrationV2.dispatch.browserOpenRequestRecord",
+  )(function* (
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "browser_open_request.record" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const projection = yield* projectionStore
+      .getRunCardRecords(command.threadId, command.runId, command.nodeId, "browser_open_request")
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    const fail = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const run = projection.runs.find((candidate) => candidate.id === command.runId);
+    const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
+    if (
+      existing !== undefined &&
+      (existing.type !== "browser_open_request" || existing.runId !== command.runId)
+    ) {
+      return yield* fail(
+        `Turn item ${command.turnItemId} is not a browser request of run ${command.runId}.`,
+      );
+    }
+    // A finished card stays finished, including when a connection completes after Stop.
+    if (
+      existing !== undefined &&
+      !(
+        (existing.browserStatus === "pending" && existing.status === "waiting") ||
+        (existing.browserStatus === "opening" && existing.status === "running")
+      )
+    ) {
+      if (
+        command.browserStatus !== "cancelled" &&
+        command.browserStatus !== existing.browserStatus
+      ) {
+        return yield* fail("This browser request was already answered.");
+      }
+      return;
+    }
+    if (existing !== undefined && command.browserStatus === "pending") return;
+    if (
+      existing?.browserStatus === "opening" &&
+      (command.browserStatus === "opening" || command.browserStatus === "declined")
+    )
+      return yield* fail("This browser request was already answered.");
+    if (run === undefined) return yield* fail(`Run ${command.runId} does not exist.`);
+    // Only a new card must sit on the run's current root: a steering restart can replace it.
+    if (existing === undefined && run.rootNodeId !== command.nodeId) {
+      return yield* fail(`Node ${command.nodeId} is not the root of run ${command.runId}.`);
+    }
+    if (
+      (command.browserStatus === "pending" ||
+        command.browserStatus === "opening" ||
+        command.browserStatus === "opened") &&
+      (!isActiveRun(run) || run.rootNodeId !== command.nodeId)
+    ) {
+      return yield* fail("The agent no longer owns this browser request.");
+    }
+    const nodeId = existing?.nodeId ?? command.nodeId;
+    const now = yield* DateTime.now;
+    const pending = command.browserStatus === "pending";
+    const opening = command.browserStatus === "opening";
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "turn-item.updated",
+      threadId: command.threadId,
+      runId: command.runId,
+      ...(nodeId === null ? {} : { nodeId }),
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        id: command.turnItemId,
+        threadId: command.threadId,
+        runId: command.runId,
+        nodeId,
+        providerThreadId: existing?.providerThreadId ?? run.providerThreadId,
+        providerTurnId:
+          existing === undefined
+            ? (providerTurnForRun(projection, run)?.id ?? null)
+            : existing.providerTurnId,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+        status: pending
+          ? "waiting"
+          : opening
+            ? "running"
+            : command.browserStatus === "opened"
+              ? "completed"
+              : command.browserStatus === "failed"
+                ? "failed"
+                : "cancelled",
+        title: "Open a browser tab on this device",
+        startedAt: existing?.startedAt ?? now,
+        completedAt: pending || opening ? null : now,
+        updatedAt: now,
+        type: "browser_open_request",
+        ...(command.url === undefined ? {} : { url: command.url }),
+        browserStatus: command.browserStatus,
+        ...(command.failureReason === undefined ? {} : { failureReason: command.failureReason }),
+        ...(command.hostId === undefined ? {} : { hostId: command.hostId }),
+        ...(command.hostLabel === undefined ? {} : { hostLabel: command.hostLabel }),
+        ...(command.tabId === undefined ? {} : { tabId: command.tabId }),
+      },
+    });
+  });
+
   /** Records or updates the card for a move an agent asked the user to make. */
   const dispatchHandoffRequestRecord = Effect.fn("orchestrationV2.dispatch.handoffRequestRecord")(
     function* (
@@ -15104,7 +15232,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           })
       ).pipe(
         Effect.andThen(
-          dismissPendingSecretRequests({
+          dismissPendingUserRequests({
             command,
             events,
             run,
@@ -17638,6 +17766,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "secret_request.record":
         yield* dispatchSecretRequestRecord(command, events);
+        break;
+      case "browser_open_request.record":
+        yield* dispatchBrowserOpenRequestRecord(command, events);
         break;
       case "handoff_request.record":
         yield* dispatchHandoffRequestRecord(command, events);

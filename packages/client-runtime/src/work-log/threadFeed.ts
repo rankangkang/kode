@@ -448,6 +448,13 @@ export function isContextHandoffActivityGroup(entry: ThreadFeedActivityGroup): b
   );
 }
 
+export function isBrowserOpenRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
+  return (
+    entry.activities.length === 1 &&
+    entry.activities[0]?.projectedItem.item.type === "browser_open_request"
+  );
+}
+
 export function isSecretRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return (
     entry.activities.length === 1 &&
@@ -516,6 +523,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "thread_created" ||
     item.type === "system_notice" ||
     item.type === "proposed_plan" ||
+    item.type === "browser_open_request" ||
     item.type === "secret_request" ||
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
@@ -645,6 +653,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "message";
     case "handoff_request":
       return "computer";
+    case "browser_open_request":
     case "link_request":
       return "globe";
   }
@@ -721,6 +730,8 @@ function itemSummary(
       return resolve(msg("Thread forked"));
     case "thread_created":
       return resolve(msg("Thread created"));
+    case "browser_open_request":
+      return resolve(msg("Open a browser tab on this device"));
     case "secret_request":
       return item.label;
     case "feedback_request":
@@ -806,6 +817,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
       return item.reason || null;
     case "feedback_request":
       return item.preview.subject;
+    case "browser_open_request":
+      return item.url ?? null;
     case "handoff_request":
       return item.acceptedLabel ?? item.label ?? null;
     case "subagent":

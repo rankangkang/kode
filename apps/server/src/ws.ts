@@ -1,3 +1,4 @@
+import * as BrowserOpenRequests from "./preview/BrowserOpenRequests.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -2173,6 +2174,7 @@ export const layerWsRpc = (
         threadManagement.getThreadShell,
       );
       const previewManager = yield* PreviewManager.PreviewManager;
+      const browserOpenRequests = yield* BrowserOpenRequests.BrowserOpenRequests;
       const portDiscovery = yield* PortScanner.PortDiscovery;
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -4425,6 +4427,8 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
+        [WS_METHODS.previewAnswerBrowserOpen]: (input) => browserOpenRequests.answer(input),
+        [WS_METHODS.subscribeBrowserOpenRequests]: (_input) => browserOpenRequests.requests,
         [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
         [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
         [WS_METHODS.previewClose]: (input) => previewManager.close(input),
@@ -4785,7 +4789,7 @@ export const layerWsRpc = (
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),
-  );
+  ).pipe(Layer.provide(BrowserOpenRequests.layerWithDesktop));
 
 // Default socket-level Defect frames end every pending client request.
 export const WS_RPC_SERVER_OPTIONS = {

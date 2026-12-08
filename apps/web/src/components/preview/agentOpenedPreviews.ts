@@ -42,7 +42,7 @@ import { environmentServerConfigsAtom } from "../../state/server";
  * Shows browsers an agent or another client revealed for a thread: floating
  * over chat, or focusing an existing panel tab when the reveal is forced.
  */
-export function revealServerTabs(
+export function revealPreviewTabs(
   threadRef: ScopedThreadRef,
   sessions: ReadonlyArray<PreviewSessionSnapshot>,
   options: { readonly autoShowFloatingPreview: boolean },
@@ -75,11 +75,7 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
   useRightPanelStore.getState().reconcileBrowserSurfaces(
     threadRef,
     sessions.map((session) => session.tabId),
-    new Set(
-      sessions
-        .filter((session) => session.runtime === "server" && session.reveal === false)
-        .map((session) => session.tabId),
-    ),
+    new Set(sessions.filter((session) => session.reveal === false).map((session) => session.tabId)),
   );
   const miniPlayer = usePreviewMiniPlayerStore.getState();
   const source = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
@@ -87,22 +83,24 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
 }
 
 /**
- * Server tabs that are new, or carry a new reveal request, since `previous`.
+ * New server tabs, or tabs with a new reveal request, since `previous`.
  * Nothing is fresh until the first list has loaded: that list is the baseline,
  * so a reload never reopens previews the user dismissed. A tab this client was
  * closing comes back without a reveal if the close fails.
  */
-function freshlyRevealedServerTabs(
+function freshlyRevealedPreviewTabs(
   previous: ThreadPreviewState,
   next: ThreadPreviewState,
 ): ReadonlyArray<PreviewSessionSnapshot> {
   if (!previous.listLoaded || previous.sessions === next.sessions) return [];
   return Object.values(next.sessions).filter((session) => {
-    if (session.runtime !== "server" || session.reveal !== true) return false;
+    if (session.reveal !== true) return false;
     if (previous.suppressedTabIds.has(session.tabId)) return false;
     const before = previous.sessions[session.tabId];
     const requested = session.revealRequest;
-    return requested ? before?.revealRequest?.id !== requested.id : before === undefined;
+    return requested
+      ? before?.revealRequest?.id !== requested.id
+      : session.runtime === "server" && before === undefined;
   });
 }
 
@@ -113,9 +111,9 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
     const before = previous;
     previous = next;
     // Reveals run first so a revealed tab floats before it gains a panel tab.
-    const revealed = freshlyRevealedServerTabs(before, next);
+    const revealed = freshlyRevealedPreviewTabs(before, next);
     if (revealed.length > 0) {
-      revealServerTabs(threadRef, revealed, {
+      revealPreviewTabs(threadRef, revealed, {
         autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
       });
     }

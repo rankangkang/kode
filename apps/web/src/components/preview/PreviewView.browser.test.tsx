@@ -44,6 +44,16 @@ const mocks = vi.hoisted(() => ({
   captureScreenshot: vi.fn(),
   stopBrowserRecording: vi.fn(),
   readArtifact: vi.fn(async (_path: string) => new Uint8Array([1, 2, 3])),
+  sharingEnabled: false,
+  remoteSharing: vi.fn(async (input: { enabled?: boolean }) => {
+    if (input.enabled !== undefined) mocks.sharingEnabled = input.enabled;
+    return {
+      enabled: mocks.sharingEnabled,
+      previouslyShared: true,
+      hostId: "this-device",
+      hostName: "Test laptop",
+    };
+  }),
 }));
 
 const STUB_BROWSER_DEFAULTS = {
@@ -59,6 +69,8 @@ const STUB_BROWSER_DEFAULTS = {
 vi.mock(import("./previewBridge"), async (original) => ({
   ...(await original()),
   previewBridge: {
+    remoteSharing: mocks.remoteSharing,
+    onStateChange: () => () => {},
     navigate: mocks.navigate,
     pickElement: mocks.pickElement,
     captureScreenshot: mocks.captureScreenshot,
@@ -96,6 +108,11 @@ vi.mock(import("~/state/session"), async (original) => ({
   readPreparedConnection: mocks.readPreparedConnection as never,
   readEnvironmentScope: mocks.readEnvironmentScope,
   useEnvironmentScope: mocks.readEnvironmentScope,
+  usePreparedConnection: () =>
+    ({
+      _tag: "Some",
+      value: { descriptor: { capabilities: { desktopBrowserRelay: true } } },
+    }) as never,
 }));
 vi.mock(import("~/browser/browserDefaults"), async (original) => ({
   ...(await original()),
@@ -228,6 +245,7 @@ function view(onSendAnnotation?: ComponentProps<typeof PreviewView>["onSendAnnot
 function setup() {
   vi.clearAllMocks();
   mocks.readEnvironmentScope.mockReset().mockReturnValue(true);
+  mocks.sharingEnabled = false;
   mocks.setAnnotationSendEnabled.mockReset().mockResolvedValue(undefined);
   mocks.pickElement.mockReset();
   mocks.pictureInPicture = false;
@@ -251,6 +269,26 @@ function setup() {
 }
 
 describe("PreviewView", () => {
+  it("keeps session access visible and revocable with no browser tabs", async () => {
+    setup();
+    mocks.showEmptyState = true;
+    mocks.sharingEnabled = true;
+    await using screen = await render(view());
+    await expect
+      .element(page.getByText("This device's browser is shared with agents"))
+      .toBeVisible();
+    await expect.element(page.getByText("New tabs use Default on Test laptop.")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Pause agent access" }));
+    await expect.element(page.getByText("Sharing this device's browser is paused")).toBeVisible();
+    expect(mocks.remoteSharing).toHaveBeenCalledWith({ ...TEST_THREAD_REF, enabled: false });
+    await userEvent.click(page.getByRole("button", { name: "Resume agent access" }));
+    await expect
+      .element(page.getByText("This device's browser is shared with agents"))
+      .toBeVisible();
+    expect(mocks.remoteSharing).toHaveBeenCalledWith({ ...TEST_THREAD_REF, enabled: true });
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(screen.container.querySelector("webview")).toBeNull();
+  });
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {
     const artifact =
       kind === "screenshot"

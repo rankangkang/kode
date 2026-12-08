@@ -57,4 +57,31 @@ describe("desktopTabLifetime", () => {
     await reacquired.ready;
     expect(createTab).toHaveBeenCalledTimes(2);
   });
+
+  it("retries a failed creation on reacquisition without closing or duplicating the tab", async () => {
+    vi.useFakeTimers();
+    createTab.mockRejectedValueOnce(new Error("Access paused")).mockResolvedValue(undefined);
+    const initial = acquireDesktopTab("tab_retry_native", undefined, {
+      hostId: "this-device",
+      enabled: false,
+    });
+    await expect(initial.ready).rejects.toThrow("Access paused");
+    initial.release();
+    const paused = acquireDesktopTab("tab_retry_native", undefined, {
+      hostId: "this-device",
+      enabled: false,
+    });
+    await expect(paused.ready).rejects.toThrow("Access paused");
+    expect(createTab).toHaveBeenCalledTimes(1);
+    paused.release();
+    const retried = acquireDesktopTab("tab_retry_native", undefined, {
+      hostId: "this-device",
+      enabled: true,
+    });
+    await retried.ready;
+    expect(createTab).toHaveBeenCalledTimes(2);
+    expect(closeTab).not.toHaveBeenCalled();
+    retried.release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
 });

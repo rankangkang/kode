@@ -87,6 +87,14 @@ channel; the agent and its context remain on the server. Local grant checks must
 including queued input. A closed connection ends its commands; reconnection never replays them or
 substitutes a server-rendered page. The desktop page survives revocation.
 
+Native open requests follow the same thread grant. The conversation records the request, while
+the desktop owns consent and the chosen browser profile. A request alone must not mount a webview:
+the main process checks the live grant before a newly requested native tab is created, and the
+renderer waits for that check before attaching its guest. The approved host owns the page; other
+desktops must not instantiate it. Revocation stops new opens and automation without closing pages.
+Consent and readiness are separate: a request completes only after its desktop control channel
+attaches. Connection failure keeps the approved tab so recovery cannot create a duplicate.
+
 This channel does not share a filesystem. Keep Playwright's local-file optimization disabled and
 leave downloads and popup windows with the desktop rather than applying server paths or silently
 extending a tab's grant to another window.

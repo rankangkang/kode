@@ -1,4 +1,5 @@
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
+import * as BrowserOpenRequests from "../preview/BrowserOpenRequests.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -101,6 +102,7 @@ const client = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 const layerTest = McpHttpServer.layerPreviewToolkit.pipe(
+  Layer.provide(Layer.mock(BrowserOpenRequests.BrowserOpenRequests)({})),
   Layer.provideMerge(Layer.mock(ServerBrowser.ServerBrowser)({ desktopAccess: () => undefined })),
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
