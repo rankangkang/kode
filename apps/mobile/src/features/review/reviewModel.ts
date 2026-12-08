@@ -11,15 +11,17 @@ import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
-export type ReviewSectionKind = "turn" | "working-tree" | "branch-range";
+export type ReviewSectionKind = "turn" | "working-tree" | "staged" | "unstaged" | "branch-range";
 export type ReviewGitSectionKind = Exclude<ReviewSectionKind, "turn">;
 type ReviewGitSource = ReviewDiffPreviewSource & { readonly kind: ReviewGitSectionKind };
 
-const CHANGES_SECTION_ID = "git:branch-range";
-const GIT_SECTION_KINDS = ["working-tree", "branch-range"] as const;
+const CHANGES_SECTION_ID = "git:working-tree";
+const GIT_SECTION_KINDS = ["working-tree", "staged", "unstaged", "branch-range"] as const;
 const GIT_PLACEHOLDER_TITLES = {
+  staged: msg("Staged"),
+  unstaged: msg("Unstaged"),
   "working-tree": msg({ context: "diff section: working tree" })`Uncommitted`,
-  "branch-range": msg({ context: "diff section: branch changes" })`Changes`,
+  "branch-range": msg({ context: "diff section: branch changes" })`Branch changes`,
 } as const satisfies Record<ReviewGitSectionKind, unknown>;
 const UNCOMMITTED_SUBTITLE = msg("Staged, unstaged, and untracked files");
 
@@ -76,6 +78,11 @@ export type ReviewRenderableRow = ReviewRenderableHunkRow | ReviewRenderableLine
 export interface ReviewRenderableFile {
   readonly id: string;
   readonly cacheKey: string;
+  readonly gitSourceKind?: "staged" | "unstaged";
+  readonly fingerprint?: string;
+  readonly conflicted?: boolean;
+  readonly untracked?: boolean;
+  readonly partialSupported?: boolean;
   readonly notice?: string;
   readonly noticeTone?: "warning";
   /** The notice row reports taps, as for loading a withheld file's diff. */
@@ -588,7 +595,9 @@ export function buildReviewSectionItems(input: {
   readonly checkpoints: ReadonlyArray<ThreadCheckpointSummary>;
   readonly gitSections: ReadonlyArray<ReviewDiffPreviewSource>;
   readonly turnDiffById: Readonly<Record<string, string | undefined>>;
-  readonly gitSectionStates: Readonly<Record<ReviewGitSectionKind, "loading" | "failed" | null>>;
+  readonly gitSectionStates: Readonly<
+    Partial<Record<ReviewGitSectionKind, "loading" | "failed" | null>>
+  >;
   /** Names the thread folder's own files beside its repositories. */
   readonly rootName?: string;
   readonly resolve?: MessageResolver;
@@ -623,7 +632,7 @@ export function buildReviewSectionItems(input: {
         {
           id: `git:${kind}`,
           kind,
-          title: section.title,
+          title: resolve(GIT_PLACEHOLDER_TITLES[kind]),
           subtitle: gitSubtitle(section, resolve),
           diff: section.diff,
           source: section,
@@ -634,7 +643,7 @@ export function buildReviewSectionItems(input: {
       ];
     }
     const state = input.gitSectionStates[kind];
-    return state === null
+    return state == null
       ? []
       : [
           {
@@ -653,8 +662,24 @@ export function buildReviewSectionItems(input: {
 
 export function getDefaultReviewSectionId(
   sections: ReadonlyArray<ReviewSectionItem>,
+  defaultScope: "uncommitted" | "unstaged" | "branch" | "latest" = "uncommitted",
 ): string | null {
-  return (sections.find((section) => section.id === CHANGES_SECTION_ID) ?? sections[0])?.id ?? null;
+  if (defaultScope === "latest") {
+    return (
+      (
+        sections.find((section) => section.kind === "turn") ??
+        sections.find((section) => section.id === CHANGES_SECTION_ID) ??
+        sections[0]
+      )?.id ?? null
+    );
+  }
+  const preferredId =
+    defaultScope === "branch"
+      ? "git:branch-range"
+      : defaultScope === "unstaged"
+        ? "git:unstaged"
+        : CHANGES_SECTION_ID;
+  return (sections.find((section) => section.id === preferredId) ?? sections[0])?.id ?? null;
 }
 
 /**
@@ -665,10 +690,11 @@ export function getDefaultReviewSectionId(
 export function resolveReviewSelectedSectionId(
   sections: ReadonlyArray<ReviewSectionItem>,
   storedSectionId: string | null,
+  defaultScope: "uncommitted" | "unstaged" | "branch" | "latest" = "uncommitted",
 ): string | null {
   return storedSectionId !== null && sections.some((section) => section.id === storedSectionId)
     ? storedSectionId
-    : getDefaultReviewSectionId(sections);
+    : getDefaultReviewSectionId(sections, defaultScope);
 }
 
 export function buildReviewParsedDiff(
@@ -778,6 +804,9 @@ export function applyReviewDiffMetadata(
     }),
     { additions: 0, deletions: 0 },
   );
+  const groupedStats = new Map<string, (typeof selectedSection.files)[number][]>();
+  for (const stat of selectedSection.files)
+    groupedStats.set(stat.path, [...(groupedStats.get(stat.path) ?? []), stat]);
   const stats = new Map(selectedSection.files.map((file) => [file.path, file]));
   const seenPaths = new Set<string>();
   for (const file of previewDiff.files) {
@@ -785,8 +814,22 @@ export function applyReviewDiffMetadata(
     seenPaths.add(file.path);
   }
   const files = previewDiff.files.map((file) => {
-    const stat = stats.get(file.path);
-    return stat ? { ...file, additions: stat.additions, deletions: stat.deletions } : file;
+    const first = groupedStats.get(file.path)?.shift();
+    const stat = first?.sourceKind ? first : stats.get(file.path);
+    return stat
+      ? {
+          ...file,
+          additions: stat.additions,
+          deletions: stat.deletions,
+          ...(stat.sourceKind ? { gitSourceKind: stat.sourceKind } : {}),
+          ...(stat.fingerprint ? { fingerprint: stat.fingerprint } : {}),
+          ...(stat.untracked === undefined ? {} : { untracked: stat.untracked }),
+          ...(stat.partialSupported === undefined
+            ? {}
+            : { partialSupported: stat.partialSupported }),
+          ...(stat.conflicted === undefined ? {} : { conflicted: stat.conflicted }),
+        }
+      : file;
   });
   return { ...previewDiff, ...totals, files, fileCount: selectedSection.files.length, notice };
 }

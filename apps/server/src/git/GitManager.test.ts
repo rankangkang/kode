@@ -2164,6 +2164,65 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect(
+    "generates editable commit messages for the selected scope without changing Git state",
+    () =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("t3code-git-message-");
+        yield* initRepo(repoDir);
+        NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "staged-only change\n");
+        yield* runGit(repoDir, ["add", "README.md"]);
+        NodeFS.writeFileSync(
+          NodePath.join(repoDir, "README.md"),
+          "staged-only change\nlater worktree edit\n",
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(repoDir, "untracked.txt"),
+          "excluded untracked change\n",
+        );
+        const beforeIndex = (yield* runGit(repoDir, ["diff", "--cached"])).stdout;
+        const beforeHead = (yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout;
+        const inputs: TextGeneration.CommitMessageGenerationInput[] = [];
+        const { manager } = yield* makeManager({
+          textGeneration: {
+            generateCommitMessage: (input) => {
+              inputs.push(input);
+              return Effect.succeed({
+                subject: "Summarize selected changes",
+                body: "Editable draft.",
+              });
+            },
+          },
+        });
+        const staged = yield* manager.generateCommitMessage({
+          cwd: repoDir,
+          commitScope: "staged",
+        });
+        expect(staged.message).toBe("Summarize selected changes\n\nEditable draft.");
+        expect(inputs[0]?.stagedPatch).toContain("staged-only change");
+        expect(inputs[0]?.stagedPatch).not.toContain("later worktree edit");
+        yield* manager.generateCommitMessage({
+          cwd: repoDir,
+          commitScope: "all",
+          filePaths: ["README.md"],
+        });
+        expect(inputs[1]?.stagedPatch).toContain("later worktree edit");
+        expect(inputs[1]?.stagedPatch).not.toContain("excluded untracked change");
+        expect((yield* runGit(repoDir, ["diff", "--cached"])).stdout).toBe(beforeIndex);
+        expect((yield* runGit(repoDir, ["rev-parse", "HEAD"])).stdout).toBe(beforeHead);
+        expect(NodeFS.readFileSync(NodePath.join(repoDir, "README.md"), "utf8")).toContain(
+          "later worktree edit",
+        );
+        yield* runGit(repoDir, ["reset", "--quiet"]);
+        expect(
+          (yield* manager
+            .generateCommitMessage({ cwd: repoDir, commitScope: "staged" })
+            .pipe(Effect.result))._tag,
+        ).toBe("Failure");
+        expect(inputs).toHaveLength(2);
+      }),
+  );
+
   it.effect("creates a commit when working tree is dirty", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");

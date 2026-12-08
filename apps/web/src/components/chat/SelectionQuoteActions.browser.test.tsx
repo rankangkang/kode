@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
-import { SelectionQuoteContext } from "~/lib/selectionQuote";
-import { SelectionQuoteOverlay, TextSelectionQuoteSurface } from "./SelectionQuoteActions";
+import { readTextSelection, SelectionQuoteContext } from "~/lib/selectionQuote";
+import {
+  SelectionQuoteActions,
+  SelectionQuoteOverlay,
+  TextSelectionQuoteSurface,
+} from "./SelectionQuoteActions";
 
 it("quotes side chat text into its own composer but dismisses the action when hidden", async () => {
   const addMain = vi.fn(() => true);
@@ -63,4 +67,53 @@ it("quotes side chat text into its own composer but dismisses the action when hi
     selection: { kind: "excerpt", label: "Plan", source: "plan" },
     text: "selection",
   });
+});
+
+it("updates actions when the selection changes within the same surface", async () => {
+  const stage = vi.fn();
+  function Workspace() {
+    const source = useRef<HTMLDivElement>(null);
+    const [root, setRoot] = useState<HTMLElement | null>(null);
+    return (
+      <SelectionQuoteContext value={{ owner: "review", composer: { current: null } }}>
+        <div ref={setRoot}>
+          <div ref={source}>
+            <p>
+              <span data-selectable>context</span>
+            </p>
+            <p>
+              <span data-selectable>changed</span>
+            </p>
+            <SelectionQuoteActions
+              root={source}
+              read={() =>
+                source.current ? readTextSelection(source.current, "Review", "review") : null
+              }
+              actions={() =>
+                document.getSelection()?.toString() === "changed"
+                  ? [{ id: "stage", label: "Stage lines", run: stage }]
+                  : []
+              }
+            />
+          </div>
+          <SelectionQuoteOverlay root={root} />
+        </div>
+      </SelectionQuoteContext>
+    );
+  }
+  await using screen = await render(<Workspace />);
+  const paragraphs = screen.container.querySelectorAll("[data-selectable]");
+  const labels = () =>
+    [...document.querySelectorAll("[data-selection-actions] button")].map(
+      (button) => button.textContent,
+    );
+  await userEvent.dblClick(paragraphs[0]!);
+  expect(document.getSelection()?.toString()).toBe("context");
+  await vi.waitFor(() => expect(labels()).toHaveLength(1));
+  await userEvent.dblClick(paragraphs[1]!);
+  await vi.waitFor(() => expect(labels()).toContain("Stage lines"));
+  await userEvent.click(document.querySelector("[data-selection-actions] button")!);
+  expect(stage).toHaveBeenCalledOnce();
+  await userEvent.dblClick(paragraphs[0]!);
+  await vi.waitFor(() => expect(labels()).toHaveLength(1));
 });

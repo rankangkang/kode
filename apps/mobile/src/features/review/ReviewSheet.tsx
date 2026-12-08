@@ -1,3 +1,9 @@
+import { useEnvironmentQuery } from "../../state/query";
+import { saveMobilePreferences } from "../../state/preferences";
+import { AuthSourceControlWriteScope, type GitPartialChangeInput } from "@t3tools/contracts";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useEnvironmentScope } from "../../state/session";
+import { vcsEnvironment } from "../../state/vcs";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -10,7 +16,14 @@ import type { ReviewSectionItem } from "./reviewModel";
 import { useReviewHeaderPresentation } from "./useReviewHeaderPresentation";
 import { T, useGT, Var, plural, part as gtPart } from "gt-react-native";
 import { type Ref, type ReactElement, useImperativeHandle, useRef, useState } from "react";
-import { Pressable, ScrollView, type NativeSyntheticEvent, StyleSheet, View } from "react-native";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  type NativeSyntheticEvent,
+  StyleSheet,
+  View,
+} from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotionEnabled } from "../../lib/appState";
@@ -63,6 +76,7 @@ import type { useHideTestFilesPreference } from "../pull-requests/usePullRequest
 
 function ReviewHeader(
   props: Parameters<typeof useReviewHeaderPresentation>[0] & {
+    readonly sourceControlMenu?: ReadonlyArray<AppBarMenuItem>;
     readonly sectionMenu: ReturnType<typeof buildReviewSectionMenu>;
     readonly showSectionToolbar: boolean;
     readonly showChangedFilesToggle: boolean;
@@ -77,6 +91,7 @@ function ReviewHeader(
   const { panes } = useWorkspacePaneState();
   const presentation = useReviewHeaderPresentation(props);
   const gt = useGT();
+  const saveReviewPreferences = useAtomCommand(saveMobilePreferences);
   const sectionAction = (section: ReviewSectionItem | null, title: string): AppBarMenuItem => ({
     id: section ? `section:${section.id}` : `unavailable:${title}`,
     title,
@@ -109,6 +124,15 @@ function ReviewHeader(
       }
       menus={[
         ...(presentation.gitMenu ? [presentation.gitMenu] : []),
+        ...(props.sourceControlMenu?.length
+          ? [
+              {
+                title: gt`Stage and discard`,
+                icon: "plus" as const,
+                items: props.sourceControlMenu,
+              },
+            ]
+          : []),
         ...(props.showSectionToolbar
           ? [
               {
@@ -121,12 +145,14 @@ function ReviewHeader(
                     items: [
                       sectionAction(
                         props.sectionMenu.branchChanges,
-                        gt({ context: "diff section: branch changes" })`Changes`,
+                        gt({ context: "diff section: branch changes" })`Branch changes`,
                       ),
                       sectionAction(
                         props.sectionMenu.workingTree,
                         gt({ context: "diff section: working tree" })`Uncommitted`,
                       ),
+                      sectionAction(props.sectionMenu.staged, gt`Staged`),
+                      sectionAction(props.sectionMenu.unstaged, gt`Unstaged`),
                       sectionAction(props.sectionMenu.latestTurn, gt`Latest turn`),
                     ],
                   },
@@ -134,6 +160,34 @@ function ReviewHeader(
                     id: "files",
                     inline: true,
                     items: [
+                      {
+                        id: "default-uncommitted",
+                        title: gt`Default to Uncommitted`,
+                        onPress: () => {
+                          void saveReviewPreferences({ defaultDiffScope: "uncommitted" });
+                        },
+                      },
+                      {
+                        id: "default-unstaged",
+                        title: gt`Default to Unstaged`,
+                        onPress: () => {
+                          void saveReviewPreferences({ defaultDiffScope: "unstaged" });
+                        },
+                      },
+                      {
+                        id: "default-branch",
+                        title: gt`Default to Branch changes`,
+                        onPress: () => {
+                          void saveReviewPreferences({ defaultDiffScope: "branch" });
+                        },
+                      },
+                      {
+                        id: "default-latest",
+                        title: gt`Default to Latest turn`,
+                        onPress: () => {
+                          void saveReviewPreferences({ defaultDiffScope: "latest" });
+                        },
+                      },
                       {
                         id: "hide-tests",
                         title: gt`Hide test files`,
@@ -270,6 +324,7 @@ function ReviewSelectionActionBar(props: {
 interface ReviewNavigatorFile {
   readonly id: string;
   readonly path: string;
+  readonly gitSourceKind?: "staged" | "unstaged";
   readonly additions: number;
   readonly deletions: number;
 }
@@ -361,12 +416,26 @@ function ReviewFileNavigator({ files, sectionId, onSelectFile, ref }: ReviewFile
   };
   const gt = useGT();
 
-  const renderFile = ({ item }: { readonly item: ReviewNavigatorFile }) => (
-    <ReviewFileNavigatorRow
-      file={item}
-      selected={selectedFileId === item.id}
-      onSelectFile={handleSelectFile}
-    />
+  const renderFile = ({
+    item,
+    index,
+  }: {
+    readonly item: ReviewNavigatorFile;
+    readonly index: number;
+  }) => (
+    <View>
+      {item.gitSourceKind &&
+      (index === 0 || files[index - 1]?.gitSourceKind !== item.gitSourceKind) ? (
+        <Text className="px-3 py-2 text-xs font-t3-bold text-foreground-secondary">
+          {item.gitSourceKind === "staged" ? gt`Staged changes` : gt`Unstaged changes`}
+        </Text>
+      ) : null}
+      <ReviewFileNavigatorRow
+        file={item}
+        selected={selectedFileId === item.id}
+        onSelectFile={handleSelectFile}
+      />
+    </View>
   );
 
   return (
@@ -500,6 +569,225 @@ export function ReviewSheet(props: ReviewSheetProps) {
   }
   const reviewFileNavigatorRef = useRef<ReviewFileNavigatorHandle>(null);
   const reviewFiles = parsedDiff.kind === "files" ? parsedDiff.files : [];
+  const canWriteGit = useEnvironmentScope(environmentId ?? null, AuthSourceControlWriteScope);
+  const stageGit = useAtomCommand(vcsEnvironment.stageChanges);
+  const unstageGit = useAtomCommand(vcsEnvironment.unstageChanges);
+  const discardGit = useAtomCommand(vcsEnvironment.discardChanges);
+  const refreshGit = useAtomCommand(vcsEnvironment.refreshStatus);
+  const [gitBusy, setGitBusy] = useState(false);
+  const localReview =
+    selectedSection?.kind === "working-tree" ||
+    selectedSection?.kind === "staged" ||
+    selectedSection?.kind === "unstaged";
+  const gitStatus = useEnvironmentQuery(
+    selectedThreadCwd
+      ? vcsEnvironment.status({ environmentId, input: { cwd: selectedThreadCwd } })
+      : null,
+  );
+  const stagedCount = gitStatus.data?.workingTree.stagedFileCount ?? 0;
+  const canCommit =
+    canWriteGit &&
+    localReview &&
+    (gitStatus.data?.workingTree.fileCount ?? gitStatus.data?.workingTree.files.length ?? 0) > 0;
+
+  const mutateGit = (
+    action: "stage" | "unstage" | "discard",
+    paths: string[],
+    partial?: GitPartialChangeInput,
+    scope: "unstaged" | "all" = "unstaged",
+  ) => {
+    if (!environmentId || !selectedThreadCwd || !canWriteGit || gitBusy || paths.length === 0)
+      return;
+    const execute = async () => {
+      setGitBusy(true);
+      const expectedFiles = (selectedSection?.files ?? []).flatMap((file) =>
+        paths.includes(file.path) && file.sourceKind && file.fingerprint
+          ? [
+              {
+                path: file.path,
+                previousPath: file.previousPath,
+                sourceKind: file.sourceKind,
+                fingerprint: file.fingerprint,
+              },
+            ]
+          : [],
+      );
+      const input = {
+        cwd: selectedThreadCwd,
+        ...(partial ? { partial } : { paths, expectedFiles }),
+      };
+      const target = { environmentId, input };
+      const result =
+        action === "stage"
+          ? await stageGit(target)
+          : action === "unstage"
+            ? await unstageGit(target)
+            : await discardGit({ environmentId, input: { ...input, scope } });
+      if (result._tag === "Failure")
+        Alert.alert(gt`Changes could not be applied`, gt`Refresh the diff and try again.`);
+      if (result._tag === "Success" && result.value.status !== "applied")
+        Alert.alert(
+          gt`Changes could not be applied`,
+          result.value.status === "stale"
+            ? gt`The file changed. Review the latest diff and try again.`
+            : result.value.status === "locked"
+              ? gt`Git is busy. Try again after the other operation finishes.`
+              : gt`Some changes could not be applied. Refresh and review the remaining changes.`,
+        );
+      await refreshGit({
+        environmentId,
+        input: { cwd: selectedThreadCwd, localOnly: true, omitResult: true },
+      });
+      await refreshSelectedSection();
+      setGitBusy(false);
+    };
+    if (action === "discard")
+      Alert.alert(
+        scope === "all" ? gt`Discard all uncommitted changes?` : gt`Discard unstaged changes?`,
+        scope === "all"
+          ? gt`Both staged and unstaged changes will be lost. Files absent from HEAD will be permanently deleted.`
+          : gt`Staged changes are kept. Unstaged edits will be lost, and selected untracked files will be permanently deleted.`,
+        [
+          { text: gt`Cancel`, style: "cancel" },
+          { text: gt`Discard`, style: "destructive", onPress: () => void execute() },
+        ],
+      );
+    else void execute();
+  };
+  const fileSide = (file: (typeof reviewFiles)[number]) =>
+    file.gitSourceKind ??
+    (selectedSection?.kind === "staged" || selectedSection?.kind === "unstaged"
+      ? selectedSection.kind
+      : null);
+  const sourceControlMenu: ReadonlyArray<AppBarMenuItem> =
+    !canWriteGit || !localReview
+      ? []
+      : [
+          {
+            id: "stage-all",
+            title: gt`Stage all`,
+            disabled: gitBusy,
+            onPress: () =>
+              mutateGit(
+                "stage",
+                allFiles
+                  .filter((file) => fileSide(file) === "unstaged" && !file.conflicted)
+                  .map((file) => file.path),
+              ),
+          },
+          {
+            id: "unstage-all",
+            title: gt`Unstage all`,
+            disabled: gitBusy,
+            onPress: () =>
+              mutateGit(
+                "unstage",
+                allFiles
+                  .filter((file) => fileSide(file) === "staged" && !file.conflicted)
+                  .map((file) => file.path),
+              ),
+          },
+          {
+            id: "discard-all-unstaged",
+            title: gt`Discard all unstaged changes`,
+            destructive: true,
+            disabled: gitBusy,
+            onPress: () =>
+              mutateGit(
+                "discard",
+                allFiles
+                  .filter((file) => fileSide(file) === "unstaged" && !file.conflicted)
+                  .map((file) => file.path),
+              ),
+          },
+          ...reviewFiles.flatMap((file) => {
+            const side = fileSide(file);
+            if (!side) return [];
+            const action = side === "staged" ? ("unstage" as const) : ("stage" as const);
+            const hunks = file.rows.filter((row) => row.kind === "hunk");
+            return [
+              {
+                id: `git:${file.id}`,
+                title: `${side === "staged" ? gt`Staged` : gt`Unstaged`}: ${file.path}`,
+                items: [
+                  {
+                    id: `file:${file.id}`,
+                    title: side === "staged" ? gt`Unstage file` : gt`Stage file`,
+                    disabled: gitBusy || file.conflicted,
+                    onPress: () => mutateGit(action, [file.path]),
+                  },
+                  ...(side === "unstaged"
+                    ? [
+                        {
+                          id: `discard:${file.id}`,
+                          title: gt`Discard unstaged changes`,
+                          destructive: true,
+                          disabled: gitBusy || file.conflicted,
+                          onPress: () => mutateGit("discard", [file.path]),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: `discard-all:${file.id}`,
+                    title: gt`Discard all uncommitted changes`,
+                    destructive: true,
+                    disabled: gitBusy || file.conflicted,
+                    onPress: () =>
+                      mutateGit(
+                        "discard",
+                        [file.path, ...(file.previousPath ? [file.previousPath] : [])],
+                        undefined,
+                        "all",
+                      ),
+                  },
+                  ...(!file.fingerprint ||
+                  file.untracked ||
+                  file.conflicted ||
+                  file.notice ||
+                  file.partialSupported === false
+                    ? []
+                    : hunks.flatMap((hunk, hunkIndex) => [
+                        {
+                          id: `hunk:${file.id}:${hunkIndex}`,
+                          title:
+                            side === "staged"
+                              ? gt`Unstage hunk ${{ index: hunkIndex + 1 }}`
+                              : gt`Stage hunk ${{ index: hunkIndex + 1 }}`,
+                          subtitle: hunk.header,
+                          disabled: gitBusy,
+                          onPress: () =>
+                            mutateGit(action, [file.path], {
+                              path: file.path,
+                              previousPath: file.previousPath,
+                              expectedFingerprint: file.fingerprint!,
+                              target: { kind: "hunk", hunkIndex },
+                            }),
+                        },
+                        ...(side === "unstaged"
+                          ? [
+                              {
+                                id: `discard-hunk:${file.id}:${hunkIndex}`,
+                                title: gt`Discard hunk ${{ index: hunkIndex + 1 }}`,
+                                subtitle: hunk.header,
+                                destructive: true,
+                                disabled: gitBusy,
+                                onPress: () =>
+                                  mutateGit("discard", [file.path], {
+                                    path: file.path,
+                                    previousPath: file.previousPath,
+                                    expectedFingerprint: file.fingerprint!,
+                                    target: { kind: "hunk" as const, hunkIndex },
+                                  }),
+                              },
+                            ]
+                          : []),
+                      ])),
+                ],
+              },
+            ];
+          }),
+        ];
+
   // Hidden files keep their viewed and expanded state for when they are shown again.
   const fileVisibility = useReviewFileVisibility({
     threadKey: reviewCache.threadKey,
@@ -724,6 +1012,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
         />
       ) : null}
       <ReviewHeader
+        sourceControlMenu={sourceControlMenu}
         environmentId={environmentId}
         threadId={threadId}
         title={headerTitleText}
@@ -798,7 +1087,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
                     contentResetKey={`${reviewCache.threadKey}:${reviewContentKey}`}
                     contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
                     contentInsetTop={listHeader ? 0 : topContentInset}
-                    contentInsetBottom={bottomContentInset}
+                    contentInsetBottom={bottomContentInset + (localReview ? 64 : 0)}
                     nativeViewRef={nativeReviewDiffViewRef}
                     rowHeight={nativeReviewDiffStyle.rowHeight}
                     rowsJson={nativeBridge.rowsJson}
@@ -882,6 +1171,23 @@ export function ReviewSheet(props: ReviewSheetProps) {
               ) : null}
             </ScrollView>
           )}
+          {canCommit && !commentSelection.selectionAction ? (
+            <View
+              pointerEvents="box-none"
+              style={{
+                position: "absolute",
+                left: 18,
+                right: 18,
+                bottom: Math.max(insets.bottom, 10) + 12,
+              }}
+            >
+              <Button
+                label={stagedCount ? gt`Commit (${{ count: stagedCount }} staged)` : gt`Commit...`}
+                disabled={gitBusy}
+                onPress={() => navigation.navigate("GitCommit", { environmentId, threadId })}
+              />
+            </View>
+          ) : null}
           <ReviewSelectionActionBar
             bottomInset={insets.bottom}
             title={commentSelection.selectionAction?.title ?? null}

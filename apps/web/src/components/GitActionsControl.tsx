@@ -42,7 +42,12 @@ import {
   InfoIcon,
   LockIcon,
   GlobeIcon,
+  MinusIcon,
+  PlusIcon,
 } from "lucide-react";
+import { PierreEntryIcon } from "./chat/PierreEntryIcon";
+import { useRenderedAppearance } from "~/hooks/useTheme";
+import { reportWorkingTreeMutationResult } from "./diffs/sourceControlActions";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup } from "~/components/ui/radio-group";
 import { Spinner } from "~/components/ui/spinner";
@@ -73,6 +78,7 @@ import {
 import { WizardPopup, WizardHeader, WizardSteps, WizardPanel, WizardFooter } from "./ui/wizard";
 import { StartTruncatedPath } from "./StartTruncatedPath";
 import { Button } from "~/components/ui/button";
+import { Group, GroupSeparator } from "~/components/ui/group";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
   Dialog,
@@ -108,6 +114,7 @@ import { reviewEnvironment } from "~/state/review";
 import {
   branchChangesStatusRevision,
   revisionedQuery,
+  workingTreeStatusRevision,
 } from "@t3tools/client-runtime/state/revisionedQuery";
 import {
   selectThreadBranchBaseRef,
@@ -162,6 +169,9 @@ interface GitActionsViewProps {
   showChanges?: boolean;
   onOpenChanges?: () => void;
   workspaceMutationId?: string | null;
+  commitDialogOpen?: boolean;
+  commitDialogAction?: "commit" | "commit_push" | "commit_push_pr";
+  onCommitDialogOpenChange?: (open: boolean) => void;
 }
 
 interface GitActionsControlProps extends GitActionsViewProps {
@@ -192,6 +202,7 @@ interface PendingDefaultBranchAction {
   commitMessage?: string;
   onConfirmed?: () => void;
   filePaths?: string[];
+  commitScope?: "staged" | "all";
 }
 
 interface RunGitActionWithToastInput {
@@ -203,6 +214,7 @@ interface RunGitActionWithToastInput {
   statusOverride?: VcsStatusResult | null;
   featureBranch?: boolean;
   filePaths?: string[];
+  commitScope?: "staged" | "all";
 }
 
 interface InlineGitActionSuccess {
@@ -1012,9 +1024,13 @@ function CheckoutGitActionsControl({
   showChanges = true,
   onOpenChanges,
   workspaceMutationId = null,
+  commitDialogOpen,
+  commitDialogAction,
+  onCommitDialogOpenChange,
 }: GitActionsControlProps) {
   const gt = useGT();
   const messages = useMessages();
+  const resolvedTheme = useRenderedAppearance();
   const progressLabelId = useId();
   const gitCwd = target?.cwd ?? null;
   const panelAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -1031,13 +1047,32 @@ function CheckoutGitActionsControl({
   );
   const threadToastData = activeThreadRef ? { threadRef: activeThreadRef } : undefined;
   const canCreateFeatureBranch = canWriteSourceControl && (branchFollower?.canFollow() ?? true);
-  const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
+  const [localCommitDialogOpen, setLocalCommitDialogOpen] = useState(false);
+  const isCommitDialogOpen = commitDialogOpen ?? localCommitDialogOpen;
+  const [includeUnstaged, setIncludeUnstaged] = useState(false);
+  const [localDialogAction, setLocalDialogAction] = useState<
+    "commit" | "commit_push" | "commit_push_pr"
+  >("commit");
+  const dialogAction = commitDialogOpen
+    ? (commitDialogAction ?? localDialogAction)
+    : localDialogAction;
+  const setDialogAction = setLocalDialogAction;
+  const setIsCommitDialogOpen = (open: boolean) => {
+    setLocalCommitDialogOpen(open);
+    onCommitDialogOpenChange?.(open);
+    if (!open) setIncludeUnstaged(false);
+  };
+  const stageFiles = useAtomCommand(vcsEnvironment.stageChanges);
+  const unstageFiles = useAtomCommand(vcsEnvironment.unstageChanges);
+  const generateMessage = useAtomCommand(vcsEnvironment.generateCommitMessage);
+  const generationRequest = useRef<object | null>(null);
+  const [isGeneratingMessage, setIsGeneratingMessage] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [isStagingFile, setIsStagingFile] = useState(false);
   const [dialogCommitMessage, setDialogCommitMessage] = useState("");
-  const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set());
   const [featureCommitSelection, setFeatureCommitSelection] = useState<{
     readonly createdBranch: string | null;
   } | null>(null);
-  const [isEditingFiles, setIsEditingFiles] = useState(false);
   const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
   const [inlineSuccess, setInlineSuccess] = useState<InlineGitActionSuccess | null>(null);
   const [pendingDefaultBranchAction, setPendingDefaultBranchAction] =
@@ -1138,9 +1173,6 @@ function CheckoutGitActionsControl({
   ) {
     setSelectionBranch(commitFilesStatus.refName);
     setFeatureCommitSelection(null);
-    if (featureCommitSelection?.createdBranch !== commitFilesStatus.refName) {
-      setExcludedFiles(new Set());
-    }
   }
   const rawCommitFilesError = isCommitDialogOpen
     ? (commitFilesStatusQuery.error ?? (!hasFullCommitFiles ? gitStatusError : null) ?? null)
@@ -1152,14 +1184,92 @@ function CheckoutGitActionsControl({
       (commitFilesStatus !== null && !hasFullCommitFiles && rawCommitFilesError === null));
   const commitFilesError = isCommitFilesLoading ? null : rawCommitFilesError;
   const hasCurrentCommitFiles = hasFullCommitFiles && rawCommitFilesError === null;
-  const allFiles = hasCurrentCommitFiles ? commitFilesStatus.workingTree.files : [];
+  const changedFiles = hasCurrentCommitFiles ? commitFilesStatus.workingTree.files : [];
+  const stagedFiles = changedFiles.filter((file) => file.staged);
+  const commitAll = includeUnstaged || stagedFiles.length === 0;
+  const commitUntrackedPreview = useEnvironmentQuery(
+    isCommitDialogOpen &&
+      activeEnvironmentId !== null &&
+      gitCwd !== null &&
+      changedFiles.some((file) => file.untracked)
+      ? revisionedQuery(
+          reviewEnvironment.diffPreview({
+            environmentId: activeEnvironmentId,
+            input: { cwd: gitCwd, sourceKind: "unstaged", metadataOnly: true },
+          }),
+          workspaceMutationId,
+          { detail: workingTreeStatusRevision(commitFilesStatus) ?? "" },
+        )
+      : null,
+  );
+  const untrackedStats = new Map(
+    commitUntrackedPreview.data?.sources
+      ?.find((source) => source.kind === "unstaged")
+      ?.files?.map((file) => [file.path, file]),
+  );
+  const allFiles = (commitAll ? changedFiles : stagedFiles).map((file) => ({
+    ...file,
+    insertions: commitAll
+      ? file.untracked
+        ? (untrackedStats.get(file.path)?.additions ?? file.insertions)
+        : file.insertions
+      : (file.stagedInsertions ?? file.insertions),
+    deletions: commitAll
+      ? file.untracked
+        ? (untrackedStats.get(file.path)?.deletions ?? file.deletions)
+        : file.deletions
+      : (file.stagedDeletions ?? file.deletions),
+  }));
   // Changed-file paths are repository-relative, so they must resolve against
   // the worktree root from the same status snapshot, not the project cwd.
   const workingTreeRoot = commitFilesStatus?.workingTree.rootPath ?? null;
-  // A stash can temporarily hide excluded paths. Only current files affect the commit.
-  const selectedFiles = allFiles.filter((f) => !excludedFiles.has(f.path));
-  const allSelected = selectedFiles.length === allFiles.length;
-  const noneSelected = selectedFiles.length === 0;
+  const noneSelected = allFiles.length === 0;
+
+  const toggleIndexFile = async (action: "stage" | "unstage", paths?: string[]) => {
+    if (!activeEnvironmentId || !gitCwd || !canWriteSourceControl || isStagingFile) return;
+    setIsStagingFile(true);
+    const input = paths ? { cwd: gitCwd, paths } : { cwd: gitCwd };
+    const result =
+      action === "stage"
+        ? await stageFiles({ environmentId: activeEnvironmentId, input })
+        : await unstageFiles({ environmentId: activeEnvironmentId, input });
+    reportWorkingTreeMutationResult(result);
+    await refreshVcsStatus({
+      environmentId: activeEnvironmentId,
+      input: { cwd: gitCwd, localOnly: true, omitResult: true },
+    });
+    commitFilesStatusQuery.refresh();
+    setIsStagingFile(false);
+  };
+
+  const generateDialogMessage = async () => {
+    if (
+      !canWriteSourceControl ||
+      !activeEnvironmentId ||
+      !gitCwd ||
+      noneSelected ||
+      isGeneratingMessage
+    )
+      return;
+    const request = {};
+    generationRequest.current = request;
+    setIsGeneratingMessage(true);
+    setGenerationError(null);
+    const result = await generateMessage({
+      environmentId: activeEnvironmentId,
+      input: {
+        cwd: gitCwd,
+        commitScope: commitAll ? "all" : "staged",
+        ...(owner?.threadId ? { threadId: owner.threadId } : {}),
+        ...(owner?.projectId ? { projectId: owner.projectId } : {}),
+      },
+    });
+    if (generationRequest.current !== request) return;
+    setIsGeneratingMessage(false);
+    if (result._tag === "Success") setDialogCommitMessage(result.value.message);
+    else if (result._tag === "Failure")
+      setGenerationError(gt`Could not generate a commit message. Try again.`);
+  };
 
   const initAction = useVcsInitAction(sourceControlScope);
   const runImmediateGitAction = useGitStackedAction(sourceControlScope);
@@ -1237,6 +1347,7 @@ function CheckoutGitActionsControl({
     statusOverride,
     featureBranch = false,
     filePaths,
+    commitScope,
   }: RunGitActionWithToastInput) {
     if (
       activeEnvironmentId === null ||
@@ -1272,6 +1383,7 @@ function CheckoutGitActionsControl({
         ...(commitMessage ? { commitMessage } : {}),
         ...(onConfirmed ? { onConfirmed } : {}),
         ...(filePaths ? { filePaths } : {}),
+        ...(commitScope ? { commitScope } : {}),
       });
       return false;
     }
@@ -1292,6 +1404,7 @@ function CheckoutGitActionsControl({
       ...(featureBranch ? { featureBranch } : {}),
       ...(expectedBranch !== undefined ? { expectedBranch } : {}),
       ...(filePaths ? { filePaths } : {}),
+      ...(commitScope ? { commitScope } : {}),
       ...(owner?.threadId ? { threadId: owner.threadId } : {}),
       ...(owner?.projectId ? { projectId: owner.projectId } : {}),
       onProgress: (event) => {
@@ -1329,9 +1442,6 @@ function CheckoutGitActionsControl({
     }
 
     const actionResult = result.value;
-    if (actionResult.commit.status === "created") {
-      setExcludedFiles((current) => (current === excludedFiles ? new Set() : current));
-    }
     const branchUpdate = resolveThreadBranchUpdate(actionResult);
     if (branchUpdate) branchFollower?.follow(branchUpdate.branch);
     const createdPullRequest = actionResult.pr.status === "created";
@@ -1356,7 +1466,7 @@ function CheckoutGitActionsControl({
     if (!pendingDefaultBranchAction || !canWriteSourceControl) return;
     if (featureBranch && (!canCreateFeatureBranch || featureBranchUnavailableReason !== null))
       return;
-    const { action, branchName, commitMessage, onConfirmed, filePaths } =
+    const { action, branchName, commitMessage, onConfirmed, filePaths, commitScope } =
       pendingDefaultBranchAction;
     setPendingDefaultBranchAction(null);
     void runGitActionWithToast({
@@ -1365,23 +1475,27 @@ function CheckoutGitActionsControl({
       ...(onConfirmed ? { onConfirmed } : {}),
       ...(filePaths ? { filePaths } : {}),
       featureBranch,
+      ...(commitScope ? { commitScope } : {}),
       skipDefaultBranchPrompt: true,
       expectedBranch: branchName,
     });
   };
 
-  const runDialogAction = async (featureBranch: boolean) => {
+  const runDialogAction = async (
+    featureBranch: boolean,
+    actionOverride?: "commit" | "commit_push" | "commit_push_pr",
+  ) => {
     if (!isCommitDialogOpen || !hasCurrentCommitFiles || noneSelected) return;
     const commitMessage = dialogCommitMessage.trim();
+    const actionToRun = actionOverride ?? dialogAction;
 
     setIsCommitDialogOpen(false);
     setDialogCommitMessage("");
-    setIsEditingFiles(false);
 
     const committed = await runGitActionWithToast({
-      action: "commit",
+      action: actionToRun,
+      commitScope: commitAll ? "all" : "staged",
       ...(commitMessage ? { commitMessage } : {}),
-      ...(!allSelected ? { filePaths: selectedFiles.map((f) => f.path) } : {}),
       ...(commitFilesStatus?.refName ? { expectedBranch: commitFilesStatus.refName } : {}),
       statusOverride: commitFilesStatus,
       featureBranch,
@@ -1446,6 +1560,17 @@ function CheckoutGitActionsControl({
       return;
     }
     if (quickAction.action) {
+      if (
+        quickAction.action === "commit" ||
+        quickAction.action === "commit_push" ||
+        quickAction.action === "commit_push_pr"
+      ) {
+        setDialogAction(quickAction.action);
+        setIncludeUnstaged(false);
+        setGenerationError(null);
+        setIsCommitDialogOpen(true);
+        return;
+      }
       void runGitActionWithToast({ action: quickAction.action });
     }
   };
@@ -1460,7 +1585,9 @@ function CheckoutGitActionsControl({
       void runGitActionWithToast({ action: "create_pr" });
       return;
     }
-    setIsEditingFiles(false);
+    setIncludeUnstaged(false);
+    setDialogAction("commit");
+    setGenerationError(null);
     setIsCommitDialogOpen(true);
   };
 
@@ -1830,10 +1957,11 @@ function CheckoutGitActionsControl({
         open={isCommitDialogOpen}
         onOpenChange={(open) => {
           if (!open) {
+            generationRequest.current = null;
+            setIsGeneratingMessage(false);
+            setGenerationError(null);
             setIsCommitDialogOpen(false);
             setDialogCommitMessage("");
-            setExcludedFiles(new Set());
-            setIsEditingFiles(false);
           }
         }}
       >
@@ -1843,187 +1971,230 @@ function CheckoutGitActionsControl({
             <DialogDescription>{messages(COMMIT_DIALOG_DESCRIPTION)}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <div className="space-y-3 rounded-xl bg-zinc-25 p-3 text-sm ring-1 ring-black/5 dark:bg-white/[0.035] dark:ring-white/5">
-              <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1">
-                <span className="text-muted-foreground">
-                  <T context="the folder Git actions run in">Folder</T>
-                </span>
-                <span className="min-w-0 truncate font-medium">{target?.name}</span>
-                <span className="text-muted-foreground">
-                  <T context="git branch">Branch</T>
-                </span>
-                <span className="flex items-center justify-between gap-2">
-                  <span className="font-medium">
-                    {commitFilesStatus?.refName ?? gt`(detached HEAD)`}
+            <fieldset disabled={isGeneratingMessage} className="contents">
+              <div className="space-y-3 rounded-xl bg-zinc-25 p-3 text-sm ring-1 ring-black/5 dark:bg-white/[0.035] dark:ring-white/5">
+                <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1">
+                  <span className="text-muted-foreground">
+                    <T context="the folder Git actions run in">Folder</T>
                   </span>
-                  {commitDialogIsDefaultRef && (
-                    <span className="text-right text-warning">
-                      <T>Default branch</T>
+                  <span className="min-w-0 truncate font-medium">{target?.name}</span>
+                  <span className="text-muted-foreground">
+                    <T context="git branch">Branch</T>
+                  </span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="font-medium">
+                      {commitFilesStatus?.refName ?? gt`(detached HEAD)`}
                     </span>
-                  )}
-                </span>
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {isEditingFiles && allFiles.length > 0 && (
-                      <Checkbox
-                        aria-label={gt`Include all files`}
-                        checked={allSelected}
-                        indeterminate={!allSelected && !noneSelected}
-                        onCheckedChange={() => {
-                          setExcludedFiles(
-                            allSelected ? new Set(allFiles.map((f) => f.path)) : new Set(),
-                          );
-                        }}
-                      />
-                    )}
-                    <span className="text-muted-foreground">
-                      <T>Files</T>
-                    </span>
-                    {!allSelected && !isEditingFiles && (
-                      <span className="text-muted-foreground">
-                        {gt`(${{ selected: selectedFiles.length }} of ${{ total: allFiles.length }})`}
+                    {commitDialogIsDefaultRef && (
+                      <span className="text-right text-warning">
+                        <T>Default branch</T>
                       </span>
                     )}
-                  </div>
-                  {allFiles.length > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => setIsEditingFiles((prev) => !prev)}
-                    >
-                      {isEditingFiles ? (
-                        <T context="button, finish editing the file list">Done</T>
-                      ) : (
-                        <T context="verb">Edit</T>
-                      )}
-                    </Button>
-                  )}
+                  </span>
                 </div>
-                {isCommitFilesLoading ? (
-                  <div className="flex items-center py-2">
-                    <Spinner size="sm" />
+                {stagedFiles.length > 0 ? (
+                  <label className="flex cursor-pointer items-center gap-2 text-xs">
+                    <Checkbox
+                      disabled={isGeneratingMessage}
+                      checked={includeUnstaged}
+                      onCheckedChange={(value) => setIncludeUnstaged(Boolean(value))}
+                    />
+                    <span>{gt`Include unstaged changes`}</span>
+                  </label>
+                ) : changedFiles.length > 0 ? (
+                  <p className="text-xs text-muted-foreground">{gt`The staging area is empty. Stage individual files below, or explicitly stage all and commit.`}</p>
+                ) : null}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <span className="font-medium text-muted-foreground">
+                        {commitAll ? gt`Changed files` : gt`Staged files`}
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        ({allFiles.length})
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {stagedFiles.length > 0 ? (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          disabled={!canWriteSourceControl || isStagingFile}
+                          onClick={() => void toggleIndexFile("unstage")}
+                        >
+                          {gt`Unstage all`}
+                        </Button>
+                      ) : null}
+                      {changedFiles.some((file) => file.unstaged && !file.conflicted) ? (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          disabled={!canWriteSourceControl || isStagingFile}
+                          onClick={() => void toggleIndexFile("stage")}
+                        >
+                          {gt`Stage all`}
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
-                ) : commitFilesError !== null ? (
-                  <div
-                    role="alert"
-                    className="flex items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-                  >
-                    <span className="min-w-0 break-words">{commitFilesError}</span>
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() => {
-                        commitFilesStatusQuery.refresh();
-                        if (gitStatusError !== null) gitStatusQuery.refresh();
-                      }}
+                  {isCommitFilesLoading ? (
+                    <div className="flex items-center py-2">
+                      <Spinner size="sm" />
+                    </div>
+                  ) : commitFilesError !== null ? (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive"
                     >
-                      <T>Retry</T>
-                    </Button>
-                  </div>
-                ) : !hasCurrentCommitFiles || allFiles.length === 0 ? (
-                  <p className="font-medium">
-                    <T context="no files">none</T>
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="h-44 rounded-lg bg-card ring-1 ring-black/5 dark:bg-white/[0.025] dark:ring-white/5">
-                      <ScrollArea>
-                        <div className="space-y-1 p-1">
-                          {allFiles.map((file) => {
-                            const isExcluded = excludedFiles.has(file.path);
-                            return (
+                      <span className="min-w-0 break-words">{commitFilesError}</span>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => {
+                          commitFilesStatusQuery.refresh();
+                          if (gitStatusError !== null) gitStatusQuery.refresh();
+                        }}
+                      >
+                        <T>Retry</T>
+                      </Button>
+                    </div>
+                  ) : !hasCurrentCommitFiles || allFiles.length === 0 ? (
+                    <p className="font-medium">
+                      <T context="no files">none</T>
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="h-44 rounded-lg bg-card ring-1 ring-black/5 dark:bg-white/[0.025] dark:ring-white/5">
+                        <ScrollArea>
+                          <div className="space-y-0.5 p-1">
+                            {allFiles.map((file) => (
                               <div
                                 key={file.path}
-                                className="flex w-full items-center gap-2 rounded-md px-2 py-1 font-mono hover:bg-accent/50"
+                                className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-accent/50"
                               >
-                                {isEditingFiles && (
-                                  <Checkbox
-                                    aria-label={gt`Include ${{ path: file.path }}`}
-                                    checked={!excludedFiles.has(file.path)}
-                                    onCheckedChange={() => {
-                                      setExcludedFiles((prev) => {
-                                        const next = new Set(prev);
-                                        if (next.has(file.path)) {
-                                          next.delete(file.path);
-                                        } else {
-                                          next.add(file.path);
-                                        }
-                                        return next;
-                                      });
-                                    }}
-                                  />
-                                )}
+                                <PierreEntryIcon
+                                  pathValue={file.path}
+                                  kind="file"
+                                  theme={resolvedTheme}
+                                  className="size-3.5 shrink-0"
+                                />
                                 <button
                                   type="button"
-                                  className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left enabled:cursor-pointer"
+                                  className="flex min-w-0 flex-1 items-center justify-between gap-3 font-mono text-left enabled:cursor-pointer"
                                   disabled={!canOperateThread || workingTreeRoot === null}
                                   aria-label={gt`Open ${{ path: file.path }} in editor`}
                                   onClick={() => openChangedFileInEditor(file.path)}
                                 >
-                                  <StartTruncatedPath
-                                    path={file.path}
-                                    className={`flex-1${isExcluded ? " text-muted-foreground" : ""}`}
-                                  />
-                                  <span className="shrink-0">
-                                    {isExcluded ? (
-                                      <span className="text-muted-foreground">
-                                        <T>Excluded</T>
-                                      </span>
-                                    ) : (
-                                      <>
-                                        <span className="text-diff-addition">
-                                          +{formatDiffCount(file.insertions)}
-                                        </span>
-                                        <span className="text-muted-foreground"> / </span>
-                                        <span className="text-diff-deletion">
-                                          -{formatDiffCount(file.deletions)}
-                                        </span>
-                                      </>
-                                    )}
+                                  <StartTruncatedPath path={file.path} className="flex-1" />
+                                  <span className="shrink-0 tabular-nums">
+                                    <span className="text-diff-addition">
+                                      +{formatDiffCount(file.insertions)}
+                                    </span>
+                                    <span className="text-muted-foreground"> / </span>
+                                    <span className="text-diff-deletion">
+                                      -{formatDiffCount(file.deletions)}
+                                    </span>
                                   </span>
                                 </button>
+                                {file.staged && file.unstaged ? (
+                                  <SharedTooltipTrigger
+                                    label={gt`Unstaged changes will remain in your working tree.`}
+                                    render={
+                                      <span className="rounded bg-muted px-1 py-0.5 text-3xs font-medium text-muted-foreground" />
+                                    }
+                                  >
+                                    {gt`Partial`}
+                                  </SharedTooltipTrigger>
+                                ) : null}
+                                {file.staged && !file.conflicted ? (
+                                  <SharedTooltipTrigger
+                                    label={gt`Unstage file`}
+                                    render={
+                                      <Button
+                                        size="icon-micro"
+                                        variant="ghost"
+                                        disabled={!canWriteSourceControl || isStagingFile}
+                                        aria-label={gt`Unstage ${{ path: file.path }}`}
+                                        onClick={() => void toggleIndexFile("unstage", [file.path])}
+                                      />
+                                    }
+                                  >
+                                    <MinusIcon className="size-3" />
+                                  </SharedTooltipTrigger>
+                                ) : null}
+                                {file.unstaged && !file.conflicted ? (
+                                  <SharedTooltipTrigger
+                                    label={gt`Stage file`}
+                                    render={
+                                      <Button
+                                        size="icon-micro"
+                                        variant="ghost"
+                                        disabled={!canWriteSourceControl || isStagingFile}
+                                        aria-label={gt`Stage ${{ path: file.path }}`}
+                                        onClick={() => void toggleIndexFile("stage", [file.path])}
+                                      />
+                                    }
+                                  >
+                                    <PlusIcon className="size-3" />
+                                  </SharedTooltipTrigger>
+                                ) : null}
                               </div>
-                            );
-                          })}
-                        </div>
-                      </ScrollArea>
+                            ))}
+                          </div>
+                        </ScrollArea>
+                      </div>
+                      <div className="flex justify-end font-mono text-xs tabular-nums">
+                        <span className="text-diff-addition">
+                          +{formatDiffCount(allFiles.reduce((sum, f) => sum + f.insertions, 0))}
+                        </span>
+                        <span className="text-muted-foreground"> / </span>
+                        <span className="text-diff-deletion">
+                          -{formatDiffCount(allFiles.reduce((sum, f) => sum + f.deletions, 0))}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex justify-end font-mono">
-                      <span className="text-diff-addition">
-                        +{formatDiffCount(selectedFiles.reduce((sum, f) => sum + f.insertions, 0))}
-                      </span>
-                      <span className="text-muted-foreground"> / </span>
-                      <span className="text-diff-deletion">
-                        -{formatDiffCount(selectedFiles.reduce((sum, f) => sum + f.deletions, 0))}
-                      </span>
-                    </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-medium">
-                <T>Commit message (optional)</T>
-              </p>
-              <Textarea
-                value={dialogCommitMessage}
-                onChange={(event) => setDialogCommitMessage(event.target.value)}
-                placeholder={gt`Leave empty to auto-generate`}
-                size="sm"
-              />
-            </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium">
+                    <T>Commit message (optional)</T>
+                  </p>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={!canWriteSourceControl || noneSelected || isGeneratingMessage}
+                    onClick={() => void generateDialogMessage()}
+                  >
+                    {isGeneratingMessage ? <Spinner size="sm" /> : null}
+                    {isGeneratingMessage ? gt`Generating message...` : gt`Generate message`}
+                  </Button>
+                </div>
+                <Textarea
+                  value={dialogCommitMessage}
+                  onChange={(event) => setDialogCommitMessage(event.target.value)}
+                  placeholder={gt`Leave empty to auto-generate`}
+                  size="sm"
+                />
+                {generationError ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {generationError}
+                  </p>
+                ) : null}
+              </div>
+            </fieldset>
           </DialogPanel>
           <DialogFooter variant="bare">
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
+                generationRequest.current = null;
+                setIsGeneratingMessage(false);
+                setGenerationError(null);
                 setIsCommitDialogOpen(false);
                 setDialogCommitMessage("");
-                setExcludedFiles(new Set());
-                setIsEditingFiles(false);
               }}
             >
               <T>Cancel</T>
@@ -2031,18 +2202,76 @@ function CheckoutGitActionsControl({
             <Button
               variant="outline"
               size="sm"
-              disabled={!canCreateFeatureBranch || noneSelected}
+              disabled={!canCreateFeatureBranch || noneSelected || isGeneratingMessage}
               onClick={() => void runDialogAction(true)}
             >
               <T>Commit on new branch</T>
             </Button>
-            <Button
-              size="sm"
-              disabled={!canWriteSourceControl || noneSelected}
-              onClick={() => void runDialogAction(false)}
-            >
-              <T context="verb">Commit</T>
-            </Button>
+            <Group>
+              <Button
+                size="sm"
+                disabled={!canWriteSourceControl || noneSelected || isGeneratingMessage}
+                onClick={() => void runDialogAction(false)}
+              >
+                {commitAll
+                  ? dialogAction === "commit_push_pr"
+                    ? gt`Stage all, Commit, Push & Create PR`
+                    : dialogAction === "commit_push"
+                      ? gt`Stage all, Commit & Push`
+                      : gt`Stage all & Commit`
+                  : dialogAction === "commit_push_pr"
+                    ? gt`Commit, Push & Create PR`
+                    : dialogAction === "commit_push"
+                      ? gt`Commit & Push`
+                      : gt`Commit staged changes`}
+              </Button>
+              {hasPrimaryRemote ? (
+                <>
+                  <GroupSeparator />
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <Button
+                          size="icon-sm"
+                          disabled={!canWriteSourceControl || noneSelected || isGeneratingMessage}
+                          aria-label={gt`More commit actions`}
+                        />
+                      }
+                    >
+                      <ChevronDownIcon className="size-3.5" />
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      <MenuItem onClick={() => void runDialogAction(false, "commit")}>
+                        <GitCommitIcon className="size-3.5 text-muted-foreground" />
+                        <MenuItemLabel>
+                          {commitAll ? gt`Stage all & Commit` : gt`Commit staged changes`}
+                        </MenuItemLabel>
+                      </MenuItem>
+                      <MenuItem
+                        disabled={isDetachedHead}
+                        onClick={() => void runDialogAction(false, "commit_push")}
+                      >
+                        <CloudUploadIcon className="size-3.5 text-muted-foreground" />
+                        <MenuItemLabel>
+                          {commitAll ? gt`Stage all, Commit & Push` : gt`Commit & Push`}
+                        </MenuItemLabel>
+                      </MenuItem>
+                      <MenuItem
+                        disabled={isDetachedHead}
+                        onClick={() => void runDialogAction(false, "commit_push_pr")}
+                      >
+                        <GitBranchPlusIcon className="size-3.5 text-muted-foreground" />
+                        <MenuItemLabel>
+                          {commitAll
+                            ? gt`Stage all, Commit, Push & Create PR`
+                            : gt`Commit, Push & Create PR`}
+                        </MenuItemLabel>
+                      </MenuItem>
+                    </MenuPopup>
+                  </Menu>
+                </>
+              ) : null}
+            </Group>
           </DialogFooter>
         </DialogPopup>
       </Dialog>

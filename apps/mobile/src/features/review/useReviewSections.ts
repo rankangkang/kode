@@ -1,3 +1,6 @@
+import { mobilePreferencesAtom } from "../../state/preferences";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { uncommittedReviewSource } from "@t3tools/client-runtime/state/review";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import {
@@ -51,6 +54,12 @@ export function useReviewSections(input: {
   const { environmentId, reviewCache, threadId } = input;
   const messages = useMessages();
   const enabled = input.enabled ?? true;
+  const defaultScope = useAtomValue(mobilePreferencesAtom, (value) =>
+    AsyncResult.getOrElse(
+      AsyncResult.map(value, (preferences) => preferences.defaultDiffScope ?? "uncommitted"),
+      () => "uncommitted" as const,
+    ),
+  );
   const fileAccessSession = useEnvironmentQuery(
     environmentId === undefined ? null : environmentSession.sessionStateAtom(environmentId),
   );
@@ -73,7 +82,12 @@ export function useReviewSections(input: {
     canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
           environmentId,
-          input: { cwd: selectedThreadCwd, sourceKind },
+          input: {
+            cwd: selectedThreadCwd,
+            sourceKind,
+            metadataOnly: sourceKind === "staged" || sourceKind === "unstaged",
+            includeFileFingerprints: true,
+          },
         })
       : null;
   const gitStatus = useEnvironmentQuery(
@@ -81,16 +95,35 @@ export function useReviewSections(input: {
       ? vcsEnvironment.status({ environmentId, input: { cwd: selectedThreadCwd } })
       : null,
   );
-  const workingTreeQuery = diffPreviewQuery("working-tree");
   const statusRevision = workingTreeStatusRevision(gitStatus.data);
-  const workingTreePreview = useEnvironmentQuery(
-    workingTreeQuery &&
-      revisionedQuery(
-        workingTreeQuery,
-        null,
-        statusRevision === undefined ? {} : { detail: statusRevision },
-      ),
-  );
+  const sideQuery = (kind: "staged" | "unstaged") => {
+    const query = diffPreviewQuery(kind);
+    return query
+      ? revisionedQuery(query, null, statusRevision === undefined ? {} : { detail: statusRevision })
+      : null;
+  };
+  const stagedPreview = useEnvironmentQuery(sideQuery("staged"));
+  const unstagedPreview = useEnvironmentQuery(sideQuery("unstaged"));
+  const combined = uncommittedReviewSource([
+    ...(stagedPreview.data?.sources ?? []),
+    ...(unstagedPreview.data?.sources ?? []),
+  ]);
+  const workingTreePreview = {
+    ...unstagedPreview,
+    isPending: stagedPreview.isPending || unstagedPreview.isPending,
+    error: stagedPreview.error ?? unstagedPreview.error,
+    data: combined
+      ? {
+          cwd: selectedThreadCwd ?? "",
+          sources: [combined],
+          incomplete: stagedPreview.data?.incomplete || unstagedPreview.data?.incomplete,
+        }
+      : null,
+    refresh: () => {
+      stagedPreview.refresh();
+      unstagedPreview.refresh();
+    },
+  };
   const branchPreview = useEnvironmentQuery(diffPreviewQuery("branch-range"));
   const lastGitSections = useAtomValue(
     environmentId !== undefined && selectedThreadCwd !== null
@@ -101,6 +134,8 @@ export function useReviewSections(input: {
   const gitSections = (
     [
       ["working-tree", workingTreePreview],
+      ["staged", stagedPreview],
+      ["unstaged", unstagedPreview],
       ["branch-range", branchPreview],
     ] as const
   ).flatMap(([kind, preview]) =>
@@ -129,7 +164,9 @@ export function useReviewSections(input: {
     gitSections: canReadFiles || fileAccess.isPending ? gitSections : [],
     turnDiffById: reviewTurnDiffsBySectionId(readyCheckpoints, lastTurnDiffs),
     gitSectionStates: {
-      "working-tree": gitSectionState(fileAccess.isPending, workingTreePreview),
+      "working-tree": gitSectionState(fileAccess.isPending, unstagedPreview),
+      staged: gitSectionState(fileAccess.isPending, stagedPreview),
+      unstaged: gitSectionState(fileAccess.isPending, unstagedPreview),
       "branch-range": gitSectionState(fileAccess.isPending, branchPreview),
     },
     ...(selectedThreadProject ? { rootName: selectedThreadProject.title } : {}),
@@ -138,6 +175,7 @@ export function useReviewSections(input: {
   const selectedSectionId = resolveReviewSelectedSectionId(
     cachedSections,
     reviewCache.selectedSectionId,
+    defaultScope,
   );
 
   const selectedCheckpoint =
@@ -177,11 +215,15 @@ export function useReviewSections(input: {
     reviewSections.find((section) => section.id === selectedSectionId) ?? null;
 
   const selectedGitPreview =
-    selectedSection?.kind === "working-tree"
-      ? workingTreePreview
-      : selectedSection?.kind === "branch-range"
-        ? branchPreview
-        : null;
+    selectedSection?.kind === "staged"
+      ? stagedPreview
+      : selectedSection?.kind === "unstaged"
+        ? unstagedPreview
+        : selectedSection?.kind === "working-tree"
+          ? workingTreePreview
+          : selectedSection?.kind === "branch-range"
+            ? branchPreview
+            : null;
 
   const refreshSelectedSection = async () => {
     if (!enabled) {

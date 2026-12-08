@@ -176,6 +176,12 @@ import {
 } from "./worktreeSetup.ts";
 import {
   GitActionProgressEvent,
+  GitGenerateCommitMessageInput,
+  GitGenerateCommitMessageResult,
+  GitDiscardChangesInput,
+  GitStageChangesInput,
+  GitUnstageChangesInput,
+  GitWorkingTreeMutationResult,
   VcsSwitchRefInput,
   VcsSwitchRefResult,
   GitCommandError,
@@ -613,6 +619,10 @@ export const WS_METHODS = {
   vcsInit: "vcs.init",
 
   gitRunStackedAction: "git.runStackedAction",
+  gitGenerateCommitMessage: "git.generateCommitMessage",
+  gitStageChanges: "git.stageChanges",
+  gitUnstageChanges: "git.unstageChanges",
+  gitDiscardChanges: "git.discardChanges",
   gitResolvePullRequest: "git.resolvePullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
 
@@ -2123,6 +2133,30 @@ const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   stream: true,
 });
 
+const WsGitStageChangesRpc = Rpc.make(WS_METHODS.gitStageChanges, {
+  payload: GitStageChangesInput,
+  success: GitWorkingTreeMutationResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitGenerateCommitMessageRpc = Rpc.make(WS_METHODS.gitGenerateCommitMessage, {
+  payload: GitGenerateCommitMessageInput,
+  success: GitGenerateCommitMessageResult,
+  error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
+});
+
+const WsGitUnstageChangesRpc = Rpc.make(WS_METHODS.gitUnstageChanges, {
+  payload: GitUnstageChangesInput,
+  success: GitWorkingTreeMutationResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitDiscardChangesRpc = Rpc.make(WS_METHODS.gitDiscardChanges, {
+  payload: GitDiscardChangesInput,
+  success: GitWorkingTreeMutationResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsGitResolvePullRequestRpc = Rpc.make(WS_METHODS.gitResolvePullRequest, {
   payload: GitPullRequestRefInput,
   success: GitResolvePullRequestResult,
@@ -2961,6 +2995,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,
+  WsGitStageChangesRpc,
+  WsGitGenerateCommitMessageRpc,
+  WsGitUnstageChangesRpc,
+  WsGitDiscardChangesRpc,
   WsGitResolvePullRequestRpc,
   WsGitPreparePullRequestThreadRpc,
   WsVcsListRefsRpc,

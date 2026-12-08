@@ -119,6 +119,11 @@ vi.mock("~/editorPreferences", () => ({
     return { _tag: "Success" };
   },
 }));
+vi.mock("./GitActionsControl", () => ({ GitActionsControl: () => null }));
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: () => false,
+}));
 vi.mock("~/fileContextMenu", () => ({ useFileContextMenuHandler: () => () => {} }));
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => async () => {} }));
 vi.mock("./diffs/DiffCommentAnnotation", () => ({
@@ -300,7 +305,7 @@ it.each([
   const metadata = preview();
   const source = {
     ...metadata.sources[0]!,
-    kind: "working-tree" as const,
+    kind: "unstaged" as const,
     files: [{ path, previousPath: null, additions: 1, deletions: 0 }],
   };
   state.previews.set(null, Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
@@ -323,7 +328,8 @@ it.each([
       </div>
     </RegistryContext.Provider>,
   );
-  await userEvent.click(screen.getByText(path, { exact: true }));
+  await userEvent.click(screen.getByRole("button", { name: "File actions", exact: true }).first());
+  await userEvent.click(page.getByRole("menuitem", { name: "Open file", exact: true }));
   const { activeSurfaceId } = selectThreadRightPanelState(
     useRightPanelStore.getState().byThreadKey,
     context.threadRef,
@@ -341,7 +347,7 @@ it.each([{ checkout: "the thread folder", repository: null }])(
     const metadata = preview();
     const source = {
       ...metadata.sources[0]!,
-      kind: "working-tree" as const,
+      kind: "unstaged" as const,
       files: [{ path, previousPath: null, additions: 1, deletions: 0 }],
     };
     let reads = 0;
@@ -396,7 +402,9 @@ it.each([{ checkout: "the thread folder", repository: null }])(
         </div>
       </RegistryContext.Provider>,
     );
-    await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "File actions", exact: true }).first())
+      .toBeVisible();
     const readsBeforeCommit = reads;
     // The commit leaves nothing uncommitted, and status says so.
     context.registry.set(status, dirty(0));
@@ -665,7 +673,7 @@ it("skips diff, patch, status, checkpoint, and ref queries while hidden and load
     useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
   });
 
-  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(path, { exact: true }).first()).toBeVisible();
   expect(previewReads).toBeGreaterThan(0);
   expect(patchReads).toBeGreaterThan(0);
   expect(statusReads).toBeGreaterThan(0);
