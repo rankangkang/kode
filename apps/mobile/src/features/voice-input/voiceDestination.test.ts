@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts";
+import { RelayConnectionTarget } from "@t3tools/client-runtime/connection";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -63,6 +64,10 @@ vi.mock("../../state/session", async () => {
         Atom.make(
           Option.some({
             environmentId,
+            target: new RelayConnectionTarget({
+              environmentId: EnvironmentId.make(environmentId),
+              label: "Voice fixture",
+            }),
             httpBaseUrl: `https://${environmentId}.test`,
             httpAuthorization: { _tag: "Bearer", token: "fixture" },
           }),

@@ -128,6 +128,7 @@ vi.mock("../components/ui/Button", () => ({
 }));
 vi.mock("expo", () => ({
   requireNativeModule: () => ({ is24HourFormat: () => true }),
+  requireOptionalNativeModule: () => null,
   useEvent: (_player: unknown, _event: unknown, initial: unknown) => initial,
   useReleasingSharedObjectWithLifecycle: (
     lifecycle: {
@@ -259,6 +260,10 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("expo-haptics", () => ({ selectionAsync: async () => {} }));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("expo/fetch", () => ({}));
+vi.mock("expo-crypto", () => ({
+  getRandomBytes: (size: number) => crypto.getRandomValues(new Uint8Array(size)),
+}));
+vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock("react-native-svg", () => ({}));
 vi.mock("uniwind", () => ({}));
 vi.mock("../components/ui/Dialog", () => ({}));

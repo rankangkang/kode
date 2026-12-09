@@ -41,9 +41,10 @@ vi.mock("../persistence/layer", async () => {
   const Layer = await import("effect/Layer");
   return { layer: Layer.effectDiscard(Effect.promise(mocks.readStorage)) };
 });
-vi.mock("../features/cloud/dpop", async () => ({
-  layer: (await import("effect/Layer")).empty,
-}));
+vi.mock("../features/cloud/dpop", async () => {
+  const Layer = await import("effect/Layer");
+  return { layer: Layer.empty, connectProofKeyLayer: Layer.empty };
+});
 vi.mock("../features/cloud/managedRelayLayer", async () => {
   const Layer = await import("effect/Layer");
   return { layer: () => Layer.empty };
