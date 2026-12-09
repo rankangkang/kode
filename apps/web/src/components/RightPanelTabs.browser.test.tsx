@@ -35,6 +35,105 @@ const surfaces: RightPanelSurface[] = Array.from({ length: 16 }, (_, index) => (
 
 const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 
+it("keeps tab clicks, close clicks, and sorting after displaced pointer movement", async () => {
+  const onActivate = vi.fn();
+  const onCloseSurface = vi.fn();
+  const onMoveSurfaces = vi.fn();
+  await using screen = await render(
+    <RightPanelTabs
+      {...(panel(BROWSER_SURFACE).props as RightPanelTabsProps)}
+      surfaces={[BROWSER_SURFACE, ...surfaces.slice(0, 4), DIFF_SURFACE]}
+      onActivate={onActivate}
+      onCloseSurface={onCloseSurface}
+      onMoveSurfaces={onMoveSurfaces}
+    />,
+  );
+  for (const [label, dx, dy] of [
+    ["Diff", -875, 58],
+    ["Diff", -875, 0],
+    ["Close Diff", -875, 58],
+    ["Close Diff", 20, 0],
+  ] as const) {
+    const button = screen.getByRole("button", { name: label, exact: true }).element();
+    const rect = button.getBoundingClientRect();
+    const pointer = {
+      bubbles: true,
+      cancelable: true,
+      isPrimary: true,
+      pointerId: 1,
+      pointerType: "mouse",
+      buttons: 1,
+      clientX: rect.x + rect.width / 2,
+      clientY: rect.y + rect.height / 2,
+    };
+    await act(() => button.dispatchEvent(new PointerEvent("pointerdown", pointer)));
+    // Captured on desktop: a click emits a displaced move, then releases at its original position.
+    await act(() =>
+      document.dispatchEvent(
+        new PointerEvent("pointermove", {
+          ...pointer,
+          clientX: pointer.clientX + dx,
+          clientY: pointer.clientY + dy,
+        }),
+      ),
+    );
+    await act(() => {
+      button.dispatchEvent(new PointerEvent("pointerup", { ...pointer, buttons: 0 }));
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+  expect(onActivate).toHaveBeenCalledTimes(2);
+  expect(onActivate).toHaveBeenLastCalledWith(DIFF_SURFACE);
+  expect(onCloseSurface).toHaveBeenCalledTimes(2);
+  expect(onCloseSurface).toHaveBeenLastCalledWith(DIFF_SURFACE);
+  expect(onMoveSurfaces).not.toHaveBeenCalled();
+
+  const tab = screen.getByRole("button", { name: "Diff", exact: true }).element();
+  const start = tab.getBoundingClientRect();
+  const target = screen.getByRole("button", { name: "Browser", exact: true }).element();
+  const end = target.getBoundingClientRect();
+  const pointer = {
+    bubbles: true,
+    cancelable: true,
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    buttons: 1,
+    clientX: start.x + start.width / 2,
+    clientY: start.y + start.height / 2,
+  };
+  expect(pointer.clientX - (end.x + end.width / 2)).toBeGreaterThan(150);
+  for (const points of [
+    [
+      { clientX: pointer.clientX - 875, clientY: pointer.clientY + 58 },
+      { clientX: pointer.clientX - 20, clientY: pointer.clientY + 15 },
+      { clientX: end.x + end.width / 2, clientY: pointer.clientY },
+    ],
+    [
+      { clientX: end.x + end.width / 2 + 10, clientY: pointer.clientY },
+      { clientX: end.x + end.width / 2, clientY: pointer.clientY },
+    ],
+  ]) {
+    await act(() => tab.dispatchEvent(new PointerEvent("pointerdown", pointer)));
+    for (const point of points) {
+      await act(() =>
+        document.dispatchEvent(new PointerEvent("pointermove", { ...pointer, ...point })),
+      );
+    }
+    await act(() =>
+      document.dispatchEvent(
+        new PointerEvent("pointerup", {
+          ...pointer,
+          buttons: 0,
+          clientX: end.x + end.width / 2,
+        }),
+      ),
+    );
+  }
+  expect(onMoveSurfaces).toHaveBeenCalledTimes(2);
+  expect(onMoveSurfaces).toHaveBeenLastCalledWith([DIFF_SURFACE.id], BROWSER_SURFACE.id);
+});
+
 function panel(activeSurface: RightPanelSurface) {
   const noop = () => {};
   const props: RightPanelTabsProps = {

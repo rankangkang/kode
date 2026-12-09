@@ -5,6 +5,10 @@ import { getOwnerDocument, getWindow } from "@dnd-kit/utilities";
 
 type Options = {
   distance: number;
+  canStart?: (
+    offset: { x: number; y: number },
+    previousOffset: { x: number; y: number },
+  ) => boolean;
   onAttach: (sensor: SidebarPointerSensor) => void;
   onFinish: (started: boolean) => void;
   /** Return true to claim the move and hide this position from sorting. */
@@ -24,6 +28,7 @@ export class SidebarPointerSensor {
   ];
   autoScrollEnabled = true;
   private phase: "pending" | "dragging" | "finished" = "pending";
+  private pendingOffset = { x: 0, y: 0 };
   private readonly pointer: PointerEvent;
   private readonly document: Document;
   private readonly window: Window;
@@ -73,6 +78,8 @@ export class SidebarPointerSensor {
         x: event.clientX - this.pointer.clientX,
         y: event.clientY - this.pointer.clientY,
       };
+      const previousOffset = this.pendingOffset;
+      this.pendingOffset = offset;
       if (Math.hypot(offset.x, offset.y) <= this.props.options.distance) {
         this.props.onPending(
           this.props.active,
@@ -82,6 +89,7 @@ export class SidebarPointerSensor {
         );
         return;
       }
+      if (this.props.options.canStart?.(offset, previousOffset) === false) return;
       this.phase = "dragging";
       this.document.addEventListener("click", this.suppressClick, { capture: true });
       this.document.addEventListener("selectionchange", this.clearSelection);

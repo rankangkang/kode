@@ -33,14 +33,7 @@ import type {
 } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent, useSensor, useSensors } from "@dnd-kit/core";
 import { restrictToFirstScrollableAncestor, restrictToHorizontalAxis } from "@dnd-kit/modifiers";
 import {
   horizontalListSortingStrategy,
@@ -133,6 +126,7 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { SidebarPointerSensor } from "./Sidebar.pointer";
 
 export interface RightPanelTabsHandle {
   closeSelectedTabs: () => boolean;
@@ -985,13 +979,33 @@ function SortableTabList(props: {
   onMove: RightPanelTabsProps["onMoveSurfaces"];
   children: ReactNode;
 }) {
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const pointerSensor = useRef<SidebarPointerSensor | null>(null);
+  const sensors = useSensors(
+    useSensor(SidebarPointerSensor, {
+      distance: 6,
+      // shortcut: large jumps need continued movement; remove once the desktop coordinate bug is fixed.
+      canStart: ({ x, y }, previousOffset) => {
+        const absX = Math.abs(x);
+        const absY = Math.abs(y);
+        const stepX = x - previousOffset.x;
+        const continuous = Math.abs(stepX) < 150 && Math.sign(stepX) === Math.sign(x);
+        return (absX < 150 || continuous) && absX >= absY;
+      },
+      onAttach: (sensor) => {
+        pointerSensor.current = sensor;
+      },
+      onFinish: () => {
+        pointerSensor.current = null;
+      },
+    }),
+  );
   const mounted = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the document-level pointer sensor can finish after this list unmounts
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      pointerSensor.current?.cancel();
     };
   }, []);
   const surfaceIds = props.surfaces.map((surface) => surface.id);
@@ -1109,27 +1123,30 @@ function RightPanelTab(
   const sideChatState = sideChatTabState(sideChatShell);
   const content = (
     <>
-      <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(surface)}>
-        <SurfaceIcon
-          surface={surface}
-          previewUrl={props.previewUrl}
-          previewCapturedUrl={props.previewCapturedUrl}
-          theme={props.theme}
-          environmentId={props.environmentId}
-          pullRequestStatusSeed={props.pullRequestStatusSeed}
-        />
-        {props.pending ? (
-          <span
-            className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-current"
-            aria-hidden
+      <span className="contents" data-no-tab-drag>
+        <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(surface)}>
+          <SurfaceIcon
+            surface={surface}
+            previewUrl={props.previewUrl}
+            previewCapturedUrl={props.previewCapturedUrl}
+            theme={props.theme}
+            environmentId={props.environmentId}
+            pullRequestStatusSeed={props.pullRequestStatusSeed}
           />
-        ) : null}
-      </PanelTabCloseButton>
+          {props.pending ? (
+            <span
+              className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-current"
+              aria-hidden
+            />
+          ) : null}
+        </PanelTabCloseButton>
+      </span>
       {audio === "none" || !audioRuntimeTabId ? null : (
         <SharedTooltipTrigger
           render={
             <button
               type="button"
+              data-no-tab-drag
               className="cursor-pointer flex size-4 shrink-0 items-center justify-center rounded-sm hover:bg-muted"
               aria-label={audio === "muted" ? gt`Unmute ${{ title }}` : gt`Mute ${{ title }}`}
               onClick={(event) => {
@@ -1152,6 +1169,7 @@ function RightPanelTab(
       {props.renaming ? (
         <input
           aria-label={gt`Device tab name`}
+          data-no-tab-drag
           className="w-24 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
           defaultValue={title}
           ref={(element) => {
@@ -1215,6 +1233,7 @@ function RightPanelTab(
       )}
     </>
   );
+  const { onPointerDown: onDragPointerDown, ...dragListeners } = listeners ?? {};
   return (
     <div
       data-active-tab={props.active}
@@ -1226,7 +1245,16 @@ function RightPanelTab(
       onMouseUp={preventTabMiddleButtonDefault}
       onAuxClick={(event) => onAuxClick(event, surface)}
       onContextMenu={(event) => onContextMenu(event, surface)}
-      {...listeners}
+      {...dragListeners}
+      onPointerDown={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest("[data-no-tab-drag]") !== null
+        ) {
+          return;
+        }
+        onDragPointerDown?.(event);
+      }}
       ref={setNodeRef}
       style={{ transform: translation, transition }}
       className={cn(
