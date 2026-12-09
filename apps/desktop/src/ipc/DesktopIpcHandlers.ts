@@ -69,6 +69,8 @@ import {
 } from "./methods/updates.ts";
 import {
   getAppBranding,
+  isCustomFrontend,
+  restoreBundledFrontend,
   getDatabaseMigrationProgress,
   getLocalEnvironmentBootstraps,
   getLocalEnvironmentBearerToken,
@@ -79,12 +81,15 @@ import {
   getWindowFullscreenState,
   openExternal,
   readMedia,
+  writeClipboardPng,
   restartAudioService,
   openSystemSettings,
   checkSystemPermission,
   pasteAsText,
   probeRemoteEditors,
   revealWindow,
+  allowThreadPopout,
+  revealThreadPopout,
   pickFolder,
   toLocalBackendPath,
   pickProjectFavicon,
@@ -137,6 +142,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handleSync(takeLegacyLocalStorage);
   yield* ipc.handle(completeLegacyLocalStorage);
   yield* ipc.handleSync(getAppBranding);
+  yield* ipc.handleSync(isCustomFrontend);
+  yield* ipc.handle(restoreBundledFrontend);
   yield* ipc.handle(getDatabaseMigrationProgress);
   yield* installRelayTelemetryEnabled();
   yield* ipc.handleSync(getSystemLocale);
@@ -210,6 +217,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(reserveConnectAuth);
   yield* ipc.handle(receiveConnectAuth);
   yield* ipc.handle(cancelConnectAuth);
+  yield* ipc.handle(writeClipboardPng);
   yield* ipc.handle(receiveProviderAuthCallback);
   yield* ipc.handle(cancelProviderAuthCallback);
   yield* ipc.handle(receiveMcpAuthCallback);
@@ -221,6 +229,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(appleSpeechTranscribe);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(revealWindow);
+  yield* ipc.handle(allowThreadPopout);
+  yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);

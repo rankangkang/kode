@@ -51,6 +51,7 @@ describe("filterSettingsSections", () => {
     { query: "vibration", expected: [["Interface", ["Chat"]]] },
     { query: "Connect services", expected: [["Connections", ["Environments"]]] },
     { query: "haptics", expected: [["Interface", ["Chat"]]] },
+    { query: "read aloud", expected: [["Interface", ["Voice"]]] },
     {
       query: "server settings",
       expected: [["Server settings", ["Provider accounts", "Source control & issues"]]],

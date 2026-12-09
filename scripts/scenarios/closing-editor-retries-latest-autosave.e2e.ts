@@ -76,8 +76,9 @@ test(
     await screen
       .getByRole("button", "Fork from this response", { exact: true })
       .waitFor({ state: "attached" });
-    await browser.keyboard.press("Control+p");
+    await browser.keyboard.press("ControlOrMeta+p");
     await screen.getByPlaceholder("Search files…").fill("notes.txt");
+    await screen.getByRole("option", "README.md", { exact: false }).waitFor({ state: "hidden" });
     await screen.getByRole("option", "notes.txt", { exact: false }).tap();
     const editor = browser.locator('[data-content][contenteditable="true"]');
     await editor.waitFor({ state: "visible", timeout: 30_000 });
@@ -91,7 +92,6 @@ test(
     await browser.keyboard.type("Final draft");
     const close = screen.getByRole("button", "Close notes.txt", { exact: true });
     await close.tap();
-    await close.waitFor({ state: "hidden" });
     await browser.evaluate(() => {
       window.releaseFirstNotesSave();
       return null;
@@ -100,6 +100,11 @@ test(
     await browser
       .locator('html[data-failed-notes-save-contents="Final draft"]')
       .waitFor({ state: "attached" });
+    const saveDialog = screen.getByRole("alertdialog", "Save changes to notes.txt?");
+    await saveDialog.waitFor();
+    await app.screenshot("keep-unsaved-editor-after-save-failure");
+    await saveDialog.getByRole("button", "Save", { exact: true }).tap();
+    await close.waitFor({ state: "hidden" });
     const savedNotes = () =>
       runPromise(FileSystem.FileSystem.use((fs) => fs.readFileString(`${project}/notes.txt`)));
     try {

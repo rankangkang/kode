@@ -1,3 +1,4 @@
+import { routineSpan } from "@t3tools/shared/routineSpan";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -63,12 +64,14 @@ import {
   entryWithRoutes,
   findRouteToSameAddress,
   hasSavedBearerRoute,
+  isRelayLearnedRoute,
   mergeLearnedRoutes,
   routeAuthorizationKey,
   selectedAuthorizationKey,
   prioritizeAuthorization,
   usableRoutes,
   routesAfterRemoving,
+  routesAfterSignOut,
   routesWithLabel,
   upsertRoute,
   type ReportedEndpoint,
@@ -109,6 +112,14 @@ export class PlatformEnvironmentRemovalError extends Schema.TaggedError<Platform
   }
 }
 
+interface RegistrationOptions {
+  readonly restoreSelection?: StoredConnectSelection;
+  readonly knownAddressOnly?: boolean;
+  readonly sshTunnelClaim?: string;
+  readonly adopt?: number;
+  readonly directPairing?: { readonly generation: number; readonly routeId: string };
+}
+
 export class EnvironmentRegistry extends Context.Service<
   EnvironmentRegistry,
   {
@@ -125,12 +136,7 @@ export class EnvironmentRegistry extends Context.Service<
      */
     readonly register: (
       registration: RuntimeConnectionRegistration,
-      options?: {
-        readonly knownAddressOnly?: boolean;
-        readonly sshTunnelClaim?: string;
-        readonly restoreSelection?: StoredConnectSelection;
-        readonly adopt?: number;
-      },
+      options?: RegistrationOptions,
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /** Counts sign-out cleanups, each of which ends the T3 Connect listings before it. */
     readonly relayGeneration: Effect.Effect<number>;
@@ -444,19 +450,19 @@ export const make = Effect.gen(function* () {
             return next;
           }),
         ),
-    ).pipe(Effect.withSpan("EnvironmentRegistry.withLeaseLock"));
+    ).pipe(Effect.withSpan("EnvironmentRegistry.withLeaseLock", { attributes: routineSpan }));
 
-  const getEntry = Effect.fn("EnvironmentRegistry.getEntry")(function* (
-    environmentId: EnvironmentId,
-  ) {
-    const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
-    if (entry === undefined) {
-      return yield* new EnvironmentNotRegisteredError({
-        environmentId,
-      });
-    }
-    return entry;
-  });
+  const getEntry = Effect.fn("EnvironmentRegistry.getEntry", { attributes: routineSpan })(
+    function* (environmentId: EnvironmentId) {
+      const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
+      if (entry === undefined) {
+        return yield* new EnvironmentNotRegisteredError({
+          environmentId,
+        });
+      }
+      return entry;
+    },
+  );
 
   const closeServiceScope = Effect.fn("EnvironmentRegistry.closeServiceScope")(function* (
     environmentId: EnvironmentId,
@@ -518,9 +524,9 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  const acquireSupervisor = Effect.fn("EnvironmentRegistry.acquireSupervisor")(function* (
-    environmentId: EnvironmentId,
-  ) {
+  const acquireSupervisor = Effect.fn("EnvironmentRegistry.acquireSupervisor", {
+    attributes: routineSpan,
+  })(function* (environmentId: EnvironmentId) {
     return yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
@@ -912,12 +918,7 @@ export const make = Effect.gen(function* () {
 
   const register = Effect.fn("EnvironmentRegistry.register")(function* (
     registration: RuntimeConnectionRegistration,
-    options?: {
-      readonly knownAddressOnly?: boolean;
-      readonly sshTunnelClaim?: string;
-      readonly restoreSelection?: StoredConnectSelection;
-      readonly adopt?: number;
-    },
+    options?: RegistrationOptions,
   ) {
     if (registration._tag === "KodeConnectConnectionRegistration")
       return yield* registerKodeConnect(registration.target, options?.restoreSelection);
@@ -944,12 +945,26 @@ export const make = Effect.gen(function* () {
         ) {
           return false;
         }
+        const existing = previous === undefined ? [] : connectionRoutes(previous);
+        const sameAddress = findRouteToSameAddress(existing, incoming);
+        const pairing = options?.directPairing;
+        if (pairing !== undefined) {
+          if (pairing.generation !== (yield* Ref.get(relayGeneration))) return false;
+          if (
+            sameAddress === undefined ||
+            connectionRouteId(sameAddress.target) !== pairing.routeId ||
+            !isRelayLearnedRoute(sameAddress)
+          ) {
+            return yield* new ConnectionBlockedError({
+              reason: "configuration",
+              ...translatableDetail(msg("This route changed or was removed while pairing.")),
+            });
+          }
+        }
         const pinned = (yield* Ref.get(pinnedEnvironmentIds)).has(environmentId);
         let entry: ConnectionCatalogEntry = pinned ? { ...registered, pinned: true } : registered;
         if (previous !== undefined) {
           if (targetIsManaged(previous.target)) return yield* managedConflict();
-          const existing = connectionRoutes(previous);
-          const sameAddress = findRouteToSameAddress(existing, incoming);
           const routes = existing.filter(
             (existing) =>
               existing !== sameAddress ||
@@ -982,7 +997,9 @@ export const make = Effect.gen(function* () {
         return true;
       }),
     );
-    return yield* options?.adopt === undefined ? save : relayAdoptionLock.withPermits(1)(save);
+    return yield* options?.adopt === undefined && options?.directPairing === undefined
+      ? save
+      : relayAdoptionLock.withPermits(1)(save);
   });
 
   const replaceRoutesLocked = Effect.fn("EnvironmentRegistry.replaceRoutesLocked")(function* (
@@ -1575,17 +1592,24 @@ export const make = Effect.gen(function* () {
     function* () {
       yield* Ref.update(relayGeneration, (current) => current + 1);
       const relayEnvironmentIds = [...(yield* SubscriptionRef.get(entries)).values()]
-        .filter((entry) =>
-          connectionRoutes(entry).some((route) => route.target._tag === "RelayConnectionTarget"),
-        )
+        .filter((entry) => {
+          const routes = connectionRoutes(entry);
+          return routesAfterSignOut(routes).length !== routes.length;
+        })
         .map((entry) => entry.target.environmentId);
 
       yield* Effect.forEach(
         relayEnvironmentIds,
         (environmentId) =>
-          removeRoute(environmentId, RELAY_ROUTE_ID).pipe(
-            Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }),
-          ),
+          withLeaseLock(
+            environmentId,
+            Effect.gen(function* () {
+              const entry = yield* userEntry(environmentId);
+              const remaining = routesAfterSignOut(connectionRoutes(entry));
+              if (remaining.length === 0) return yield* removeLocked(environmentId);
+              yield* replaceRoutesLocked(entry, remaining, true);
+            }),
+          ).pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void })),
         {
           concurrency: "unbounded",
           discard: true,

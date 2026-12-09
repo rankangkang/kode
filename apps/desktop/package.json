@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/desktop",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "Kode desktop client (unofficial fork).",
   "homepage": "https://github.com/rankangkang/kode",

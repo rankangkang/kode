@@ -25,10 +25,12 @@ import {
 } from "~/lib/selectionQuote";
 import { readLocalApi } from "~/localApi";
 import { contextMenuSourceOf } from "~/contextMenuSource";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { Button } from "../ui/button";
 import { HiddenThreadContext } from "./backgroundThread";
+import { usePortalContainer } from "../ui/portal-container";
 
 function runSelectionAction(action: SelectionAction) {
   action.run();
@@ -50,15 +52,17 @@ export function SelectionQuoteButton({
   actions?: readonly SelectionAction[];
 }) {
   const gt = useGT();
+  const view = useOwnerWindow();
+  const portalContainer = usePortalContainer();
   const containerRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measure the selection action before paint so it remains inside the window
   useLayoutEffect(() => {
     const button = containerRef.current;
     if (!button) return;
     const rect = button.getBoundingClientRect();
-    button.style.left = `${Math.max(8, Math.min(position.x, window.innerWidth - rect.width - 8))}px`;
-    button.style.top = `${Math.max(8, Math.min(position.y, window.innerHeight - rect.height - 8))}px`;
-  }, [position]);
+    button.style.left = `${Math.max(8, Math.min(position.x, view.innerWidth - rect.width - 8))}px`;
+    button.style.top = `${Math.max(8, Math.min(position.y, view.innerHeight - rect.height - 8))}px`;
+  }, [position, view]);
 
   return createPortal(
     <div
@@ -97,7 +101,7 @@ export function SelectionQuoteButton({
         {shortcut ? <span className="text-2xs text-muted-foreground">{shortcut}</span> : null}
       </Button>
     </div>,
-    document.body,
+    portalContainer ?? view.document.body,
   );
 }
 
@@ -112,7 +116,7 @@ function sameQuote(first: CapturedSelectionQuote, second: CapturedSelectionQuote
   return key(first) === key(second);
 }
 
-function clipboardText(captured: CapturedSelectionQuote) {
+function clipboardText(captured: CapturedSelectionQuote, document: Document) {
   const { quote } = captured;
   if (quote.kind === "excerpt") return quote.text;
   if (quote.kind === "review") return document.getSelection()?.toString() ?? "";
@@ -197,6 +201,8 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observe live selection and native menus in the owning workspace
   useEffect(() => {
     if (!root || !owner) return;
+    const document = root.ownerDocument;
+    const view = document.defaultView ?? window;
     let gestureSource: SelectionSource | null = null;
     const actions = observeSelectionActions({
       element: root,
@@ -236,7 +242,7 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
                 : (source.element.parentElement?.getBoundingClientRect() ?? bounds),
             selectionRect,
             pointer: pointer && { x: pointer.x, y: pointer.y + 4 },
-            viewport: { width: window.innerWidth, height: window.innerHeight },
+            viewport: { width: view.innerWidth, height: view.innerHeight },
           }),
         });
       },
@@ -254,7 +260,7 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
       const captured = source.read();
       const api = readLocalApi();
       if (!captured || !api) return;
-      const copiedText = clipboardText(captured);
+      const copiedText = clipboardText(captured, document);
       event.preventDefault();
       event.stopPropagation();
       const clicked = await api.contextMenu

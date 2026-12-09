@@ -834,7 +834,6 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
         : {}),
     });
   }
-  // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
   if (input.platform === "linux" && input.arch === "arm64") {
     const bytes = yield* fs.readFile(executablePath);
     yield* Effect.try({

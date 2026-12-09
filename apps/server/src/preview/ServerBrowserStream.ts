@@ -6,6 +6,7 @@ import {
   DESKTOP_BROWSER_RELAY_MAX_BYTES,
   DesktopBrowserEvent,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   PreviewStreamHostSetup,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -31,6 +32,7 @@ import {
 } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { assetResponseHeaders } from "../http.ts";
+import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { makePreviewFrameWindow } from "./PreviewFrameWindow.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
@@ -119,9 +121,10 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             ServerBrowserTabNotFoundError: () => Effect.succeed({ _tag: "gone" as const }),
             ServerBrowserLaunchError: (error) => {
               const setup = hostSetup(error.cause);
-              return setup === undefined
-                ? Effect.fail(error)
-                : Effect.succeed({ _tag: "hostSetup" as const, setup });
+              if (setup !== undefined) return Effect.succeed({ _tag: "hostSetup" as const, setup });
+              return isBrowserUnavailable(error.cause)
+                ? Effect.succeed({ _tag: "unavailable" as const, message: error.cause.message })
+                : Effect.fail(error);
             },
           }),
         );
@@ -144,6 +147,18 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         yield* writer.write(encodeJson({ type: "hostSetup", ...attached.setup }));
         yield* writer.write(
           new Socket.CloseEvent(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE, closeReason(attached.setup)),
+        );
+        return HttpServerResponse.empty();
+      }
+      if (attached._tag === "unavailable") {
+        yield* writer.write(encodeJson({ type: "unavailable", message: attached.message }));
+        yield* writer.write(
+          new Socket.CloseEvent(
+            PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
+            Buffer.byteLength(attached.message) <= 123
+              ? attached.message
+              : "T3's headless browser is not available.",
+          ),
         );
         return HttpServerResponse.empty();
       }
@@ -382,6 +397,13 @@ const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
       : undefined;
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);
+const isBrowserUnavailable = Schema.is(
+  Schema.Union([
+    PreviewBrowser.PreviewBrowserInstallError,
+    PreviewBrowser.PreviewBrowserInstallingError,
+    PreviewBrowser.PreviewBrowserUnsupportedError,
+  ]),
+);
 const encodeHostSetup = Schema.encodeSync(Schema.fromJsonString(PreviewStreamHostSetup));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 // ws throws on a close reason over 123 bytes; the full command goes ahead as a message.

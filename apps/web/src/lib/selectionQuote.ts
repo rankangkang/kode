@@ -21,6 +21,7 @@ import {
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import { captureAssistantTextSelection } from "./assistantTextSelection";
 import { isEditableFocused } from "./editableFocus";
+import { isElementOfAnyWindow } from "./ownerWindow";
 import { reviewCommentContextRecord } from "./composerContextRecords";
 
 export type SelectionQuote =
@@ -112,7 +113,11 @@ export function selectionSourceAt(
   target: EventTarget | null,
   owner: string,
 ): SelectionSource | null {
-  for (let node = target instanceof Node ? target : null; node; node = composedParent(node)) {
+  for (
+    let node = target instanceof Node || isElementOfAnyWindow(target) ? target : null;
+    node;
+    node = composedParent(node)
+  ) {
     if (!(node instanceof HTMLElement)) continue;
     const source = sources.get(node);
     if (source && visibleSelectionSource(source, owner)) return source;
@@ -125,7 +130,10 @@ export function selectionSourceFocus(target: EventTarget | null, owner: string):
   return resolveSelectionSource(owner, target) !== null;
 }
 
-function readSelectionRange(root: Node, selection = document.getSelection()): Range | null {
+function readSelectionRange(
+  root: Node,
+  selection = (root.ownerDocument ?? document).getSelection(),
+): Range | null {
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
   const range = selection.getRangeAt(0);
   return root.contains(range.startContainer) && root.contains(range.endContainer) ? range : null;
@@ -133,7 +141,7 @@ function readSelectionRange(root: Node, selection = document.getSelection()): Ra
 
 export function readComposedSelectionRange(
   root: HTMLElement,
-  selection = document.getSelection(),
+  selection = root.ownerDocument.getSelection(),
 ): Range | null {
   if (!selection || selection.rangeCount !== 1) return null;
   const shadowRoots = [...root.querySelectorAll("diffs-container")].flatMap((host) =>
@@ -149,7 +157,7 @@ export function readComposedSelectionRange(
     !selectionContains(root, snapshot.endContainer)
   )
     return null;
-  const range = document.createRange();
+  const range = root.ownerDocument.createRange();
   range.setStart(snapshot.startContainer, snapshot.startOffset);
   range.setEnd(snapshot.endContainer, snapshot.endOffset);
   return range.collapsed ? null : range;
@@ -168,6 +176,7 @@ export function readTextSelection(
   source: string,
   sourceId?: string,
 ): CapturedSelectionQuote | null {
+  const document = root.ownerDocument ?? window.document;
   const selection = document.getSelection();
   const range = readSelectionRange(root, selection);
   const text = range ? selection?.toString() : undefined;
@@ -198,6 +207,7 @@ export function resolveSelectionSource(
     return focused;
   }
   if (isEditableFocused(target)) return null;
+  const document = isElementOfAnyWindow(target) ? target.ownerDocument : window.document;
   const selection = document.getSelection();
   if (!selection || selection.rangeCount !== 1 || !selection.toString().trim()) return null;
   for (const source of sources.values()) {
@@ -227,6 +237,7 @@ export function readAssistantSelection(
   target: EventTarget | null,
 ): CapturedSelectionQuote | null {
   if (!threadRef || isEditableFocused(target)) return null;
+  const document = isElementOfAnyWindow(target) ? target.ownerDocument : window.document;
   const selection = document.getSelection();
   const captured = captureAssistantTextSelection(document.body, selection);
   const messageId = captured?.source.dataset.assistantCitationSource;
