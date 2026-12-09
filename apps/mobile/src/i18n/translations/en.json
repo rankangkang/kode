@@ -7373,6 +7373,7 @@
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
+  "12d7c4b74c76c3f1": "SSH authorization was saved, but the previous session could not be revoked. Remove it from Authorized clients.",
   "96d2db732569eca8": "This environment does not identify itself as Kode. Update it on its own machine.",
   "6ae57c4b31989f83": "Preview builds must be updated manually.",
   "b621c5f18bf15dbe": ["Update T3 Code on ", ["host"], " manually; it cannot update itself."],

@@ -1,12 +1,17 @@
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
-import { DEFAULT_SERVER_SETTINGS, EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthRelayConfigureScope,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { render, stubGlobal } from "../../../test/render";
 import "~/index.css";
 
-const { commands } = vi.hoisted(() => ({
-  commands: { link: vi.fn(), unlink: vi.fn() },
+const { commands, permission } = vi.hoisted(() => ({
+  commands: { link: vi.fn(), unlink: vi.fn(), ssh: vi.fn() },
+  permission: { administrative: true, ssh: false },
 }));
 
 const environmentId = EnvironmentId.make("fixture-host");
@@ -58,7 +63,31 @@ vi.mock(import("../../connection/connect"), async (original) => {
 
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
-  useEnvironmentScope: () => true,
+  useEnvironmentScope: (_id: unknown, scope: string) =>
+    scope !== AuthRelayConfigureScope || permission.administrative,
+  useEnvironmentSessionId: () => "current-session",
+}));
+vi.mock(import("../../state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironment: () =>
+    permission.ssh
+      ? ({
+          entry: {
+            target: { _tag: "SshConnectionTarget" },
+            profile: {
+              _tag: "Some",
+              value: {
+                _tag: "SshConnectionProfile",
+                target: { alias: "devbox", hostname: "devbox.test", username: null, port: null },
+              },
+            },
+          },
+        } as never)
+      : null,
+}));
+vi.mock(import("../../connection/onboarding"), async (original) => ({
+  ...(await original()),
+  connectSshEnvironment: commands.ssh as never,
 }));
 vi.mock(import("~/hooks/useSettings"), async (original) => ({
   ...(await original()),
@@ -74,6 +103,8 @@ import { ConnectHostSettings } from "./ConnectHostSettings";
 
 it("only offers services with host-link scope; review a relay binding without a manual endpoint", async () => {
   vi.clearAllMocks();
+  permission.ssh = false;
+  permission.administrative = true;
   await using _screen = await render(
     <ConnectHostSettings
       environmentId={environmentId}
@@ -102,4 +133,37 @@ it("only offers services with host-link scope; review a relay binding without a 
       label: "Fixture Mac",
     },
   });
+});
+
+it("authorizes over the existing SSH route and resumes binding after a failed attempt", async () => {
+  vi.clearAllMocks();
+  commands.ssh.mockRejectedValueOnce(new Error("SSH unavailable")).mockResolvedValueOnce(undefined);
+  permission.ssh = true;
+  permission.administrative = false;
+  using _bridge = stubGlobal("desktopBridge", {});
+  const view = () => (
+    <ConnectHostSettings
+      environmentId={environmentId}
+      label="Devbox"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />
+  );
+  await using screen = await render(view());
+  const authorize = page.getByRole("button", { name: "Authorize over SSH and continue" });
+  expect(page.getByRole("button", { name: "Relayed Connect" }).query()).toBeNull();
+  await userEvent.click(authorize);
+  await expect.element(authorize).toBeEnabled();
+  expect(page.getByRole("button", { name: "Relayed Connect" }).query()).toBeNull();
+  await userEvent.click(authorize);
+  expect(commands.ssh).toHaveBeenLastCalledWith({
+    target: { alias: "devbox", hostname: "devbox.test", username: null, port: null },
+    expectedEnvironmentId: environmentId,
+    administrative: true,
+    previousSessionId: "current-session",
+  });
+  permission.administrative = true;
+  await screen.rerender(view());
+  expect(authorize.query()).toBeNull();
+  await userEvent.click(page.getByRole("button", { name: "Relayed Connect" }));
+  await expect.element(page.getByRole("button", { name: "Review host binding" })).toBeEnabled();
 });

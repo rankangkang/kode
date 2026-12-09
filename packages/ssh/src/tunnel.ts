@@ -1,4 +1,6 @@
 import {
+  AuthAdministrativeClientScopes,
+  AuthStandardClientScopes,
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
 } from "@t3tools/contracts";
@@ -1187,10 +1189,10 @@ SERVER_VERSION="$("$RUNNER_FILE" __ssh-helper runtime-version "$RUNTIME_FILE" 2>
 if [ -n "$SERVER_VERSION" ]; then
   SERVER_DIR="$DEFAULT_SERVER_HOME/runtime/versions/$SERVER_VERSION"
   if [ -x "$SERVER_DIR/t3" ] && [ "$(cat "$SERVER_DIR/@@T3_PRODUCT_FILE@@" 2>/dev/null)" = "$SERVER_VERSION" ]; then
-    exec "$SERVER_DIR/t3" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
+    exec "$SERVER_DIR/t3" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json @@T3_PAIRING_SCOPE_FLAGS@@
   fi
 fi
-exec "$RUNNER_FILE" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
+exec "$RUNNER_FILE" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json @@T3_PAIRING_SCOPE_FLAGS@@
 `;
 
 const REMOTE_STOP_SCRIPT = `set -eu
@@ -1323,12 +1325,22 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
   });
 }
 
-function buildRemotePairingScript(stateKey: string, input?: RemoteT3RunnerOptions): string {
+function buildRemotePairingScript(
+  stateKey: string,
+  input?: RemoteT3RunnerOptions,
+  administrative = false,
+): string {
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
     T3_STATE_KEY: stateKey,
     T3_PRODUCT_FILE: CLI_RUNTIME_PRODUCT_FILE,
     T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,
     T3_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
+    T3_PAIRING_SCOPE_FLAGS: (administrative
+      ? AuthAdministrativeClientScopes
+      : AuthStandardClientScopes
+    )
+      .map((scope) => `--scope ${shellSingleQuote(scope)}`)
+      .join(" "),
   });
 }
 
@@ -1525,6 +1537,7 @@ export const issueRemotePairingToken = Effect.fn("ssh/tunnel.issueRemotePairingT
   target: DesktopSshEnvironmentTarget,
   input?: SshAuth.SshAuthOptions,
   runner?: RemoteT3RunnerOptions,
+  administrative = false,
 ): Effect.fn.Return<
   {
     readonly credential: string;
@@ -1539,7 +1552,7 @@ export const issueRemotePairingToken = Effect.fn("ssh/tunnel.issueRemotePairingT
   });
   const result = yield* runSshCommand(target, {
     remoteCommandArgs: remoteLoginShellArgs(),
-    stdin: buildRemotePairingScript(stateKey, runner),
+    stdin: buildRemotePairingScript(stateKey, runner, administrative),
     ...(isNodeScriptRunner(runner) ? {} : { timeoutMs: REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS }),
     ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
     ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
@@ -2548,7 +2561,12 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
               key,
               target: entry.target,
               operation: (authOptions) =>
-                issueRemotePairingToken(entry.target, authOptions, runner),
+                issueRemotePairingToken(
+                  entry.target,
+                  authOptions,
+                  runner,
+                  requestOptions.administrative,
+                ),
             }).pipe(
               Effect.onExit((exit) =>
                 Exit.isFailure(exit) && claim !== undefined

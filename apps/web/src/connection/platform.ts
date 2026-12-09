@@ -27,10 +27,12 @@ import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/cl
 import { EnvironmentRpcRequestObserver } from "@t3tools/client-runtime/rpc";
 import { clearIssueCommentDraftsEnvironment } from "@t3tools/client-runtime/state/issues";
 import {
+  AuthRelayConfigureScope,
   AuthStandardClientScopes,
   type DesktopBridge,
   type DesktopEnvironmentBootstrap,
   type DesktopSshEnvironmentBootstrap,
+  type DesktopSshEnvironmentEnsureOptions,
   type DesktopSshEnvironmentTarget,
   type EnvironmentId,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -216,17 +218,19 @@ const releaseSshTunnelClaim = (bridge: DesktopBridge, claim: string) =>
     catch: sshPreparationError,
   }).pipe(Effect.ignore({ log: "Warn" }));
 
-const sshSetupKey = (target: DesktopSshEnvironmentTarget, claimTunnel: boolean) =>
-  `${claimTunnel}:${sshTargetKey(target)}`;
+const sshSetupKey = (
+  target: DesktopSshEnvironmentTarget,
+  options: DesktopSshEnvironmentEnsureOptions,
+) => `${options.claimTunnel === true}:${options.administrative === true}:${sshTargetKey(target)}`;
 
 const ensureDesktopSshEnvironment = (
   bridge: DesktopBridge,
   target: DesktopSshEnvironmentTarget,
-  claimTunnel: boolean,
+  options: DesktopSshEnvironmentEnsureOptions,
 ) =>
   Effect.tryPromise({
     try: (signal) => {
-      const key = sshSetupKey(target, claimTunnel);
+      const key = sshSetupKey(target, options);
       const pending = pendingSshSetups.get(key);
       if (pending?.signal.aborted) {
         pending.signal = signal;
@@ -235,7 +239,7 @@ const ensureDesktopSshEnvironment = (
       const setup = {
         promise: bridge.ensureSshEnvironment(target, {
           issuePairingToken: true,
-          ...(claimTunnel ? { claimTunnel } : {}),
+          ...options,
         }),
         signal,
       };
@@ -260,14 +264,19 @@ export const provisionDesktopSshEnvironment = Effect.fn(
   bridge: DesktopBridge,
   target: DesktopSshEnvironmentTarget,
   expectedEnvironmentId?: EnvironmentId,
-  claimTunnel = false,
+  options: DesktopSshEnvironmentEnsureOptions = {},
 ) {
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const bootstrap = yield* restore(ensureDesktopSshEnvironment(bridge, target, claimTunnel));
+      const bootstrap = yield* restore(ensureDesktopSshEnvironment(bridge, target, options));
       const claim = bootstrap.tunnelClaim;
       const provisioned = yield* restore(
-        authenticateDesktopSshEnvironment(bridge, bootstrap, expectedEnvironmentId),
+        authenticateDesktopSshEnvironment(
+          bridge,
+          bootstrap,
+          expectedEnvironmentId,
+          options.administrative,
+        ),
       ).pipe(
         Effect.onExit((exit) =>
           Exit.isFailure(exit) && claim !== undefined
@@ -301,6 +310,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
   bridge: DesktopBridge,
   bootstrap: DesktopSshEnvironmentBootstrap,
   expectedEnvironmentId: EnvironmentId | undefined,
+  administrative?: boolean,
 ) {
   const pairingToken = bootstrap.pairingToken;
   if (pairingToken === null) {
@@ -337,6 +347,19 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       });
     },
   });
+  if (
+    administrative !== undefined &&
+    access.scope.split(/\s+/u).includes(AuthRelayConfigureScope) !== administrative
+  ) {
+    return yield* new ConnectionBlockedError({
+      reason: "permission",
+      detail: m(
+        msg(
+          "The SSH host did not grant the requested Connect permissions. Update Kode on both machines and retry.",
+        ),
+      ),
+    });
+  }
   return {
     environmentId: descriptor.environmentId,
     label: descriptor.label,
@@ -458,7 +481,7 @@ const layerCapabilities = Layer.effectContext(
     });
     const ssh = ClientCapabilities.SshEnvironmentGateway.of({
       provision: Effect.fn("web.connectionPlatform.ssh.provision")(
-        function* (target, expectedEnvironmentId) {
+        function* (target, expectedEnvironmentId, administrative) {
           const bridge = window.desktopBridge;
           if (bridge === undefined) {
             return yield* new ConnectionBlockedError({
@@ -466,7 +489,10 @@ const layerCapabilities = Layer.effectContext(
               detail: m(msg("SSH environments are only available in the desktop app.")),
             });
           }
-          return yield* provisionDesktopSshEnvironment(bridge, target, expectedEnvironmentId, true);
+          return yield* provisionDesktopSshEnvironment(bridge, target, expectedEnvironmentId, {
+            claimTunnel: true,
+            ...(administrative === undefined ? {} : { administrative }),
+          });
         },
       ),
       prepare: Effect.fn("web.connectionPlatform.ssh.prepare")(function* (input) {
@@ -484,8 +510,11 @@ const layerCapabilities = Layer.effectContext(
         if (bridge === undefined) {
           return;
         }
-        pendingSshSetups.delete(sshSetupKey(target, false));
-        pendingSshSetups.delete(sshSetupKey(target, true));
+        for (const claimTunnel of [false, true]) {
+          for (const administrative of [false, true]) {
+            pendingSshSetups.delete(sshSetupKey(target, { claimTunnel, administrative }));
+          }
+        }
         yield* Effect.tryPromise({
           try: () => bridge.disconnectSshEnvironment(target),
           catch: (cause) =>

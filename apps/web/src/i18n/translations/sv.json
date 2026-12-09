@@ -2800,6 +2800,7 @@
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
+  "12d7c4b74c76c3f1": "SSH-behörigheten sparades, men den föregående sessionen kunde inte återkallas. Ta bort den under Auktoriserade klienter.",
   "96d2db732569eca8": "Den här miljön identifierar sig inte som Kode. Uppdatera den på dess egen dator.",
   "6ae57c4b31989f83": "Förhandsversioner måste uppdateras manuellt.",
   "b621c5f18bf15dbe": [
@@ -8594,6 +8595,7 @@
     ["appVersion"],
     " och försök sedan igen."
   ],
+  "2f020702f805b2b1": "SSH-värden beviljade inte de begärda Connect-behörigheterna. Uppdatera Kode på båda datorerna och försök igen.",
   "c491de1edb2de01a": "Logga in på T3 Connect för att ansluta den här miljön.",
   "1ffd2114f5398807": "T3 Connect-sessionen är inte tillgänglig.",
   "584160a2f4e6cbc8": [
@@ -16603,6 +16605,10 @@
   "52c5553c6d72c32d": "Hide host reference",
   "e7061d994a8fb3ec": "Show host QR code",
   "a35bec19831cc884": "Open Connect services on your other device and scan this code or paste the reference. It does not grant access or bypass device approval.",
+  "17a49d06e8eee31d": "Använd din befintliga SSH-anslutning för att godkänna konfigurationen av Connect på den här värden.",
+  "359124955fb1b575": "Den här anslutningen kan inte konfigurera Connect. Använd en administratörsanslutning för att länka värden.",
+  "ce66a255f18a2377": "Auktoriserar…",
+  "73aec8cea6a25fa9": "Auktorisera via SSH och fortsätt",
   "423beb5cf5007d0b": "Försök koppla bort på distans igen",
   "582a5c4180374f22": "Koppla bort värddatorn",
   "ace9bc9d3b6567a5": "Lokal och fjärrbaserad bortkoppling bekräftad.",

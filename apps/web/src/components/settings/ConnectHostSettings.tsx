@@ -1,21 +1,25 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { errorI18nMessage, resolveMarkedText } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
   AuthAccessWriteScope,
+  AuthSessionId,
   isManagedSettingPath,
   type ServerConfig,
 } from "@t3tools/contracts";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { KodeConnectEndpoint, kodeConnectHostReference } from "@t3tools/contracts/kode-connect";
-import { useGT, T } from "gt-react";
+import { useGT, useMessages, T } from "gt-react";
 import { useState } from "react";
 import { CopyIcon, QrCodeIcon } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { connectHost, connectManagement } from "../../connection/connect";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope, useEnvironmentSessionId } from "../../state/session";
+import { useEnvironment } from "../../state/environments";
+import { connectSshEnvironment } from "../../connection/onboarding";
 import { runConnectCommand } from "../../cloud/kodeConnectAuth";
 import { SettingsRow } from "./settingsLayout";
 import { Button } from "../ui/button";
@@ -25,6 +29,7 @@ import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 import { QRCodeSvg } from "../ui/qr-code";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import type { MessageResolver } from "../../i18n/messages";
 
 function HostReferenceCard({ reference }: { readonly reference: string }) {
   const gt = useGT();
@@ -104,7 +109,9 @@ function normalizeHostEndpoint(raw: string) {
   }
 }
 
-function connectHostErrorMessage(error: unknown, fallback: string) {
+function connectHostErrorMessage(error: unknown, fallback: string, resolve: MessageResolver) {
+  const marked = errorI18nMessage(error);
+  if (marked !== undefined) return resolveMarkedText(marked, resolve);
   if (typeof error === "object" && error !== null) {
     if ("detail" in error && typeof error.detail === "string" && error.detail.trim().length > 0) {
       return error.detail;
@@ -130,6 +137,7 @@ export function ConnectHostSettings({
   config: Pick<ServerConfig, "settings" | "managedPolicy">;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const target = { environmentId, input: undefined };
   const atom = connectHost.status(target);
   const status = useAtomValue(atom);
@@ -147,6 +155,16 @@ export function ConnectHostSettings({
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const update = useUpdateEnvironmentSettings(environmentId);
   const canConfigure = useEnvironmentScope(environmentId, AuthRelayConfigureScope);
+  const sessionId = useEnvironmentSessionId(environmentId);
+  const environment = useEnvironment(environmentId);
+  const profile = environment?.entry.profile;
+  const sshTarget =
+    window.desktopBridge &&
+    environment?.entry.target._tag === "SshConnectionTarget" &&
+    profile?._tag === "Some" &&
+    profile.value._tag === "SshConnectionProfile"
+      ? profile.value.target
+      : null;
   const [instanceId, setInstanceId] = useState("");
   const [endpoint, setEndpoint] = useState("");
   const [reviewed, setReviewed] = useState<string | null>(null);
@@ -178,7 +196,11 @@ export function ConnectHostSettings({
       toastManager.add({
         type: "error",
         title: gt`Connect host operation failed`,
-        description: connectHostErrorMessage(error, gt`Refresh the binding status and try again.`),
+        description: connectHostErrorMessage(
+          error,
+          gt`Refresh the binding status and try again.`,
+          resolveMessage,
+        ),
       });
     }
     setBusy(false);
@@ -217,6 +239,43 @@ export function ConnectHostSettings({
           </p>
         ) : (
           <div className="space-y-3 px-4 pb-3">
+            {!canConfigure &&
+            !state.officialBound &&
+            state.connectAllowed !== false &&
+            (!link || link.state === "revoked") ? (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  {sshTarget ? (
+                    <T>Use your existing SSH connection to authorize Connect setup on this host.</T>
+                  ) : (
+                    <T>
+                      This connection cannot configure Connect. Use an administrative connection to
+                      bind this host.
+                    </T>
+                  )}
+                </p>
+                {sshTarget ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy || !canWrite || sessionId === null}
+                    onClick={() => {
+                      if (sessionId === null) return;
+                      void run(async () => {
+                        await runConnectCommand(connectSshEnvironment, {
+                          target: sshTarget,
+                          expectedEnvironmentId: environmentId,
+                          administrative: true,
+                          previousSessionId: AuthSessionId.make(sessionId),
+                        });
+                      });
+                    }}
+                  >
+                    {busy ? <T>Authorizing…</T> : <T>Authorize over SSH and continue</T>}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             {link ? (
               <div className="space-y-1 text-xs text-muted-foreground">
                 <p className="break-all">{link.binding.serviceId}</p>

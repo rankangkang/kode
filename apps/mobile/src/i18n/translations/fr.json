@@ -7509,6 +7509,7 @@
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
+  "12d7c4b74c76c3f1": "L’autorisation SSH a été enregistrée, mais la session précédente n’a pas pu être révoquée. Supprimez-la dans Clients autorisés.",
   "96d2db732569eca8": "Cet environnement ne s’identifie pas comme Kode. Mettez-le à jour sur sa propre machine.",
   "6ae57c4b31989f83": "Les versions de prévisualisation doivent être mises à jour manuellement.",
   "b621c5f18bf15dbe": [

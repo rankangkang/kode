@@ -1,6 +1,6 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@t3tools/contracts";
+import type { AuthSessionId, DesktopSshEnvironmentTarget, EnvironmentId } from "@t3tools/contracts";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -15,6 +15,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import {
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
+  revokeRemoteClient,
 } from "../authorization/remote.ts";
 import {
   deriveWsBaseUrl,
@@ -59,6 +60,8 @@ export interface SshConnectionInput {
   readonly target: DesktopSshEnvironmentTarget;
   readonly label?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
+  readonly administrative?: boolean;
+  readonly previousSessionId?: AuthSessionId;
 }
 
 export interface BearerConnectionUpdateInput {
@@ -337,7 +340,11 @@ const provisionSshRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.prepareSshRegistration",
 )(function* (input: SshConnectionInput) {
   const gateway = yield* ClientCapabilities.SshEnvironmentGateway;
-  const provisioned = yield* gateway.provision(input.target, input.expectedEnvironmentId);
+  const provisioned = yield* gateway.provision(
+    input.target,
+    input.expectedEnvironmentId,
+    input.administrative,
+  );
   const connectionId = `ssh:${provisioned.environmentId}:${sshTargetKey(provisioned.bootstrap.target)}`;
   const label = input.label?.trim() || provisioned.label || provisioned.bootstrap.target.alias;
 
@@ -357,6 +364,7 @@ const provisionSshRegistration = Effect.fn(
   });
   return {
     registration,
+    provisioned,
     finishTunnelClaim: provisioned.finishTunnelClaim,
     sshTunnelClaim: provisioned.bootstrap.tunnelClaim,
   };
@@ -374,7 +382,7 @@ const registerSshConnection = Effect.fn(
         (yield* SubscriptionRef.get(registry.entries)).get(previous)?.enabled;
       return yield* Effect.gen(function* () {
         if (resumePrevious) yield* registry.setEnabled(previous, false);
-        const { registration, finishTunnelClaim, sshTunnelClaim } = yield* restore(
+        const { registration, provisioned, finishTunnelClaim, sshTunnelClaim } = yield* restore(
           provisionSshRegistration(input),
         );
         const { environmentId, label } = registration.target;
@@ -400,6 +408,25 @@ const registerSshConnection = Effect.fn(
           yield* registry
             .setEnabled(environmentId, true)
             .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
+          if (input.previousSessionId !== undefined) {
+            yield* revokeRemoteClient({
+              httpBaseUrl: provisioned.bootstrap.httpBaseUrl,
+              bearerToken: provisioned.bearerToken,
+              sessionId: input.previousSessionId,
+            }).pipe(
+              Effect.mapError(
+                () =>
+                  new ConnectionBlockedError({
+                    reason: "configuration",
+                    ...translatableDetail(
+                      msg(
+                        "SSH authorization was saved, but the previous session could not be revoked. Remove it from Authorized clients.",
+                      ),
+                    ),
+                  }),
+              ),
+            );
+          }
         }
         return environmentId;
       }).pipe(
@@ -437,6 +464,7 @@ export const make = Effect.gen(function* () {
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.SshEnvironmentGateway, ssh),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
     updateBearer: Effect.fnUntraced(
       function* (input) {

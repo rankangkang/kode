@@ -1,18 +1,19 @@
 import { assert, describe, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts";
+import { AuthSessionId, EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as RpcHttp from "../rpc/http.ts";
 
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as Persistence from "../platform/persistence.ts";
-import { BearerConnectionProfile } from "./catalog.ts";
+import { BearerConnectionProfile, type ConnectionCatalogEntry } from "./catalog.ts";
 import * as Connectivity from "./connectivity.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionDriver from "./driver.ts";
-import { BearerConnectionTarget } from "./model.ts";
+import { BearerConnectionTarget, type NetworkStatus } from "./model.ts";
 import * as Onboarding from "./onboarding.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as EnvironmentRegistry from "./registry.ts";
@@ -40,6 +41,91 @@ const target = {
 };
 
 describe("SSH route onboarding", () => {
+  it.effect.each([
+    { failure: "storage", expected: ["save"], retained: false },
+    { failure: "revocation", expected: ["save", "revoke"], retained: true },
+  ] as const)(
+    "preserves the usable SSH grant after $failure failure",
+    ({ failure, expected, retained }) =>
+      Effect.gen(function* () {
+        const events: string[] = [];
+        const settlements: boolean[] = [];
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(new Map());
+        const networkStatus = yield* SubscriptionRef.make<NetworkStatus>("online");
+        const dependencies = Layer.mergeAll(
+          Layer.succeed(ClientCapabilities.ClientPresentation, { metadata: {} }),
+          ConnectionCredentialStore.layerMemory(),
+          Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+            entries,
+            networkStatus,
+            register: () =>
+              Effect.sync(() => events.push("save")).pipe(
+                Effect.andThen(
+                  failure === "storage"
+                    ? Effect.fail(
+                        new Persistence.ConnectionPersistenceError({
+                          operation: "register-connection",
+                          message: "Storage unavailable",
+                        }),
+                      )
+                    : Effect.succeed(true),
+                ),
+              ),
+            setCompatibility: () => Effect.void,
+            setEnabled: () => Effect.void,
+          }),
+          Layer.mock(ClientCapabilities.SshEnvironmentGateway)({
+            provision: () =>
+              Effect.succeed({
+                environmentId,
+                label: "Devbox",
+                bootstrap: {
+                  target,
+                  httpBaseUrl: "http://127.0.0.1:3201",
+                  wsBaseUrl: "ws://127.0.0.1:3201",
+                  pairingToken: "new-pairing-token",
+                  tunnelClaim: "claim",
+                },
+                bearerToken: "replacement-token",
+                finishTunnelClaim: (retain) =>
+                  Effect.sync(() => {
+                    settlements.push(retain);
+                  }),
+              }),
+          }),
+          RpcHttp.layerRemoteHttpClient(async () => {
+            events.push("revoke");
+            return failure === "revocation"
+              ? new Response("Unavailable", { status: 503 })
+              : Response.json({ revoked: true });
+          }),
+        );
+        const layer = Onboarding.layer.pipe(Layer.provide(dependencies));
+        const error = yield* Onboarding.ConnectionOnboarding.pipe(
+          Effect.flatMap((onboarding) =>
+            onboarding.registerSsh({
+              target,
+              expectedEnvironmentId: environmentId,
+              administrative: true,
+              previousSessionId: AuthSessionId.make("previous-session"),
+            }),
+          ),
+          Effect.flip,
+          Effect.provide(layer),
+        );
+        assert.deepStrictEqual(events, [...expected]);
+        assert.deepStrictEqual(settlements, [retained]);
+        if (failure === "revocation") {
+          assert(error._tag === "ConnectionBlockedError");
+          assert.include(error.detail, "authorization was saved");
+        } else {
+          assert.strictEqual(error._tag, "ConnectionPersistenceError");
+        }
+      }),
+  );
+
   it.effect.each([
     { failure: "ConnectionBlockedError", provisionedId: EnvironmentId.make("different-machine") },
   ] as const)("releases the unsaved route after $failure", ({ failure, provisionedId }) =>

@@ -7462,6 +7462,7 @@
   "9e0bfb0117e752dd": "A URL do ambiente é inválida.",
   "78b74c9039fcde9a": "Só é possível editar ambientes bearer salvos.",
   "3aebd53b885b54da": "A credencial bearer salva não está disponível.",
+  "12d7c4b74c76c3f1": "A autorização SSH foi salva, mas não foi possível revogar a sessão anterior. Remova-a em Clientes autorizados.",
   "96d2db732569eca8": "Este ambiente não se identifica como Kode. Atualize-o na própria máquina.",
   "6ae57c4b31989f83": "Versões de prévia devem ser atualizadas manualmente.",
   "b621c5f18bf15dbe": [

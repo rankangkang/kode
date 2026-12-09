@@ -1,5 +1,6 @@
 import {
   AuthStandardClientScopes,
+  AuthSessionId,
   EnvironmentId,
   type AuthEnvironmentScope,
   type DpopFailureReason,
@@ -158,6 +159,10 @@ function layerPairingHttp(
           sessionMethod: "bearer-access-token",
         }),
       );
+    }
+
+    if (url.endsWith("/api/auth/clients/revoke")) {
+      return Promise.resolve(Response.json({ revoked: true }));
     }
 
     return Promise.reject(new Error(`Unexpected request: ${url}`));
@@ -462,6 +467,57 @@ describe("connection onboarding", () => {
       ),
     );
   });
+
+  it.effect.each([false, true])(
+    "replaces SSH permission and revokes the previous session (%s)",
+    (administrative) => {
+      const target = {
+        alias: "devbox",
+        hostname: "devbox.example.test",
+        username: "developer",
+        port: 22,
+      };
+      const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+      let requested: boolean | undefined;
+      return Effect.gen(function* () {
+        const onboarding = yield* Onboarding.ConnectionOnboarding;
+        yield* registerSwitchedOffEnvironment;
+        yield* onboarding.registerSsh({
+          target,
+          expectedEnvironmentId: PAIRED_ENVIRONMENT_ID,
+          administrative,
+          previousSessionId: AuthSessionId.make("previous-session"),
+        });
+        expect(requested).toBe(administrative);
+        const revoke = calls.find(({ url }) => url.endsWith("/api/auth/clients/revoke"));
+        expect(new Headers(revoke?.init.headers).get("authorization")).toBe(
+          "Bearer replacement-token",
+        );
+        const body =
+          revoke?.init.body instanceof Uint8Array
+            ? new TextDecoder().decode(revoke.init.body)
+            : String(revoke?.init.body);
+        expect(JSON.parse(body)).toEqual({ sessionId: "previous-session" });
+      }).pipe(
+        Effect.provide(
+          layerPairingOnboarding(undefined, calls, (_target, _expected, permission) => {
+            requested = permission;
+            return Effect.succeed({
+              environmentId: PAIRED_ENVIRONMENT_ID,
+              label: "Remote development box",
+              bootstrap: {
+                target,
+                httpBaseUrl: "http://127.0.0.1:3201",
+                wsBaseUrl: "ws://127.0.0.1:3201",
+                pairingToken: "pairing-token",
+              },
+              bearerToken: "replacement-token",
+            });
+          }),
+        ),
+      );
+    },
+  );
 
   it.effect("adds a new address as a route when pairing targets that environment", () =>
     Effect.gen(function* () {

@@ -88,6 +88,8 @@ T3 Code learns which machines stay online. A machine that is online less than 22
 
 In the desktop app, open **Settings → Environments → Add environment → SSH** and enter a host or SSH alias (e.g. `user@example.com`). Kode installs its own runtime on the Linux or Apple Silicon macOS host, starts or reuses the Kode server, and manages port forwarding automatically.
 
+To share this host through Kode Connect V1, sign in to your Connect service, then select the SSH environment in **Settings → Sharing & access**. If prompted, choose **Authorize over SSH and continue**, then confirm the host binding. Authorization reuses your existing SSH connection. Choose **Unlink host** to stop sharing through Connect.
+
 Kode uses `~/.kode` on the SSH host, separately from T3 Code's `~/.t3`. A bundled runtime is transferred over SSH when available; otherwise Kode downloads the matching archive from its own release repository or configured release mirror. If you previously connected this host's T3 Code environment, remove that saved SSH connection and add the host again to connect to Kode's independent environment.
 
 Kode refuses shared data and runtime paths, and verifies the server identifies itself as Kode before pairing over SSH. An older independently running Kode server that does not advertise this identity must be updated or stopped before reconnecting. You can still connect an original T3 Code server through **Remote link** without moving its data.

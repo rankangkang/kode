@@ -2814,6 +2814,7 @@
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",
   "78b74c9039fcde9a": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",
+  "12d7c4b74c76c3f1": "Die SSH-Autorisierung wurde gespeichert, aber die vorherige Sitzung konnte nicht widerrufen werden. Entferne sie unter „Autorisierte Clients“.",
   "96d2db732569eca8": "Diese Umgebung weist sich nicht als Kode aus. Aktualisiere sie auf ihrem eigenen Rechner.",
   "6ae57c4b31989f83": "Preview-Builds müssen manuell aktualisiert werden.",
   "b621c5f18bf15dbe": [
@@ -8708,6 +8709,7 @@
     ["appVersion"],
     " verwendet, und versuche es dann erneut."
   ],
+  "2f020702f805b2b1": "Der SSH-Host hat die angeforderten Connect-Berechtigungen nicht erteilt. Aktualisiere Kode auf beiden Rechnern und versuche es erneut.",
   "c491de1edb2de01a": "Melde dich bei T3 Connect an, um diese Umgebung zu verbinden.",
   "1ffd2114f5398807": "Die T3-Connect-Sitzung ist nicht verfügbar.",
   "584160a2f4e6cbc8": [
@@ -16761,6 +16763,10 @@
   "52c5553c6d72c32d": "Hide host reference",
   "e7061d994a8fb3ec": "Show host QR code",
   "a35bec19831cc884": "Open Connect services on your other device and scan this code or paste the reference. It does not grant access or bypass device approval.",
+  "17a49d06e8eee31d": "Verwende deine bestehende SSH-Verbindung, um die Einrichtung von Connect auf diesem Host zu autorisieren.",
+  "359124955fb1b575": "Diese Verbindung kann Connect nicht konfigurieren. Verwende eine Administratorverbindung, um diesen Host zu verknüpfen.",
+  "ce66a255f18a2377": "Wird autorisiert…",
+  "73aec8cea6a25fa9": "Über SSH autorisieren und fortfahren",
   "423beb5cf5007d0b": "Entferntes Trennen erneut versuchen",
   "582a5c4180374f22": "Host trennen",
   "ace9bc9d3b6567a5": "Lokales und entferntes Trennen bestätigt.",

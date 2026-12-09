@@ -3437,6 +3437,7 @@
   "9e0bfb0117e752dd": "Adres URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym tokenem bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
+  "12d7c4b74c76c3f1": "Zapisano autoryzację SSH, ale nie udało się unieważnić poprzedniej sesji. Usuń ją w sekcji Autoryzowani klienci.",
   "96d2db732569eca8": "To środowisko nie identyfikuje się jako Kode. Zaktualizuj je na jego własnym komputerze.",
   "6ae57c4b31989f83": "Wersje zapoznawcze trzeba aktualizować ręcznie.",
   "b621c5f18bf15dbe": [
@@ -9555,6 +9556,7 @@
     ["appVersion"],
     ", a następnie ponów."
   ],
+  "2f020702f805b2b1": "Host SSH nie przyznał żądanych uprawnień Connect. Zaktualizuj Kode na obu komputerach i spróbuj ponownie.",
   "c491de1edb2de01a": "Zaloguj się do T3 Connect, aby połączyć to środowisko.",
   "1ffd2114f5398807": "Sesja T3 Connect jest niedostępna.",
   "584160a2f4e6cbc8": ["Nie udało się wczytać podstawowego poświadczenia desktopa: ", ["cause"]],
@@ -18076,6 +18078,10 @@
   "52c5553c6d72c32d": "Hide host reference",
   "e7061d994a8fb3ec": "Show host QR code",
   "a35bec19831cc884": "Open Connect services on your other device and scan this code or paste the reference. It does not grant access or bypass device approval.",
+  "17a49d06e8eee31d": "Użyj istniejącego połączenia SSH, aby autoryzować konfigurację Connect na tym hoście.",
+  "359124955fb1b575": "To połączenie nie może konfigurować Connect. Użyj połączenia administratora, aby powiązać tego hosta.",
+  "ce66a255f18a2377": "Autoryzowanie…",
+  "73aec8cea6a25fa9": "Autoryzuj przez SSH i kontynuuj",
   "423beb5cf5007d0b": "Ponów zdalne rozłączenie",
   "582a5c4180374f22": "Rozłącz host",
   "ace9bc9d3b6567a5": "Potwierdzono rozłączenie lokalne i zdalne.",

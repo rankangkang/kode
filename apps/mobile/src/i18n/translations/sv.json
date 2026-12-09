@@ -7440,6 +7440,7 @@
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
+  "12d7c4b74c76c3f1": "SSH-behörigheten sparades, men den föregående sessionen kunde inte återkallas. Ta bort den under Auktoriserade klienter.",
   "96d2db732569eca8": "Den här miljön identifierar sig inte som Kode. Uppdatera den på dess egen dator.",
   "6ae57c4b31989f83": "Förhandsversioner måste uppdateras manuellt.",
   "b621c5f18bf15dbe": [

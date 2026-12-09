@@ -1,8 +1,10 @@
 import {
+  AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   EnvironmentId,
   type DesktopBridge,
   type DesktopSshEnvironmentBootstrap,
+  type DesktopSshEnvironmentEnsureOptions,
   type DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
@@ -62,14 +64,16 @@ function makeBridge(
     readonly savedTokenPermissions?: ReadonlyArray<string>;
   },
 ): DesktopBridge {
+  let administrative = false;
   return {
     getClientPlatform: () => "linux",
     getLocalEnvironmentEnabled: () => true,
     ensureSshEnvironment: async (
       target: DesktopSshEnvironmentTarget,
-      ensureOptions?: { issuePairingToken?: boolean; claimTunnel?: boolean },
+      ensureOptions?: DesktopSshEnvironmentEnsureOptions,
     ) => {
       calls.push("ensure");
+      administrative = ensureOptions?.administrative === true;
       return {
         target,
         httpBaseUrl: "http://127.0.0.1:3201/",
@@ -116,7 +120,9 @@ function makeBridge(
         issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
         token_type: "Bearer",
         expires_in: 3_600,
-        scope: AuthStandardClientScopes.join(" "),
+        scope: (administrative ? AuthAdministrativeClientScopes : AuthStandardClientScopes).join(
+          " ",
+        ),
       };
     },
   } as unknown as DesktopBridge;
@@ -133,7 +139,7 @@ describe("desktop SSH pairing", () => {
           makeBridge(calls),
           TARGET,
           EnvironmentId.make("some-other-machine"),
-          true,
+          { claimTunnel: true },
         ).pipe(Effect.flip);
 
         expect(error).toMatchObject({ reason: "configuration" });
@@ -153,7 +159,7 @@ describe("desktop SSH pairing", () => {
           return new Promise<never>(() => {});
         });
         const pending = yield* Effect.forkChild(
-          provisionDesktopSshEnvironment(bridge, TARGET, undefined, true),
+          provisionDesktopSshEnvironment(bridge, TARGET, undefined, { claimTunnel: true }),
         );
         yield* Effect.promise(() => reached.promise);
         yield* Fiber.interrupt(pending);
@@ -258,11 +264,14 @@ describe("desktop SSH pairing", () => {
     }),
   );
 
-  it.effect("reconnects with the saved token while it holds every standard scope", () =>
+  it.effect.each([
+    { name: "standard", permissions: AuthStandardClientScopes },
+    { name: "administrative", permissions: AuthAdministrativeClientScopes },
+  ])("reuses the saved $name grant without changing Connect permission", ({ permissions }) =>
     Effect.gen(function* () {
       const calls: string[] = [];
 
-      const bridge = makeBridge(calls);
+      const bridge = makeBridge(calls, { savedTokenPermissions: permissions });
       const ensure = vi.spyOn(bridge, "ensureSshEnvironment");
       const prepared = yield* prepareDesktopSshEnvironment(bridge, {
         target: TARGET,
@@ -294,13 +303,15 @@ describe("desktop SSH pairing", () => {
     }),
   );
 
-  it.effect("pairs again when the saved token predates a standard scope", () =>
+  it.effect.each([
+    { name: "standard permissions", permissions: ["orchestration:read", "orchestration:operate"] },
+  ] as const)("pairs again when the saved token lacks $name", ({ permissions }) =>
     Effect.gen(function* () {
       const calls: string[] = [];
 
       const prepared = yield* prepareDesktopSshEnvironment(
         makeBridge(calls, {
-          savedTokenPermissions: ["orchestration:read", "orchestration:operate"],
+          savedTokenPermissions: permissions,
         }),
         {
           target: TARGET,
@@ -312,6 +323,50 @@ describe("desktop SSH pairing", () => {
       expect(prepared.bearerToken).toBe("bearer-token");
       expect(calls).toEqual(["ensure", "descriptor", "session", "ensure", "descriptor", "token"]);
     }),
+  );
+
+  it.effect.each([false, true])(
+    "changes Connect permission only when requested (%s)",
+    (administrative) =>
+      Effect.gen(function* () {
+        const bridge = makeBridge([]);
+        const ensure = vi.spyOn(bridge, "ensureSshEnvironment");
+        yield* provisionDesktopSshEnvironment(
+          bridge,
+          TARGET,
+          EnvironmentId.make("environment-ssh"),
+          {
+            claimTunnel: true,
+            administrative,
+          },
+        );
+        expect(ensure).toHaveBeenCalledExactlyOnceWith(TARGET, {
+          issuePairingToken: true,
+          claimTunnel: true,
+          administrative,
+        });
+      }),
+  );
+
+  it.effect.each([false, true])(
+    "refuses a replacement grant that ignores the requested permission (%s)",
+    (administrative) =>
+      Effect.gen(function* () {
+        const bridge = makeBridge([]);
+        vi.spyOn(bridge, "bootstrapSshBearerSession").mockResolvedValue({
+          access_token: "wrong-grant",
+          issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+          token_type: "Bearer",
+          expires_in: 3600,
+          scope: (administrative ? AuthStandardClientScopes : AuthAdministrativeClientScopes).join(
+            " ",
+          ),
+        });
+        const error = yield* provisionDesktopSshEnvironment(bridge, TARGET, undefined, {
+          administrative,
+        }).pipe(Effect.flip);
+        expect(error).toMatchObject({ reason: "permission" });
+      }),
   );
 
   it.effect("stops before sending the saved token or pairing on a different machine", () =>

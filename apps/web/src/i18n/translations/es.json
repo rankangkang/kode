@@ -2795,6 +2795,7 @@
   "9e0bfb0117e752dd": "La URL del entorno no es válida.",
   "78b74c9039fcde9a": "Solo se pueden editar los entornos bearer guardados.",
   "3aebd53b885b54da": "La credencial bearer guardada no está disponible.",
+  "12d7c4b74c76c3f1": "Se guardó la autorización SSH, pero no se pudo revocar la sesión anterior. Elimínala en Clientes autorizados.",
   "96d2db732569eca8": "Este entorno no se identifica como Kode. Actualízalo en su propia máquina.",
   "6ae57c4b31989f83": "Las compilaciones de vista previa deben actualizarse manualmente.",
   "b621c5f18bf15dbe": [
@@ -8648,6 +8649,7 @@
     ["appVersion"],
     " y vuelve a intentarlo."
   ],
+  "2f020702f805b2b1": "El equipo SSH no concedió los permisos de Connect solicitados. Actualiza Kode en ambos equipos e inténtalo de nuevo.",
   "c491de1edb2de01a": "Inicia sesión en T3 Connect para conectar este entorno.",
   "1ffd2114f5398807": "La sesión de T3 Connect no está disponible.",
   "584160a2f4e6cbc8": ["No se pudo cargar la credencial principal del escritorio: ", ["cause"]],
@@ -16678,6 +16680,10 @@
   "52c5553c6d72c32d": "Hide host reference",
   "e7061d994a8fb3ec": "Show host QR code",
   "a35bec19831cc884": "Open Connect services on your other device and scan this code or paste the reference. It does not grant access or bypass device approval.",
+  "17a49d06e8eee31d": "Usa tu conexión SSH existente para autorizar la configuración de Connect en este host.",
+  "359124955fb1b575": "Esta conexión no puede configurar Connect. Usa una conexión de administrador para vincular este equipo.",
+  "ce66a255f18a2377": "Autorizando…",
+  "73aec8cea6a25fa9": "Autorizar por SSH y continuar",
   "423beb5cf5007d0b": "Reintentar desvinculación remota",
   "582a5c4180374f22": "Desvincular host",
   "ace9bc9d3b6567a5": "Desvinculación local y remota confirmada.",

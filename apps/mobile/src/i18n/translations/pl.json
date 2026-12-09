@@ -8216,6 +8216,7 @@
   "9e0bfb0117e752dd": "URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
+  "12d7c4b74c76c3f1": "Zapisano autoryzację SSH, ale nie udało się unieważnić poprzedniej sesji. Usuń ją w sekcji Autoryzowani klienci.",
   "96d2db732569eca8": "To środowisko nie identyfikuje się jako Kode. Zaktualizuj je na jego własnym komputerze.",
   "6ae57c4b31989f83": "Wersje zapoznawcze trzeba aktualizować ręcznie.",
   "b621c5f18bf15dbe": [

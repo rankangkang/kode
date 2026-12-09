@@ -1,5 +1,6 @@
 import {
   AuthAccessTokenType,
+  type AuthSessionId,
   type AuthClientPresentationMetadata,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
@@ -189,6 +190,24 @@ export const fetchRemoteSessionState = Effect.fn(
     }),
   );
 });
+
+export const revokeRemoteClient = Effect.fn("clientRuntime.authorization.revokeRemoteClient")(
+  function* (input: {
+    readonly httpBaseUrl: string;
+    readonly bearerToken: string;
+    readonly sessionId: AuthSessionId;
+  }) {
+    const client = yield* makeEnvironmentHttpApiGroupClient(input.httpBaseUrl, "auth");
+    return yield* executeEnvironmentHttpRequest(
+      environmentEndpointUrl(input.httpBaseUrl, "/api/auth/clients/revoke"),
+      DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+      client.revokeClient({
+        headers: { authorization: `Bearer ${input.bearerToken}` },
+        payload: { sessionId: input.sessionId },
+      }),
+    );
+  },
+);
 
 const webSocketTicketPath = (use: AuthWebSocketTicketUse | undefined) =>
   use === undefined ? "/api/auth/websocket-ticket" : `/api/auth/websocket-ticket/${use}`;

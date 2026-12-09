@@ -7478,6 +7478,7 @@
   "9e0bfb0117e752dd": "La URL del entorno no es válida.",
   "78b74c9039fcde9a": "Solo se pueden editar los entornos bearer guardados.",
   "3aebd53b885b54da": "La credencial bearer guardada no está disponible.",
+  "12d7c4b74c76c3f1": "Se guardó la autorización SSH, pero no se pudo revocar la sesión anterior. Elimínala en Clientes autorizados.",
   "96d2db732569eca8": "Este entorno no se identifica como Kode. Actualízalo en su propia máquina.",
   "6ae57c4b31989f83": "Las compilaciones de vista previa deben actualizarse manualmente.",
   "b621c5f18bf15dbe": [

@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
+import { AuthAdministrativeClientScopes, AuthStandardClientScopes } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -350,49 +351,63 @@ describe("ssh tunnel scripts", () => {
       }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.live("pairs with the running server's cached CLI when its version differs", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-pair-version-" });
-      const userdata = `${home}/.kode/userdata`;
-      yield* fs.makeDirectory(userdata, { recursive: true });
-      yield* fs.writeFileString(
-        `${userdata}/server-runtime.json`,
-        JSON.stringify({
-          pid: process.pid,
-          port: 3773,
-          origin: "http://127.0.0.1:3773",
-          serverVersion: "0.1.11",
-        }),
-      );
-      for (const version of ["0.1.11", "0.1.13"]) {
-        const directory = `${home}/.kode/runtime/versions/${version}`;
-        yield* fs.makeDirectory(directory, { recursive: true });
-        yield* fs.writeFileString(`${directory}/.install-complete`, version);
-        yield* fs.writeFileString(`${directory}/.kode-runtime`, version);
+  it.live.each([false, true])(
+    "pairs with the running server's cached CLI (administrative: %s)",
+    (administrative) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-pair-version-" });
+        const userdata = `${home}/.kode/userdata`;
+        yield* fs.makeDirectory(userdata, { recursive: true });
         yield* fs.writeFileString(
-          `${directory}/t3`,
-          `#!/bin/sh\ncase "$1" in\n  --version) echo 't3 v${version}' ;;\n  __ssh-helper) echo '0.1.11' ;;\n  auth) ${version === "0.1.11" ? `echo '{"credential":"matched-server"}'` : `echo 'ServerOwnsDatabaseError' >&2; exit 1`} ;;\nesac\n`,
-        );
-        yield* fs.chmod(`${directory}/t3`, 0o755);
-      }
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const sshAsLocalShell = ChildProcessSpawner.make((command) => {
-        if (command._tag !== "StandardCommand") return spawner.spawn(command);
-        return spawner.spawn(
-          ChildProcess.make("sh", ["-s"], {
-            ...command.options,
-            env: { ...command.options.env, HOME: home, PATH: "/usr/bin:/bin" },
+          `${userdata}/server-runtime.json`,
+          JSON.stringify({
+            pid: process.pid,
+            port: 3773,
+            origin: "http://127.0.0.1:3773",
+            serverVersion: "0.1.11",
           }),
         );
-      });
-      const result = yield* SshTunnel.issueRemotePairingToken(
-        { alias: "fixture", hostname: "fixture", username: null, port: null },
-        undefined,
-        { archiveVersion: "0.1.13" },
-      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, sshAsLocalShell));
-      assert.equal(result.credential, "matched-server");
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+        for (const version of ["0.1.11", "0.1.13"]) {
+          const directory = `${home}/.kode/runtime/versions/${version}`;
+          yield* fs.makeDirectory(directory, { recursive: true });
+          yield* fs.writeFileString(`${directory}/.install-complete`, version);
+          yield* fs.writeFileString(`${directory}/.kode-runtime`, version);
+          yield* fs.writeFileString(
+            `${directory}/t3`,
+            `#!/bin/sh\ncase "$1" in\n  --version) echo 't3 v${version}' ;;\n  __ssh-helper) echo '0.1.11' ;;\n  auth) printf '%s\\n' "$@" > "$HOME/pairing-args"; ${version === "0.1.11" ? `echo '{"credential":"matched-server"}'` : `echo 'ServerOwnsDatabaseError' >&2; exit 1`} ;;\nesac\n`,
+          );
+          yield* fs.chmod(`${directory}/t3`, 0o755);
+        }
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const sshAsLocalShell = ChildProcessSpawner.make((command) => {
+          if (command._tag !== "StandardCommand") return spawner.spawn(command);
+          return spawner.spawn(
+            ChildProcess.make("sh", ["-s"], {
+              ...command.options,
+              env: { ...command.options.env, HOME: home, PATH: "/usr/bin:/bin" },
+            }),
+          );
+        });
+        const result = yield* SshTunnel.issueRemotePairingToken(
+          { alias: "fixture", hostname: "fixture", username: null, port: null },
+          undefined,
+          { archiveVersion: "0.1.13" },
+          administrative,
+        ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, sshAsLocalShell));
+        assert.equal(result.credential, "matched-server");
+        assert.deepEqual((yield* fs.readFileString(`${home}/pairing-args`)).trim().split("\n"), [
+          "auth",
+          "pairing",
+          "create",
+          "--base-dir",
+          `${home}/.kode`,
+          "--json",
+          ...(administrative ? AuthAdministrativeClientScopes : AuthStandardClientScopes).flatMap(
+            (scope) => ["--scope", scope],
+          ),
+        ]);
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.live.each([true, false])("installs only a bundled Kode archive (marked: %s)", (marked) =>
