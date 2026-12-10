@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ConnectManagement } from "../components/settings/ConnectManagement";
 import {
@@ -14,9 +14,12 @@ export const Route = createFileRoute("/_chat/settings/connect")({
 
 function SettingsConnectRoute() {
   const gt = useGT();
+  const navigate = useNavigate();
   return (
     <SettingsPageContainer>
-      <ConnectManagement />
+      <ConnectManagement
+        onManageSavedConnection={() => void navigate({ to: "/settings/connections" })}
+      />
       <SettingsSection title={gt`Share a host`}>
         <SettingsRow
           title={gt`Host settings and device approval`}

@@ -13209,7 +13209,6 @@
   "1251f6bea181bd2e": "このアカウントはログイン済みですが、このサービスでは環境にアクセスできません。",
   "b700919b0b439148": "オンライン",
   "15166c1be00d83be": "利用不可",
-  "9a2258056d49b1d1": "保存済み接続の ID が未確認です",
   "cf74d806ce1bc676": "ホストの ID が一致しません",
   "733e62c2c2b6ac53": "選択中の接続",
   "561df7839b0b6da5": "この接続を使用",
@@ -13245,5 +13244,7 @@
   "501058196c2f5dfd": "Connect サービス",
   "52b9a10d39a94ead": "QR code",
   "88cb9c4e5393d2d0": "Kode はシステム全体から各エージェントのこれらの情報を読み取ります。許可するエージェントを選んでください。",
-  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree."
+  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["このデバイスに保存済み: ", ["connection"]]
 }

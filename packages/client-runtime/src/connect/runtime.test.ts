@@ -10,11 +10,12 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import { SshConnectionProfile, type ConnectionCatalogEntry } from "../connection/catalog.ts";
 import {
   BearerConnectionTarget,
   KodeConnectConnectionTarget,
   PrimaryConnectionTarget,
+  SshConnectionTarget,
 } from "../connection/model.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { CloudSession } from "../platform/capabilities.ts";
@@ -30,6 +31,7 @@ import { T3ConnectAccess } from "./t3Access.ts";
 const LOCAL_PRIMARY_ID = EnvironmentId.make("local-primary-mac");
 const LOCAL_WSL_ID = EnvironmentId.make("local-wsl-ubuntu");
 const LEGACY_BEARER_ID = EnvironmentId.make("legacy-bearer-host");
+const SSH_ID = EnvironmentId.make("ssh-host");
 const MISMATCHED_KODE_ID = EnvironmentId.make("mismatched-kode-host");
 const AVAILABLE_ID = EnvironmentId.make("available-remote-host");
 
@@ -147,6 +149,13 @@ const runWithHarness = <A, E>(
                 },
               ],
               [
+                SSH_ID,
+                {
+                  target: makeKodeTarget(SSH_ID, "SSH Host"),
+                  availability: "online",
+                },
+              ],
+              [
                 MISMATCHED_KODE_ID,
                 {
                   target: makeKodeTarget(MISMATCHED_KODE_ID, "Mismatched Host", "host-key-new"),
@@ -255,6 +264,30 @@ describe("ConnectRuntime local platform entries", () => {
           },
         ],
         [
+          SSH_ID,
+          {
+            target: new SshConnectionTarget({
+              environmentId: SSH_ID,
+              connectionId: "ssh-devcloud",
+              label: "SSH Host",
+            }),
+            profile: Option.some(
+              new SshConnectionProfile({
+                environmentId: SSH_ID,
+                connectionId: "ssh-devcloud",
+                label: "SSH Host",
+                target: {
+                  alias: "devcloud",
+                  hostname: "vm.example.test",
+                  username: "developer",
+                  port: 36000,
+                },
+              }),
+            ),
+            enabled: true,
+          },
+        ],
+        [
           MISMATCHED_KODE_ID,
           {
             target: makeKodeTarget(MISMATCHED_KODE_ID, "Mismatched Host", "host-key-old"),
@@ -322,6 +355,14 @@ describe("ConnectRuntime local platform entries", () => {
             kode?.environments.find((env) => env.environmentId === LEGACY_BEARER_ID),
           ).toMatchObject({
             conflict: "unverified-legacy-identity",
+            selected: false,
+          });
+          expect(kode?.environments.find((env) => env.environmentId === SSH_ID)).toMatchObject({
+            conflict: "unverified-legacy-identity",
+            savedConnection: {
+              target: entries.get(SSH_ID)!.target,
+              profile: entries.get(SSH_ID)!.profile,
+            },
             selected: false,
           });
           expect(

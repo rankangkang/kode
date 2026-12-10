@@ -13753,7 +13753,6 @@
   "1251f6bea181bd2e": "This account is signed in, but this service does not provide environment access.",
   "b700919b0b439148": "Online",
   "15166c1be00d83be": "Unavailable",
-  "9a2258056d49b1d1": "Saved connection identity is not verified",
   "cf74d806ce1bc676": "Host identity conflict",
   "733e62c2c2b6ac53": "Selected connection",
   "561df7839b0b6da5": "Use this connection",
@@ -13789,5 +13788,7 @@
   "501058196c2f5dfd": "Connect services",
   "52b9a10d39a94ead": "QR code",
   "88cb9c4e5393d2d0": "Kode reads these from each agent, system-wide. Pick which agents to allow.",
-  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree."
+  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Saved on this device: ", ["connection"]]
 }

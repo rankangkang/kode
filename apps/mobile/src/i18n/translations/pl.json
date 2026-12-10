@@ -15044,7 +15044,6 @@
   "1251f6bea181bd2e": "To konto jest zalogowane, ale ta usługa nie zapewnia dostępu do środowisk.",
   "b700919b0b439148": "Online",
   "15166c1be00d83be": "Niedostępny",
-  "9a2258056d49b1d1": "Tożsamość zapisanego połączenia nie jest zweryfikowana",
   "cf74d806ce1bc676": "Konflikt tożsamości hosta",
   "733e62c2c2b6ac53": "Wybrane połączenie",
   "561df7839b0b6da5": "Użyj tego połączenia",
@@ -15080,5 +15079,7 @@
   "501058196c2f5dfd": "Usługi Connect",
   "52b9a10d39a94ead": "QR code",
   "88cb9c4e5393d2d0": "Kode odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
-  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree."
+  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Zapisane na tym urządzeniu: ", ["connection"]]
 }

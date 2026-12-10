@@ -24988,7 +24988,6 @@
   "e937659342c84686": "Brak udostępnionych hostów. Otwórz Kode na komputerze i udostępnij host w sekcji Udostępnianie i dostęp.",
   "1251f6bea181bd2e": "To konto jest zalogowane, ale ta usługa nie zapewnia dostępu do środowisk.",
   "b700919b0b439148": "Online",
-  "9a2258056d49b1d1": "Tożsamość zapisanego połączenia nie jest zweryfikowana",
   "cf74d806ce1bc676": "Konflikt tożsamości hosta",
   "733e62c2c2b6ac53": "Wybrane połączenie",
   "b40217dc5989ea0e": "Zarządzaj kontem",
@@ -25193,5 +25192,8 @@
   "dcfb13b9d84e49d0": "nie jest środowiskiem Kode",
   "54dbb59cb8f1301b": "wersja docelowa jest wersją zapoznawczą",
   "74727a12be8c254f": "Kode odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
-  "517ad74f08eee728": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w Kode."
+  "517ad74f08eee728": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w Kode.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Zapisane na tym urządzeniu: ", ["connection"]],
+  "e78af53f3551e31c": "To urządzenie zachowuje istniejące połączenie. Inne urządzenia mogą niezależnie korzystać z Connect."
 }

@@ -13125,7 +13125,6 @@
   "1251f6bea181bd2e": "계정에 로그인했지만 이 서비스는 환경 액세스를 제공하지 않습니다.",
   "b700919b0b439148": "온라인",
   "15166c1be00d83be": "사용할 수 없음",
-  "9a2258056d49b1d1": "저장된 연결의 신원이 확인되지 않았습니다",
   "cf74d806ce1bc676": "호스트 신원 충돌",
   "733e62c2c2b6ac53": "선택한 연결",
   "561df7839b0b6da5": "이 연결 사용",
@@ -13161,5 +13160,7 @@
   "501058196c2f5dfd": "Connect 서비스",
   "52b9a10d39a94ead": "QR code",
   "88cb9c4e5393d2d0": "Kode는 시스템 전체에서 각 에이전트의 이 정보를 읽습니다. 허용할 에이전트를 선택하세요.",
-  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree."
+  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["이 기기에 저장된 연결: ", ["connection"]]
 }

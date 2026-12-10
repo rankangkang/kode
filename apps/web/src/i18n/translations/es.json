@@ -23337,7 +23337,6 @@
   "e937659342c84686": "Aún no hay hosts compartidos. Abre Kode en tu ordenador y comparte un host en Compartir y acceso.",
   "1251f6bea181bd2e": "La cuenta ha iniciado sesión, pero este servicio no permite acceder a entornos.",
   "b700919b0b439148": "En línea",
-  "9a2258056d49b1d1": "La identidad de la conexión guardada no se ha verificado",
   "cf74d806ce1bc676": "Conflicto de identidad del host",
   "733e62c2c2b6ac53": "Conexión seleccionada",
   "b40217dc5989ea0e": "Gestionar cuenta",
@@ -23540,5 +23539,8 @@
   "dcfb13b9d84e49d0": "no es un entorno de Kode",
   "54dbb59cb8f1301b": "la versión de destino es una compilación de vista previa",
   "74727a12be8c254f": "Kode lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
-  "517ad74f08eee728": "Consulta a Grok Build el uso de tu cuenta con la clave de API que diste a Kode."
+  "517ad74f08eee728": "Consulta a Grok Build el uso de tu cuenta con la clave de API que diste a Kode.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Guardada en este dispositivo: ", ["connection"]],
+  "e78af53f3551e31c": "Este dispositivo conserva su conexión existente. Otros dispositivos pueden usar Connect de forma independiente."
 }

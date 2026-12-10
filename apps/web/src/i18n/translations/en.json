@@ -23052,7 +23052,6 @@
   "e937659342c84686": "No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.",
   "1251f6bea181bd2e": "This account is signed in, but this service does not provide environment access.",
   "b700919b0b439148": "Online",
-  "9a2258056d49b1d1": "Saved connection identity is not verified",
   "cf74d806ce1bc676": "Host identity conflict",
   "733e62c2c2b6ac53": "Selected connection",
   "b40217dc5989ea0e": "Manage account",
@@ -23254,5 +23253,8 @@
   "dcfb13b9d84e49d0": "not a Kode environment",
   "54dbb59cb8f1301b": "target version is a preview build",
   "74727a12be8c254f": "Kode reads these from each agent, system-wide. Pick which agents to allow.",
-  "517ad74f08eee728": "Asks Grok Build for your account's usage, using the API key you gave Kode."
+  "517ad74f08eee728": "Asks Grok Build for your account's usage, using the API key you gave Kode.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Saved on this device: ", ["connection"]],
+  "e78af53f3551e31c": "This device keeps its existing connection. Other devices can use Connect independently."
 }

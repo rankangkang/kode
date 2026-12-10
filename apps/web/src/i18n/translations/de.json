@@ -23415,7 +23415,6 @@
   "e937659342c84686": "Noch keine freigegebenen Hosts. Öffne Kode auf deinem Computer und gib unter „Freigabe & Zugriff“ einen Host frei.",
   "1251f6bea181bd2e": "Dieses Konto ist angemeldet, aber der Dienst bietet keinen Zugriff auf Umgebungen.",
   "b700919b0b439148": "Online",
-  "9a2258056d49b1d1": "Gespeicherte Verbindungsidentität ist nicht verifiziert",
   "cf74d806ce1bc676": "Hostidentitätskonflikt",
   "733e62c2c2b6ac53": "Ausgewählte Verbindung",
   "b40217dc5989ea0e": "Konto verwalten",
@@ -23617,5 +23616,8 @@
   "dcfb13b9d84e49d0": "keine Kode-Umgebung",
   "54dbb59cb8f1301b": "Zielversion ist ein Preview-Build",
   "74727a12be8c254f": "Kode liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
-  "517ad74f08eee728": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du Kode gegeben hast."
+  "517ad74f08eee728": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du Kode gegeben hast.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Auf diesem Gerät gespeichert: ", ["connection"]],
+  "e78af53f3551e31c": "Dieses Gerät behält seine bestehende Verbindung. Andere Geräte können Connect unabhängig davon verwenden."
 }

@@ -16,7 +16,11 @@ import { RelayEnvironmentDiscovery } from "../relay/discovery.ts";
 import { ManagedRelayClient } from "../relay/managedRelay.ts";
 import { hasRelayRoute, RELAY_ROUTE_ID } from "../connection/routes.ts";
 import type { KodeConnectSource } from "./source.ts";
-import { RelayConnectionRegistration, type ConnectionCatalogEntry } from "../connection/catalog.ts";
+import {
+  RelayConnectionRegistration,
+  type ConnectionCatalogEntry,
+  type ConnectionRoute,
+} from "../connection/catalog.ts";
 import {
   ConnectionBlockedError,
   RelayConnectionTarget,
@@ -55,6 +59,7 @@ export interface ConnectDirectoryView {
     | ({ readonly providerId: "kode-connect" } & KodeConnectSource);
   readonly local?: boolean;
   readonly conflict?: ConnectDirectoryConflict;
+  readonly savedConnection?: ConnectionRoute;
   readonly selected?: boolean;
 }
 
@@ -160,6 +165,9 @@ export const make = Effect.gen(function* () {
                   selected: !local && !!occupied && hasRelayRoute(occupied),
                   ...(local ? { local: true } : {}),
                   ...(conflict ? { conflict } : {}),
+                  ...(conflict && occupied
+                    ? { savedConnection: { target: occupied.target, profile: occupied.profile } }
+                    : {}),
                 };
               },
             ),
@@ -226,6 +234,14 @@ export const make = Effect.gen(function* () {
                 Equal.equals(occupied.source, target.source),
               ...(local ? { local: true } : {}),
               ...(conflict ? { conflict } : {}),
+              ...(conflict === "unverified-legacy-identity" && occupiedEntry
+                ? {
+                    savedConnection: {
+                      target: occupiedEntry.target,
+                      profile: occupiedEntry.profile,
+                    },
+                  }
+                : {}),
             };
           },
         ),

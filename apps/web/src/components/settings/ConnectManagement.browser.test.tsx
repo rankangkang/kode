@@ -1,5 +1,7 @@
 import type { ConnectDirectoryView, ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { EnvironmentId } from "@t3tools/contracts";
+import { SshConnectionProfile, SshConnectionTarget } from "@t3tools/client-runtime/connection";
+import * as Option from "effect/Option";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
@@ -78,7 +80,29 @@ function fixtures(): ConnectInstanceView[] {
               record("example-host", `Host ${index}`),
               record("different-host", `Other host ${index}`),
               record("local-host", "This Mac", { local: true }),
-              record("legacy-host", "Legacy Host", { conflict: "unverified-legacy-identity" }),
+              record("legacy-host", "Legacy Host", {
+                conflict: "unverified-legacy-identity",
+                savedConnection: {
+                  target: new SshConnectionTarget({
+                    environmentId: EnvironmentId.make("legacy-host"),
+                    connectionId: "ssh-fixture",
+                    label: "Legacy Host",
+                  }),
+                  profile: Option.some(
+                    new SshConnectionProfile({
+                      environmentId: EnvironmentId.make("legacy-host"),
+                      connectionId: "ssh-fixture",
+                      label: "Legacy Host",
+                      target: {
+                        alias: "devcloud",
+                        hostname: "vm.example.test",
+                        username: "developer",
+                        port: 36000,
+                      },
+                    }),
+                  ),
+                },
+              }),
             ]
           : [
               record("example-host", `Host ${index}`),
@@ -177,16 +201,24 @@ it("keeps secondary service actions in the menu and uses dialogs for rename and 
   expect(commands.setEnabled).toHaveBeenCalledWith({ id: "0", enabled: false });
 });
 
-it("renders local device hosts as This device without an error or Use this connection action while keeping legacy conflicts", async () => {
+it("renders local and separately saved hosts without offering to replace their connections", async () => {
   vi.clearAllMocks();
-  await using _screen = await render(<ConnectManagement />);
+  const onManageSavedConnection = vi.fn();
+  await using _screen = await render(
+    <ConnectManagement onManageSavedConnection={onManageSavedConnection} />,
+  );
   const serviceRow = page.getByRole("region", { name: "Service 0", exact: true });
   await expect.element(serviceRow.getByText("This Mac", { exact: true })).toBeVisible();
   await expect.element(serviceRow.getByText("This device · Online", { exact: true })).toBeVisible();
   await expect.element(serviceRow.getByText("Legacy Host", { exact: true })).toBeVisible();
+  await expect.element(serviceRow.getByText("Connect · Online", { exact: true })).toBeVisible();
   await expect
-    .element(serviceRow.getByText("Saved connection identity is not verified", { exact: true }))
+    .element(
+      serviceRow.getByText("Saved on this device: SSH developer@vm.example.test", { exact: true }),
+    )
     .toBeVisible();
+  await userEvent.click(serviceRow.getByRole("button", { name: "Environments" }));
+  expect(onManageSavedConnection).toHaveBeenCalledWith(EnvironmentId.make("legacy-host"));
   // Only the two selectable remote hosts (Host 0, Other host 0) render "Use this connection".
   await expect
     .element(serviceRow.getByRole("button", { name: "Use this connection" }))

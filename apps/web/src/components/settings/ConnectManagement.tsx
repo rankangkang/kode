@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ConnectInstanceView, ConnectDirectoryView } from "@t3tools/client-runtime/connect";
 import type { KodeConnectService } from "@t3tools/client-runtime/connect/v1";
+import { connectionRouteLabelText } from "@t3tools/client-runtime/connection";
 import {
   parseKodeConnectReference,
   type KodeConnectReference,
 } from "@t3tools/contracts/kode-connect";
-import { useGT, T } from "gt-react";
+import { useGT, useMessages, T } from "gt-react";
 import { useId, useState } from "react";
 import {
   ClipboardPasteIcon,
@@ -104,7 +105,13 @@ function DetailField({ label, value }: { readonly label: string; readonly value:
   );
 }
 
-export function ConnectManagement({ standalone = false }: { readonly standalone?: boolean } = {}) {
+export function ConnectManagement({
+  standalone = false,
+  onManageSavedConnection,
+}: {
+  readonly standalone?: boolean;
+  readonly onManageSavedConnection?: (environmentId: ConnectDirectoryView["environmentId"]) => void;
+} = {}) {
   const instances = useAtomValue(connectManagement.instances);
   const available = useAtomValue(connectManagement.managementAvailable);
   const gt = useGT();
@@ -163,6 +170,7 @@ export function ConnectManagement({ standalone = false }: { readonly standalone?
             key={instance.id}
             instance={instance}
             environmentId={hostReference?.environmentId}
+            onManageSavedConnection={onManageSavedConnection}
           />
         ))}
         {!available ? (
@@ -384,11 +392,16 @@ function AddConnectServiceDialog({
 function ConnectInstanceRow({
   instance,
   environmentId,
+  onManageSavedConnection,
 }: {
   readonly instance: ConnectInstanceView;
   readonly environmentId: string | undefined;
+  readonly onManageSavedConnection:
+    | ((environmentId: ConnectDirectoryView["environmentId"]) => void)
+    | undefined;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const renameId = useId();
   const [busyCount, setBusyCount] = useState(0);
   const busy = busyCount > 0;
@@ -585,7 +598,7 @@ function ConnectInstanceRow({
                   : gt`Unavailable`;
             const label =
               record.conflict === "unverified-legacy-identity"
-                ? gt`Saved connection identity is not verified`
+                ? gt`Connect · ${{ status: availability }}`
                 : record.conflict
                   ? gt`Host identity conflict`
                   : record.local
@@ -599,14 +612,25 @@ function ConnectInstanceRow({
                 kind="server"
                 label={record.label}
                 className="px-0 sm:px-0"
+                below={
+                  record.savedConnection ? (
+                    <p className="break-words text-xs text-muted-foreground">
+                      {gt`Saved on this device: ${{ connection: connectionRouteLabelText(record.savedConnection, resolve) }}`}
+                    </p>
+                  ) : undefined
+                }
                 subtitle={
                   <SharedTooltipTrigger
                     render={<span className="flex items-center gap-1" />}
-                    label={record.endpoint.httpBaseUrl}
+                    label={
+                      record.conflict === "unverified-legacy-identity"
+                        ? gt`This device keeps its existing connection. Other devices can use Connect independently.`
+                        : record.endpoint.httpBaseUrl
+                    }
                   >
                     <ConnectionStatusDot
                       dotClassName={
-                        record.conflict
+                        record.conflict === "host-key-mismatch"
                           ? "bg-destructive"
                           : record.availability === "online"
                             ? "bg-success"
@@ -627,6 +651,16 @@ function ConnectInstanceRow({
                     onClick={() => void select(record)}
                   >
                     <T>Use this connection</T>
+                  </Button>
+                ) : record.conflict === "unverified-legacy-identity" &&
+                  record.savedConnection &&
+                  onManageSavedConnection ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onManageSavedConnection(record.environmentId)}
+                  >
+                    {gt`Environments`}
                   </Button>
                 ) : null}
               </EnvironmentRow>

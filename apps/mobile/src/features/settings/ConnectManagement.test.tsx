@@ -1,6 +1,9 @@
 import { RegistryContext } from "@effect/atom-react";
 import { AtomRegistry, type Atom } from "effect/reactivity";
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
+import { SshConnectionProfile, SshConnectionTarget } from "@t3tools/client-runtime/connection";
+import { EnvironmentId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -39,6 +42,7 @@ const { harness, Children } = vi.hoisted(() => ({
     command: vi.fn(),
     alert: vi.fn(),
     dispatch: vi.fn(),
+    navigate: vi.fn(),
     openSettings: vi.fn(),
     prompt: vi.fn(),
     confirm: vi.fn(),
@@ -51,7 +55,11 @@ vi.mock("react-native", () => ({
   Linking: { openSettings: vi.fn() },
 }));
 vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ dispatch: harness.dispatch, isFocused: () => harness.focused }),
+  useNavigation: () => ({
+    dispatch: harness.dispatch,
+    navigate: harness.navigate,
+    isFocused: () => harness.focused,
+  }),
   StackActions: {
     popTo: (name: string) => ({ name }),
     push: (name: string, params: object) => ({ name, params }),
@@ -256,6 +264,53 @@ beforeEach(() => {
 it("opens the dedicated add-service page from the service list", async () => {
   const screen = mount(<ConnectManagement />);
   try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    const instance = screen.registry.get(instances)[0]!;
+    const host = instance.environments[0]!;
+    await act(async () =>
+      screen.registry.set(instances, [
+        {
+          ...instance,
+          environments: [
+            {
+              ...host,
+              conflict: "unverified-legacy-identity",
+              savedConnection: {
+                target: new SshConnectionTarget({
+                  environmentId: EnvironmentId.make("host-1"),
+                  connectionId: "ssh-fixture",
+                  label: "First host",
+                }),
+                profile: Option.some(
+                  new SshConnectionProfile({
+                    environmentId: EnvironmentId.make("host-1"),
+                    connectionId: "ssh-fixture",
+                    label: "First host",
+                    target: {
+                      alias: "devcloud",
+                      hostname: "vm.example.test",
+                      username: "developer",
+                      port: 36000,
+                    },
+                  }),
+                ),
+              },
+            },
+          ],
+        },
+      ]),
+    );
+    expect(screen.container.textContent).toContain("Connect · Online");
+    expect(screen.container.textContent).toContain(
+      "Saved on this device: SSH developer@vm.example.test",
+    );
+    expect(screen.container.textContent).not.toContain("Use this connection");
+    await screen.click("Environment");
+    expect(harness.navigate).toHaveBeenCalledWith("SettingsEnvironmentDetail", {
+      environmentId: "host-1",
+    });
     await screen.click("Add Connect service");
     expect(harness.dispatch).toHaveBeenCalledWith({
       name: "SettingsConnectServiceNew",

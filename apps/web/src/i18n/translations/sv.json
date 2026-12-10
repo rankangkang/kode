@@ -23187,7 +23187,6 @@
   "e937659342c84686": "Inga delade värdar ännu. Öppna Kode på datorn och dela en värd under Delning och åtkomst.",
   "1251f6bea181bd2e": "Kontot är inloggat, men tjänsten ger inte åtkomst till miljöer.",
   "b700919b0b439148": "Online",
-  "9a2258056d49b1d1": "Den sparade anslutningens identitet är inte verifierad",
   "cf74d806ce1bc676": "Konflikt i värddatorns identitet",
   "733e62c2c2b6ac53": "Vald anslutning",
   "b40217dc5989ea0e": "Hantera konto",
@@ -23389,5 +23388,8 @@
   "dcfb13b9d84e49d0": "inte en Kode-miljö",
   "54dbb59cb8f1301b": "målversionen är en förhandsversion",
   "74727a12be8c254f": "Kode läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
-  "517ad74f08eee728": "Frågar Grok Build om kontots användning med API-nyckeln du gav Kode."
+  "517ad74f08eee728": "Frågar Grok Build om kontots användning med API-nyckeln du gav Kode.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Sparad på den här enheten: ", ["connection"]],
+  "e78af53f3551e31c": "Den här enheten behåller sin befintliga anslutning. Andra enheter kan använda Connect oberoende av den."
 }

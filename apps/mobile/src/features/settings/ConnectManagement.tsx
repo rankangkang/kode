@@ -3,11 +3,12 @@ import type { MenuAction } from "@react-native-menu/menu";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
+  connectionRouteLabelText,
 } from "@t3tools/client-runtime/connection";
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { Schema } from "effect";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { connectManagement } from "../../connection/connect";
@@ -36,6 +37,7 @@ function ConnectActions({
   readonly environmentId: string | undefined;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const navigation = useNavigation();
   const [busyCount, setBusyCount] = useState(0);
   const busy = busyCount > 0;
@@ -262,7 +264,7 @@ function ConnectActions({
                 label={record.label}
                 description={
                   record.conflict === "unverified-legacy-identity"
-                    ? gt`Saved connection identity is not verified`
+                    ? gt`Connect · ${{ status: availability }}`
                     : record.conflict
                       ? gt`Host identity conflict`
                       : record.local
@@ -270,6 +272,13 @@ function ConnectActions({
                         : record.selected
                           ? `${gt`Selected connection`} · ${availability}`
                           : availability
+                }
+                meta={
+                  record.savedConnection ? (
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      {gt`Saved on this device: ${{ connection: connectionRouteLabelText(record.savedConnection, resolve) }}`}
+                    </Text>
+                  ) : undefined
                 }
                 accessory={
                   !record.selected && !record.conflict && !record.local ? (
@@ -285,6 +294,16 @@ function ConnectActions({
                             environmentId: record.environmentId,
                           }),
                         )
+                      }
+                    />
+                  ) : record.conflict === "unverified-legacy-identity" && record.savedConnection ? (
+                    <Button
+                      size="compact"
+                      label={gt`Environment`}
+                      onPress={() =>
+                        navigation.navigate("SettingsEnvironmentDetail", {
+                          environmentId: record.environmentId,
+                        })
                       }
                     />
                   ) : undefined

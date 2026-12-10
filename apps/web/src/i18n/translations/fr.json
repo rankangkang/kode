@@ -23452,7 +23452,6 @@
   "e937659342c84686": "Aucun hôte partagé pour le moment. Dans Kode sur votre ordinateur, ouvrez Partage et accès pour partager un hôte.",
   "1251f6bea181bd2e": "Ce compte est connecté, mais ce service ne permet pas d’accéder aux environnements.",
   "b700919b0b439148": "En ligne",
-  "9a2258056d49b1d1": "L’identité de la connexion enregistrée n’est pas vérifiée",
   "cf74d806ce1bc676": "Conflit d’identité de l’hôte",
   "733e62c2c2b6ac53": "Connexion sélectionnée",
   "b40217dc5989ea0e": "Gérer le compte",
@@ -23659,5 +23658,8 @@
   "dcfb13b9d84e49d0": "n'est pas un environnement Kode",
   "54dbb59cb8f1301b": "la version cible est une préversion",
   "74727a12be8c254f": "Kode lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
-  "517ad74f08eee728": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à Kode."
+  "517ad74f08eee728": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à Kode.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Connexion enregistrée sur cet appareil : ", ["connection"]],
+  "e78af53f3551e31c": "Cet appareil conserve sa connexion existante. Les autres appareils peuvent utiliser Connect indépendamment."
 }

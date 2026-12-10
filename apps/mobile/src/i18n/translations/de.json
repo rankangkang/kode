@@ -14007,7 +14007,6 @@
   "1251f6bea181bd2e": "Dieses Konto ist angemeldet, aber der Dienst bietet keinen Zugriff auf Umgebungen.",
   "b700919b0b439148": "Online",
   "15166c1be00d83be": "Nicht verfügbar",
-  "9a2258056d49b1d1": "Gespeicherte Verbindungsidentität ist nicht verifiziert",
   "cf74d806ce1bc676": "Hostidentitätskonflikt",
   "733e62c2c2b6ac53": "Ausgewählte Verbindung",
   "561df7839b0b6da5": "Diese Verbindung verwenden",
@@ -14043,5 +14042,7 @@
   "501058196c2f5dfd": "Connect-Dienste",
   "52b9a10d39a94ead": "QR code",
   "88cb9c4e5393d2d0": "Kode liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
-  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree."
+  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Auf diesem Gerät gespeichert: ", ["connection"]]
 }

@@ -14013,7 +14013,6 @@
   "1251f6bea181bd2e": "Ce compte est connecté, mais ce service ne permet pas d’accéder aux environnements.",
   "b700919b0b439148": "En ligne",
   "15166c1be00d83be": "Indisponible",
-  "9a2258056d49b1d1": "L’identité de la connexion enregistrée n’est pas vérifiée",
   "cf74d806ce1bc676": "Conflit d’identité de l’hôte",
   "733e62c2c2b6ac53": "Connexion sélectionnée",
   "561df7839b0b6da5": "Utiliser cette connexion",
@@ -14049,5 +14048,7 @@
   "501058196c2f5dfd": "Services Connect",
   "52b9a10d39a94ead": "QR code",
   "88cb9c4e5393d2d0": "Kode lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
-  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree."
+  "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
+  "146cba651c0269c8": ["Connect · ", ["status"]],
+  "c9dac0869a3a16d3": ["Connexion enregistrée sur cet appareil : ", ["connection"]]
 }
