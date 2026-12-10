@@ -158,7 +158,7 @@ jobs:
         include:
           - {
               label: macOS arm64,
-              runner: macos-15,
+              runner: macos-26,
               platform: mac,
               arch: arm64,
               target: dmg,
@@ -169,7 +169,7 @@ jobs:
             }
           - {
               label: macOS x64,
-              runner: macos-15,
+              runner: macos-26,
               platform: mac,
               arch: x64,
               target: dmg,
