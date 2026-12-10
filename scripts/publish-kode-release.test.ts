@@ -85,7 +85,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode release p
 printf '%s\\n' "$*" >> "$FIXTURE/calls"
 case "$1 $2" in
   "release view") cat "$FIXTURE/draft" ;;
-  "api repos/"*) cat "$FIXTURE/tag" ;;
+  "api repos/"*)
+    if [ -f "$FIXTURE/tag" ]; then cat "$FIXTURE/tag"; else
+      printf '{"message":"Not Found","status":"404"}\\n'
+      exit 1
+    fi ;;
   "api --method") printf '%s\\n' "$REF" > "$FIXTURE/tag" ;;
   "release create") printf 'true\\n' > "$FIXTURE/draft" ;;
   "release upload") [ "$FAIL_UPLOAD" != 1 ] ;;
