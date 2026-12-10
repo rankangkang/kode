@@ -8,7 +8,7 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 draft="$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft 2>/dev/null || true)"
 [[ "$draft" != false ]] || fail "$tag is already published. Use a new version."
 [[ -z "$draft" || "$draft" == true ]] || fail "Could not determine the release state."
-tag_sha="$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha 2>/dev/null || true)"
+tag_sha="$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha 2>/dev/null)" || tag_sha=""
 if [[ -z "$tag_sha" ]]; then
   [[ -z "$draft" ]] || fail "An existing draft has no reserved tag."
   gh api --method POST "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$REF" --silent
