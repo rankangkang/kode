@@ -40,7 +40,7 @@ Kode can also use a compatible private or company Connect service alongside T3 C
 
 - On desktop or web, open **Settings → Connect services** (on mobile, **Settings → Environments → Connect services**). Add a service by pasting its HTTPS address or scanning its service QR code on mobile. Confirm its issuer and signing key with your service administrator, then sign in. Repeat for another service. The directory shows account ownership and identity conflicts; it does not silently replace an independently paired connection.
 - For an active binding, an authorized host administrator can show a host QR code in **Settings → Sharing & access** on desktop. Scan or paste that reference in Connect services to find the host in the signed-in account's directory. The reference contains no access credential and does not change the account's permissions or device approval requirements.
-- On your host, use an administrative connection to open **Settings → Sharing & access → Kode Connect V1 host binding** (on mobile, open the environment's details). Select a signed-in service and confirm the approved HTTPS origin of the host. Both the service and your client must be able to reach that origin; its certificate must be trusted by the platform.
+- On your host, use an administrative connection to open **Settings → Sharing & access → Kode Connect V1 host binding** (on mobile, open the environment's details). Select a signed-in service and confirm the account and host identity. A service advertising `host-tunnel-v1` assigns the host endpoint; the running host must be able to connect to that service over HTTPS/WSS, but does not need its own public domain. For a service without this capability, enter an approved host HTTPS origin that both the service and your client can reach, with a certificate trusted by the platform.
 - A host has one active managed binding. Unlink it from its previous service before binding it to a different one. Device approval and access revocation still belong to the host. Signing out, disabling or removing a V1 instance removes only that instance's access on this client; enabling it again requires signing in again.
 - Unlinking a host revokes access locally even if its service is offline. Retry remote unlink while signed in to that service's owner account to reconcile its directory. A locally revoked binding never authorizes a connection simply because the remote directory still lists it.
 
@@ -50,11 +50,13 @@ For a running CLI host:
 
 ```sh
 t3 connect discover-v1 --service https://connect.example.com
-t3 connect link-v1 --service https://connect.example.com --service-key <confirmed-key-id> --endpoint https://host.example.com --label "My host"
+t3 connect link-v1 --service https://connect.example.com --service-key <confirmed-key-id> --label "My host"
 t3 connect status-v1
 t3 connect unlink-v1
 t3 connect unlink-v1 --remote
 ```
+
+This example uses `host-tunnel-v1`. For a service without host tunnels, add `--endpoint https://host.example.com` to `link-v1`.
 
 Confirm the expected account when signing in. For headless use, supply `--headless --owner <account-subject>`. Open the printed authorization URL in a browser that can reach the loopback callback; over SSH, choose a registered `--callback-port` and forward that local port. V1 does not implement the device-code grant. If the host administrator disallows Connect, linking is disabled but status and local unlink remain available. The production company service, VPN/SSO configuration and native platform acceptance are separate from this experimental feature.
 
