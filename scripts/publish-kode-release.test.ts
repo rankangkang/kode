@@ -74,12 +74,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode release p
     }
   });
 
-  it("resumes a failed draft without changing its reserved commit or overwriting a published release", () => {
-    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kode-release-test-"));
-    try {
-      NodeFS.writeFileSync(
-        NodePath.join(root, "gh"),
-        `#!/bin/sh
+  it.each(["stable", "nightly"])(
+    "resumes a failed %s draft without changing its reserved commit or overwriting a published release",
+    (channel) => {
+      const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kode-release-test-"));
+      try {
+        NodeFS.writeFileSync(
+          NodePath.join(root, "gh"),
+          `#!/bin/sh
 printf '%s\\n' "$*" >> "$FIXTURE/calls"
 case "$1 $2" in
   "release view") cat "$FIXTURE/draft" ;;
@@ -91,41 +93,47 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 `,
-        { mode: 0o755 },
-      );
-      const run = (ref: string, failUpload = false) =>
-        NodeChildProcess.spawnSync(
-          "bash",
-          [NodePath.join(import.meta.dirname, "publish-kode-release.sh"), "fixture"],
-          {
-            env: {
-              ...process.env,
-              PATH: `${root}:${process.env.PATH}`,
-              FIXTURE: root,
-              GITHUB_REPOSITORY: "fixture/kode",
-              VERSION: "1.2.3",
-              REF: ref,
-              RELEASE_CHANNEL: "stable",
-              FAIL_UPLOAD: failUpload ? "1" : "",
-            },
-            encoding: "utf8",
-          },
+          { mode: 0o755 },
         );
-      const failed = run("commit-one", true);
-      expect(failed.status).not.toBe(0);
-      expect(NodeFS.existsSync(NodePath.join(root, "draft")), failed.stderr).toBe(true);
-      expect(NodeFS.readFileSync(NodePath.join(root, "draft"), "utf8").trim()).toBe("true");
-      expect(run("commit-two").stderr).toContain("different commit");
-      const retry = run("commit-one");
-      expect(retry.status, retry.stderr).toBe(0);
-      expect(run("commit-one").stderr).toContain("already published");
-      const calls = NodeFS.readFileSync(NodePath.join(root, "calls"), "utf8").split("\n");
-      expect(calls.filter((line) => line.startsWith("api --method POST"))).toHaveLength(1);
-      expect(calls.filter((line) => line.startsWith("release create "))).toHaveLength(1);
-      expect(calls.filter((line) => line.startsWith("release upload "))).toHaveLength(2);
-      expect(calls.filter((line) => line.startsWith("release edit "))).toHaveLength(1);
-    } finally {
-      NodeFS.rmSync(root, { recursive: true, force: true });
-    }
-  });
+        const run = (ref: string, failUpload = false) =>
+          NodeChildProcess.spawnSync(
+            "bash",
+            [NodePath.join(import.meta.dirname, "publish-kode-release.sh"), "fixture"],
+            {
+              env: {
+                ...process.env,
+                PATH: `${root}:${process.env.PATH}`,
+                FIXTURE: root,
+                GITHUB_REPOSITORY: "fixture/kode",
+                VERSION: "1.2.3",
+                REF: ref,
+                RELEASE_CHANNEL: channel,
+                FAIL_UPLOAD: failUpload ? "1" : "",
+              },
+              encoding: "utf8",
+            },
+          );
+        const failed = run("commit-one", true);
+        expect(failed.status).not.toBe(0);
+        expect(NodeFS.existsSync(NodePath.join(root, "draft")), failed.stderr).toBe(true);
+        expect(NodeFS.readFileSync(NodePath.join(root, "draft"), "utf8").trim()).toBe("true");
+        expect(run("commit-two").stderr).toContain("different commit");
+        const retry = run("commit-one");
+        expect(retry.status, retry.stderr).toBe(0);
+        expect(run("commit-one").stderr).toContain("already published");
+        const calls = NodeFS.readFileSync(NodePath.join(root, "calls"), "utf8").split("\n");
+        expect(calls.filter((line) => line.startsWith("api --method POST"))).toHaveLength(1);
+        expect(calls.filter((line) => line.startsWith("release create "))).toHaveLength(1);
+        expect(calls.filter((line) => line.startsWith("release upload "))).toHaveLength(2);
+        expect(calls.filter((line) => line.startsWith("release edit "))).toHaveLength(1);
+        for (const call of calls.filter((line) => /^release (create|edit) /.test(line))) {
+          expect(call).toContain(
+            channel === "stable" ? "--latest --prerelease=false" : "--latest=false --prerelease",
+          );
+        }
+      } finally {
+        NodeFS.rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });

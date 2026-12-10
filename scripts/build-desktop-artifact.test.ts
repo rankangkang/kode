@@ -388,6 +388,36 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect.each([
+    { version: "0.1.16", releaseType: "release", channel: undefined },
+    {
+      version: "0.1.16-nightly.20261210.1",
+      releaseType: "prerelease",
+      channel: "nightly",
+    },
+  ] as const)("configures a Kode update feed for local $version builds", (release) =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        release.version,
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.deepStrictEqual(config.publish, [
+        {
+          provider: "github",
+          owner: "rankangkang",
+          repo: "kode",
+          releaseType: release.releaseType,
+          ...(release.channel === undefined ? {} : { channel: release.channel }),
+        },
+      ]);
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>

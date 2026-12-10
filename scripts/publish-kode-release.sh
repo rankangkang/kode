@@ -16,11 +16,11 @@ elif [[ "$tag_sha" != "$REF" ]]; then
   fail "$tag belongs to a different commit. Use a new version."
 fi
 
+flags=(--latest=false --prerelease)
+[[ "$RELEASE_CHANNEL" != stable ]] || flags=(--latest --prerelease=false)
 if [[ -z "$draft" ]]; then
-  flags=()
-  [[ "$RELEASE_CHANNEL" == stable ]] || flags+=(--prerelease)
-  gh release create "$tag" --repo "$repo" --verify-tag --title "Kode $VERSION" --draft --generate-notes ${flags[@]+"${flags[@]}"}
+  gh release create "$tag" --repo "$repo" --verify-tag --title "Kode $VERSION" --draft --generate-notes "${flags[@]}"
 fi
 [[ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" == true ]] || fail "$tag is not a draft."
 gh release upload "$tag" --repo "$repo" --clobber "$@"
-gh release edit "$tag" --repo "$repo" --draft=false
+gh release edit "$tag" --repo "$repo" --draft=false "${flags[@]}"

@@ -14,7 +14,9 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 
 In the desktop app, change **Settings → About → Update track** to switch connected machines together.
 
-Preview and custom local builds do not follow the Stable or Nightly update feeds. Install a newer build or a published Kode release manually.
+Published desktop builds check for updates automatically after startup, every hour, and after waking from sleep. Use the sidebar **Update** button when an update is available; choose **Later** to postpone the desktop restart.
+
+Preview and custom local builds do not follow the Stable or Nightly update feeds. Install a published Kode Stable or Nightly release manually once to start receiving updates.
 
 - Moving a background service to an older Stable release requires running `kode update --channel stable --allow-downgrade` on that host.
 - A switch is blocked if the machine's database has schema changes the target track doesn't support yet. macOS desktop apps must switch on that Mac.
