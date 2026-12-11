@@ -807,6 +807,14 @@
     "./connect/oauth": {
       "types": "./src/connect/oauth.ts",
       "default": "./src/connect/oauth.ts"
+    },
+    "./model-options": {
+      "types": "./src/modelOptions.ts",
+      "default": "./src/modelOptions.ts"
+    },
+    "./runtime-mode-choices": {
+      "types": "./src/runtimeModeChoices.ts",
+      "default": "./src/runtimeModeChoices.ts"
     }
   },
   "scripts": {

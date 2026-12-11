@@ -14,7 +14,7 @@ describe("remote conversation Markdown", () => {
     expect(html).not.toContain("<script");
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain("data:text");
-    expect(html).toContain('class="text-button"');
+    expect(html).toContain('data-slot="inline-button"');
     expect(html).toContain('href="https://example.com/docs"');
     expect(html).toContain('rel="noopener noreferrer"');
   });

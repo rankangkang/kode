@@ -23542,5 +23542,24 @@
   "517ad74f08eee728": "Consulta a Grok Build el uso de tu cuenta con la clave de API que diste a Kode.",
   "146cba651c0269c8": ["Connect · ", ["status"]],
   "c9dac0869a3a16d3": ["Guardada en este dispositivo: ", ["connection"]],
-  "e78af53f3551e31c": "Este dispositivo conserva su conexión existente. Otros dispositivos pueden usar Connect de forma independiente."
+  "e78af53f3551e31c": "Este dispositivo conserva su conexión existente. Otros dispositivos pueden usar Connect de forma independiente.",
+  "d7bdf02787f3c1b2": ["La política de tu organización no permite el proveedor ", ["label"], "."],
+  "d97bd583d69dc5a9": [
+    "La política de ",
+    ["organization"],
+    " no permite el proveedor ",
+    ["label"],
+    "."
+  ],
+  "691c08f08800a319": "Proveedor no permitido",
+  "7f6dda27bd0ba283": [["message"], " Elige otro modelo."],
+  "06e3ce911dc8cc02": "Modelo desactivado para este proyecto",
+  "daa3a3fe99993cdb": "Vuelve a activarlo desde la web o el escritorio, o elige otro modelo.",
+  "95893f3af79e8bf9": ["Modelo de ", ["provider"], " no disponible"],
+  "26192bf14d0bf04d": [
+    "Configura ",
+    ["provider"],
+    " en la web o el escritorio, o elige otro modelo."
+  ],
+  "b88b311fbef74019": "Supervisado"
 }

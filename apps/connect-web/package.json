@@ -14,10 +14,12 @@
     "@effect/atom-react": "catalog:",
     "@t3tools/client-browser": "workspace:*",
     "@t3tools/client-runtime": "workspace:*",
+    "@t3tools/client-ui": "workspace:*",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "effect": "catalog:",
     "gt-react": "12.0.0-samsara.15",
+    "lucide-react": "^0.564.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "remark-gfm": "catalog:",
@@ -26,11 +28,13 @@
   },
   "devDependencies": {
     "@generaltranslation/compiler": "2.0.0-samsara.14",
+    "@tailwindcss/vite": "^4.0.0",
     "@types/mdast": "^4.0.4",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "^6.1.2",
     "gt": "3.0.0-samsara.16",
+    "tailwindcss": "^4.0.0",
     "vite-plus": "catalog:"
   }
 }

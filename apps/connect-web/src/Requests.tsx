@@ -1,3 +1,5 @@
+import { Button } from "@t3tools/client-ui/button";
+import { Textarea } from "@t3tools/client-ui/textarea";
 import { useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 import type { ProviderApprovalDecision } from "@t3tools/contracts";
@@ -35,11 +37,11 @@ export function ApprovalCard({
     { decision: "decline" as const, label: gt`Decline` },
   ];
   return (
-    <article className="request card">
-      <h3>
+    <article className="my-4 space-y-3 border border-border text-footnote [&_h3]:font-medium [&_pre]:max-h-56 rounded-[20px] bg-card-alt p-4">
+      <h3 className="text-caption font-semibold uppercase tracking-[1.1px] text-foreground-secondary">
         <T>Approval needed</T>
       </h3>
-      {approval.appName && <p>{approval.appName}</p>}
+      <p className="text-headline font-semibold">{approval.appName ?? approval.requestKind}</p>
       {approval.pushHooks ? (
         pushHooksApprovalRows(approval.pushHooks, m).map((row) => (
           <div key={`${row.label}:${row.name}:${row.code}`}>
@@ -67,15 +69,22 @@ export function ApprovalCard({
         <p>{fullAccessOverrideExplanation(approval.fullAccessOverride, m)}</p>
       )}
       {options.map((option) => (
-        <div key={option.decision}>
+        <div className="[&>button]:w-full" key={option.decision}>
           {option.warning && <p>{option.warning}</p>}
-          <button
-            className={option.decision === "accept" ? "primary" : ""}
+          <Button
+            size="sm-touch"
+            variant={
+              option.decision === "accept"
+                ? "default"
+                : option.decision === "decline"
+                  ? "destructive-outline"
+                  : "secondary"
+            }
             disabled={disabled || approval.responseCapability !== "live"}
             onClick={() => void respond(option.decision)}
           >
             {option.label}
-          </button>
+          </Button>
         </div>
       ))}
       {approval.responseCapability !== "live" && (
@@ -108,7 +117,7 @@ export function Question({
   const blocked = disabled || request.responseCapability === "not_resumable";
   return (
     <form
-      className="request card"
+      className="my-4 space-y-3 border border-border text-footnote [&_h3]:font-medium [&_pre]:max-h-56 rounded-[20px] bg-card-alt p-4"
       onSubmit={(event) => {
         event.preventDefault();
         if (answers) void answer(answers);
@@ -119,10 +128,13 @@ export function Question({
       </h3>
       <fieldset disabled={blocked}>
         {request.questions.map((q) => (
-          <fieldset key={q.id}>
-            <legend>{q.question}</legend>
+          <fieldset className="mb-5 min-w-0 space-y-3" key={q.id}>
+            <legend className="mb-3 font-medium">{q.question}</legend>
             {q.options.map((option) => (
-              <label className="option" key={option.value ?? option.label}>
+              <label
+                className="mb-2 flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 has-checked:border-primary has-checked:bg-secondary [&_input]:mt-1 [&_input]:size-4 [&_input]:accent-primary [&_small]:mt-1 [&_small]:block [&_small]:text-foreground-muted"
+                key={option.value ?? option.label}
+              >
                 <input
                   type={q.multiSelect ? "checkbox" : "radio"}
                   name={q.id}
@@ -150,7 +162,7 @@ export function Question({
               </label>
             ))}
             {q.allowCustomAnswer !== false && (
-              <textarea
+              <Textarea
                 aria-label={q.question}
                 placeholder={gt`Write an answer…`}
                 value={drafts[q.id]?.customAnswer ?? ""}
@@ -165,13 +177,24 @@ export function Question({
           </fieldset>
         ))}
       </fieldset>
-      <button className="primary" disabled={blocked || answers === null}>
+      <Button
+        size="sm-touch"
+        variant="default"
+        type="submit"
+        disabled={blocked || answers === null}
+      >
         <T>Submit answer</T>
-      </button>
+      </Button>
       {request.dismissible && (
-        <button type="button" disabled={disabled} onClick={() => void dismiss()}>
+        <Button
+          size="sm-touch"
+          variant="secondary"
+          type="button"
+          disabled={disabled}
+          onClick={() => void dismiss()}
+        >
           <T>Dismiss</T>
-        </button>
+        </Button>
       )}
       {request.responseCapability === "not_resumable" && (
         <p>

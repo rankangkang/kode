@@ -775,7 +775,8 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
-    }
+    },
+    "./mobileDesignTokens": "./src/mobileDesignTokens.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

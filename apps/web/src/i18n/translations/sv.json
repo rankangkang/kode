@@ -23391,5 +23391,24 @@
   "517ad74f08eee728": "Frågar Grok Build om kontots användning med API-nyckeln du gav Kode.",
   "146cba651c0269c8": ["Connect · ", ["status"]],
   "c9dac0869a3a16d3": ["Sparad på den här enheten: ", ["connection"]],
-  "e78af53f3551e31c": "Den här enheten behåller sin befintliga anslutning. Andra enheter kan använda Connect oberoende av den."
+  "e78af53f3551e31c": "Den här enheten behåller sin befintliga anslutning. Andra enheter kan använda Connect oberoende av den.",
+  "d7bdf02787f3c1b2": ["Din organisations policy tillåter inte leverantören ", ["label"], "."],
+  "d97bd583d69dc5a9": [
+    "Policyn för ",
+    ["organization"],
+    " tillåter inte leverantören ",
+    ["label"],
+    "."
+  ],
+  "691c08f08800a319": "Leverantören är inte tillåten",
+  "7f6dda27bd0ba283": [["message"], " Välj en annan modell."],
+  "06e3ce911dc8cc02": "Modellen är avstängd för det här projektet",
+  "daa3a3fe99993cdb": "Slå på den igen från webben eller skrivbordet, eller välj en annan modell.",
+  "95893f3af79e8bf9": ["Modellen för ", ["provider"], " är inte tillgänglig"],
+  "26192bf14d0bf04d": [
+    "Konfigurera ",
+    ["provider"],
+    " på webben eller skrivbordet, eller välj en annan modell."
+  ],
+  "b88b311fbef74019": "Övervakat"
 }

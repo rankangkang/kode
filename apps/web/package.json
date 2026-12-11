@@ -39,6 +39,7 @@
     "@pierre/words": "file:deps/pierre-words-0.2.2-t3.4-7c04b7f1.tgz",
     "@t3tools/client-browser": "workspace:*",
     "@t3tools/client-runtime": "workspace:*",
+    "@t3tools/client-ui": "workspace:*",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/provider-core": "workspace:*",
     "@t3tools/secret-provider-definitions": "workspace:*",
@@ -87,7 +88,6 @@
     "saxes": "6.0.0",
     "speech-rule-engine": "4.1.5",
     "sql.js": "1.15.0",
-    "tailwind-merge": "^3.4.0",
     "tiff": "7.1.3",
     "use-sync-external-store": "^1.6.0",
     "zustand": "^5.0.11"

@@ -25195,5 +25195,24 @@
   "517ad74f08eee728": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w Kode.",
   "146cba651c0269c8": ["Connect · ", ["status"]],
   "c9dac0869a3a16d3": ["Zapisane na tym urządzeniu: ", ["connection"]],
-  "e78af53f3551e31c": "To urządzenie zachowuje istniejące połączenie. Inne urządzenia mogą niezależnie korzystać z Connect."
+  "e78af53f3551e31c": "To urządzenie zachowuje istniejące połączenie. Inne urządzenia mogą niezależnie korzystać z Connect.",
+  "d7bdf02787f3c1b2": ["Polityka Twojej organizacji nie zezwala na dostawcę ", ["label"], "."],
+  "d97bd583d69dc5a9": [
+    "Polityka organizacji ",
+    ["organization"],
+    " nie zezwala na dostawcę ",
+    ["label"],
+    "."
+  ],
+  "691c08f08800a319": "Dostawca niedozwolony",
+  "7f6dda27bd0ba283": [["message"], " Wybierz inny model."],
+  "06e3ce911dc8cc02": "Model wyłączony dla tego projektu",
+  "daa3a3fe99993cdb": "Włącz go ponownie z poziomu webu albo desktopa, albo wybierz inny model.",
+  "95893f3af79e8bf9": ["Model ", ["provider"], " niedostępny"],
+  "26192bf14d0bf04d": [
+    "Skonfiguruj ",
+    ["provider"],
+    " na webie albo desktopie, albo wybierz inny model."
+  ],
+  "b88b311fbef74019": "Nadzorowany"
 }

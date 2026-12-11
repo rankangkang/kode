@@ -1,0 +1,29 @@
+{
+  "name": "@t3tools/client-ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./button": "./src/button.tsx",
+    "./input": "./src/input.tsx",
+    "./textarea": "./src/textarea.tsx",
+    "./cn": "./src/cn.ts",
+    "./select": "./src/select.tsx",
+    "./open-popups": "./src/open-popups.tsx",
+    "./portal-container": "./src/portal-container.ts",
+    "./code-block": "./src/code-block.tsx",
+    "./provider-icon": "./src/provider-icon.tsx",
+    "./stop-phase": "./src/stop-phase.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@t3tools/provider-core": "workspace:*",
+    "class-variance-authority": "^0.7.1",
+    "lucide-react": "^0.564.0",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tailwind-merge": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:"
+  }
+}

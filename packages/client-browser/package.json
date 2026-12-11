@@ -6,7 +6,8 @@
     "./storage": "./src/storage.ts",
     "./dpop": "./src/dpop.ts",
     "./metadata": "./src/metadata.ts",
-    "./lifecycle": "./src/lifecycle.ts"
+    "./lifecycle": "./src/lifecycle.ts",
+    "./software-keyboard": "./src/softwareKeyboard.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit"

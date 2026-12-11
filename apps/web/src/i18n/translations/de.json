@@ -23619,5 +23619,28 @@
   "517ad74f08eee728": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du Kode gegeben hast.",
   "146cba651c0269c8": ["Connect · ", ["status"]],
   "c9dac0869a3a16d3": ["Auf diesem Gerät gespeichert: ", ["connection"]],
-  "e78af53f3551e31c": "Dieses Gerät behält seine bestehende Verbindung. Andere Geräte können Connect unabhängig davon verwenden."
+  "e78af53f3551e31c": "Dieses Gerät behält seine bestehende Verbindung. Andere Geräte können Connect unabhängig davon verwenden.",
+  "d7bdf02787f3c1b2": [
+    "Die Richtlinie deiner Organisation erlaubt den Anbieter ",
+    ["label"],
+    " nicht."
+  ],
+  "d97bd583d69dc5a9": [
+    "Die Richtlinie von ",
+    ["organization"],
+    " erlaubt den Anbieter ",
+    ["label"],
+    " nicht."
+  ],
+  "691c08f08800a319": "Anbieter nicht erlaubt",
+  "7f6dda27bd0ba283": [["message"], " Wähle ein anderes Modell."],
+  "06e3ce911dc8cc02": "Modell für dieses Projekt ausgeschaltet",
+  "daa3a3fe99993cdb": "Schalte es im Web oder auf dem Desktop wieder ein oder wähle ein anderes Modell.",
+  "95893f3af79e8bf9": [["provider"], "-Modell nicht verfügbar"],
+  "26192bf14d0bf04d": [
+    "Richte ",
+    ["provider"],
+    " im Web oder auf dem Desktop ein oder wähle ein anderes Modell."
+  ],
+  "b88b311fbef74019": "Beaufsichtigt"
 }
