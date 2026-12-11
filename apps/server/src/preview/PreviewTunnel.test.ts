@@ -216,13 +216,7 @@ it.effect("carries multiplexed HTTP/2 responses intact through one tunnel", () =
     );
     const tunnel = yield* serveTunnel();
     const client = yield* openTunnel(`${tunnel.origin}/api/preview/tunnel?port=${upstream.port}`);
-    yield* Effect.promise(
-      () =>
-        new Promise((resolve, reject) => {
-          client.once("open", resolve);
-          client.once("error", reject);
-        }),
-    );
+    // Attach before open: the upstream SETTINGS frame can arrive with the upgrade response.
     const session = yield* Effect.acquireRelease(
       Effect.sync(() =>
         NodeHttp2.connect("http://localhost", {
@@ -230,17 +224,6 @@ it.effect("carries multiplexed HTTP/2 responses intact through one tunnel", () =
         }),
       ),
       (session) => Effect.sync(() => session.destroy()),
-    );
-    yield* Effect.promise(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          const failed = (error: Error) => reject(error);
-          session.once("error", failed);
-          session.once("remoteSettings", () => {
-            session.off("error", failed);
-            resolve();
-          });
-        }),
     );
     const responses = yield* Effect.promise(() =>
       Promise.all(
