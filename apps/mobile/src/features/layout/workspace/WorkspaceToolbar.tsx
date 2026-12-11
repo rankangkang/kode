@@ -160,8 +160,9 @@ export function WorkspaceToolbar(props: {
     !isDuoDevice(deviceType) &&
     !(deviceType === "pad" && layout.usesSplitView) &&
     sidebarTabs !== "picker" &&
-    !floatingTabs ? (
+    (!floatingTabs || deviceType === "phone") ? (
       <Toolbar.Button
+        identifier="workspace-compose"
         accessibilityLabel={compose.label}
         icon="square.and.pencil"
         onPress={compose.onPress}

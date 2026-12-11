@@ -13,6 +13,7 @@ import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
+import { useDeviceType } from "../../../native/native-layout-metrics";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -63,9 +64,13 @@ export function WorkspaceTabToolbarButtons() {
 export function useSectionHeaderCompose() {
   const sidebarTabs = useSidebarWorkspaceTabs();
   const floatingTabs = useFloatingWorkspaceTabs();
+  const deviceType = useDeviceType();
   const compose = useWorkspaceCompose();
   const activeNewTask = useActiveNewTask();
-  return compose !== null && sidebarTabs !== "picker" && !floatingTabs && activeNewTask === null
+  return compose !== null &&
+    sidebarTabs !== "picker" &&
+    (!floatingTabs || deviceType === "phone") &&
+    activeNewTask === null
     ? compose
     : null;
 }
