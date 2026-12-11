@@ -137,6 +137,17 @@ jobs:
             channel=preview
           fi
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - name: Reject Stable versions that are already superseded
+        if: steps.release_config.outputs.channel == 'stable' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
+        with:
+          script: |
+            const { assertStableVersionAdvances } = require('./.github/scripts/kode-release.cjs');
+            const tags = await github.paginate(github.rest.repos.listReleases, { ...context.repo, per_page: 100 },
+              response => response.data.filter(release => !release.draft).map(release => release.tag_name));
+            assertStableVersionAdvances(process.env.RELEASE_VERSION, tags);
       - name: Build version-matched bundles
         env:
           VERSION: ${{ steps.release_version.outputs.version }}
@@ -254,8 +265,18 @@ jobs:
       launch_check: ${{ matrix.platform == 'mac' && matrix.arch == 'arm64' || matrix.platform == 'linux' && matrix.arch == 'x64' }}
       verify_runner: ${{ matrix.verify_runner }}
 
+  verify_ci:
+    needs: bundle
+    if: needs.bundle.outputs.publish == 'true' && needs.bundle.outputs.release_channel == 'stable'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/ci.yml
+
   collect:
-    needs: [changes, bundle, desktop]
+    needs: [changes, bundle, desktop, verify_ci]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.desktop.result == 'success' && (needs.bundle.outputs.release_channel != 'stable' || needs.bundle.outputs.publish != 'true' || needs.verify_ci.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read

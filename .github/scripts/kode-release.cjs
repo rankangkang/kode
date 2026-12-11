@@ -38,6 +38,16 @@ function compareStableVersions(left, right) {
   return 0;
 }
 
+function assertStableVersionAdvances(version, publishedTags) {
+  if (!STABLE_VERSION.test(version)) throw new Error(`Invalid Stable version: ${version}.`);
+  for (const tag of publishedTags) {
+    const published = tag.startsWith("v") ? tag.slice(1) : "";
+    if (STABLE_VERSION.test(published) && compareStableVersions(version, published) <= 0) {
+      throw new Error(`Stable ${version} must be newer than published ${tag}.`);
+    }
+  }
+}
+
 async function writebackKodeReleaseVersion({ github, context, core, version }) {
   if (!STABLE_VERSION.test(version))
     throw new Error("Only Stable versions can be written to main.");
@@ -106,4 +116,8 @@ async function writebackKodeReleaseVersion({ github, context, core, version }) {
   throw new Error("main kept advancing; rerun the failed version writeback job.");
 }
 
-module.exports = { resolveKodeReleaseSource, writebackKodeReleaseVersion };
+module.exports = {
+  assertStableVersionAdvances,
+  resolveKodeReleaseSource,
+  writebackKodeReleaseVersion,
+};

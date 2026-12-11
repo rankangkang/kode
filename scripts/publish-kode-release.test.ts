@@ -9,6 +9,57 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as Schema from "effect/Schema";
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode release publication", () => {
+  it("refuses an older Stable before reserving its tag or promoting its draft, even if another release appeared during upload", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kode-release-order-"));
+    try {
+      NodeFS.writeFileSync(
+        NodePath.join(root, "gh"),
+        `#!/bin/sh
+printf '%s\\n' "$*" >> "$FIXTURE/calls"
+case "$1 $2" in
+  "release view") cat "$FIXTURE/draft" 2>/dev/null ;;
+  "api --paginate")
+    if [ "$LATE_RELEASE" != 1 ] || [ -f "$FIXTURE/uploaded" ]; then printf 'v1.2.10\\n'; fi ;;
+  "api repos/fixture/kode/git/ref/"*) exit 1 ;;
+  "api --method") exit 0 ;;
+  "release create") printf 'true' > "$FIXTURE/draft" ;;
+  "release upload") touch "$FIXTURE/uploaded" ;;
+  "release edit") printf 'false' > "$FIXTURE/draft" ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      for (const late of [false, true]) {
+        NodeFS.writeFileSync(NodePath.join(root, "calls"), "");
+        const result = NodeChildProcess.spawnSync(
+          "bash",
+          [NodePath.join(import.meta.dirname, "publish-kode-release.sh"), "fixture"],
+          {
+            env: {
+              ...process.env,
+              PATH: `${root}:${process.env.PATH}`,
+              FIXTURE: root,
+              GITHUB_REPOSITORY: "fixture/kode",
+              VERSION: "1.2.9",
+              REF: "main-commit",
+              RELEASE_CHANNEL: "stable",
+              LATE_RELEASE: late ? "1" : "0",
+            },
+            encoding: "utf8",
+          },
+        );
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("must be newer");
+        const calls = NodeFS.readFileSync(NodePath.join(root, "calls"), "utf8");
+        expect(calls).not.toContain("release edit");
+        expect(calls.includes("release upload")).toBe(late);
+      }
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("uses the version's real release channel and refuses to publish arbitrary local versions", () => {
     const workflow = Schema.decodeSync(
       fromYaml(
@@ -89,6 +140,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode release p
 printf '%s\\n' "$*" >> "$FIXTURE/calls"
 case "$1 $2" in
   "release view") cat "$FIXTURE/draft" ;;
+  "api --paginate") exit 0 ;;
   "api repos/fixture/kode/commits/"*) cat "$FIXTURE/tag-commit" ;;
   "api repos/"*)
     if [ -f "$FIXTURE/tag" ]; then cat "$FIXTURE/tag"; else
