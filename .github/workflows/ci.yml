@@ -354,6 +354,22 @@ jobs:
           test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/apt-status")"
 
+      - name: Resolve editor browser version
+        id: editor_browser
+        if: needs.changes.outputs.test_packages == '' || contains(needs.changes.outputs.test_packages, 'kode-editor')
+        run: echo "version=$(node -p "require('./plugins/editor/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache editor Chromium
+        if: steps.editor_browser.outputs.version != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.editor_browser.outputs.version }}
+
+      - name: Install editor browser and system dependencies
+        if: steps.editor_browser.outputs.version != ''
+        run: node plugins/editor/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+
       # `changes` lists the affected packages, or nothing when all of them are.
       - name: Test
         env:
