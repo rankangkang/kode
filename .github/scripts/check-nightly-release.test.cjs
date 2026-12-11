@@ -5,6 +5,7 @@ const {
   assertReleaseSource,
   shouldReleaseNightly,
 } = require("./check-nightly-release.cjs");
+const { resolveKodeReleaseSource } = require("./kode-release.cjs");
 
 const now = Date.parse("2026-09-05T12:00:00Z");
 const hour = 60 * 60 * 1000;
@@ -66,6 +67,45 @@ for (const comparisonStatus of ["behind", "diverged"]) {
     );
   });
 }
+
+test("Kode Stable tags build their exact commit, including annotated tags, only from main history", async () => {
+  for (const sha of ["release-commit", "annotation-object"]) {
+    const { options, calls } = releaseSourceFixture({
+      eventName: "push",
+      ref: "refs/tags/v1.2.3",
+      sha,
+    });
+    options.github.rest.repos.getCommit = async ({ ref }) => {
+      assert.ok([options.context.ref, sha].includes(ref));
+      return { data: { sha: "release-commit" } };
+    };
+    assert.deepEqual(await resolveKodeReleaseSource(options), {
+      sha: "release-commit",
+      version: "1.2.3",
+    });
+    assert.equal(calls[0].basehead, "release-commit...main");
+    options.github.rest.repos.compareCommitsWithBasehead = async () => ({
+      data: { status: "diverged" },
+    });
+    await assert.rejects(resolveKodeReleaseSource(options), /not contained in main/);
+    options.github.rest.repos.getCommit = async ({ ref }) => ({
+      data: { sha: ref === sha ? "release-commit" : "moved-commit" },
+    });
+    await assert.rejects(resolveKodeReleaseSource(options), /tag moved/);
+  }
+});
+
+test("Kode Stable tags reject malformed versions and tag rewrites before using credentials", async () => {
+  for (const tag of ["v01.2.3", "v1.2.3-nightly.20261211.1", "v1.2.3;exit", "other"]) {
+    const { options } = releaseSourceFixture({ eventName: "push", ref: `refs/tags/${tag}` });
+    await assert.rejects(resolveKodeReleaseSource(options), /must use vX.Y.Z/);
+  }
+  for (const flag of ["deleted", "forced"]) {
+    const { options } = releaseSourceFixture({ eventName: "push", ref: "refs/tags/v1.2.3" });
+    options.context.payload[flag] = true;
+    await assert.rejects(resolveKodeReleaseSource(options), /not moved or deleted/);
+  }
+});
 
 // `pages` holds the GraphQL release pages; `releases` is shorthand for one page.
 function fixture({ releases = [nightly(7)], pages = [releases], comparisonStatus = "ahead" } = {}) {

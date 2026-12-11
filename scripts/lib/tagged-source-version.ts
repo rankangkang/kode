@@ -32,8 +32,8 @@ export function resolveTaggedSourceVersion(repoRoot: string, manifestVersion: st
 
 /**
  * Resolves the upstream T3 Code version this Kode build is based on.
- * Source manifests keep upstream's version so merges stay conflict-free; release scripts record it
- * in `t3codeUpstreamVersion` before overwriting `version` with Kode's release version.
+ * Release builds and Stable version writebacks retain `t3codeUpstreamVersion` before replacing
+ * the source version with Kode's own version.
  */
 export function resolveUpstreamT3Version(
   manifest: { readonly version: string; readonly t3codeUpstreamVersion?: string | undefined },

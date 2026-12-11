@@ -5,6 +5,7 @@ const { test } = require("node:test");
 
 const { setMobileVersion } = require("./set-mobile-version.cjs");
 const { RELEASE_PACKAGE_FILES, setReleaseVersion } = require("./set-release-version.cjs");
+const { writebackKodeReleaseVersion } = require("./kode-release.cjs");
 
 const read = (path) => readFileSync(join(__dirname, "..", path), "utf8");
 
@@ -92,6 +93,127 @@ test("the release version bump is pushed by a job that installs nothing, with a 
   assert.match(mint, /^\s+permission-contents: write$/m);
   assert.ok(!runsProjectCode(finalize), "finalize holds a write token and runs code");
   assert.match(finalize, /run: node \.github\/scripts\/set-release-version\.cjs /);
+});
+
+test("Kode version writeback runs only after a published Stable, without dependencies or signing secrets", () => {
+  const { writeback } = jobs("workflows/kode-release.yml");
+  assert.match(writeback, /^ {4}needs: \[bundle, collect\]$/m);
+  assert.match(
+    writeback,
+    /if: needs\.bundle\.outputs\.publish == 'true' && needs\.bundle\.outputs\.release_channel == 'stable'/,
+  );
+  assert.match(writeback, /contents: write/);
+  assert.doesNotMatch(writeback, /secrets\.|create-github-app-token|persist-credentials: true/);
+  assert.ok(!runsProjectCode(writeback), "writeback installs no dependency code");
+});
+
+test("Kode version writeback preserves concurrent main changes, upstream identity, and newer versions", async () => {
+  const manifests = Object.fromEntries(
+    RELEASE_PACKAGE_FILES.map((path, index) => [
+      path,
+      `${JSON.stringify(
+        {
+          name: path,
+          version: "0.1.15",
+          ...(index === 0 ? { t3codeUpstreamVersion: "0.1.12" } : {}),
+          scripts: { test: "keep" },
+        },
+        null,
+        2,
+      )}\n`,
+    ]),
+  );
+  const snapshots = new Map([["main-original", manifests]]);
+  let head = "main-original";
+  let pendingTree;
+  let pendingCommit;
+  let creates = 0;
+  let race = true;
+  let blocked = false;
+  const options = {
+    version: "0.1.16",
+    context: {
+      repo: { owner: "fixture", repo: "kode" },
+      payload: { repository: { default_branch: "main" } },
+    },
+    core: { info() {} },
+    github: {
+      rest: {
+        repos: {
+          async getCommit({ ref }) {
+            assert.equal(ref, "main");
+            return { data: { sha: head, commit: { tree: { sha: head } } } };
+          },
+          async getContent({ path, ref }) {
+            return {
+              data: {
+                type: "file",
+                encoding: "base64",
+                content: Buffer.from(snapshots.get(ref)[path]).toString("base64"),
+              },
+            };
+          },
+        },
+        git: {
+          async createTree({ base_tree, tree }) {
+            assert.deepEqual(
+              tree.map(({ path }) => path),
+              RELEASE_PACKAGE_FILES,
+            );
+            pendingTree = {
+              ...snapshots.get(base_tree),
+              ...Object.fromEntries(tree.map(({ path, content }) => [path, content])),
+            };
+            return { data: { sha: "new-tree" } };
+          },
+          async createCommit({ parents }) {
+            creates++;
+            pendingCommit = { parent: parents[0], tree: pendingTree };
+            return { data: { sha: `writeback-${creates}` } };
+          },
+          async updateRef({ ref, force, sha }) {
+            assert.deepEqual({ ref, force }, { ref: "heads/main", force: false });
+            if (race) {
+              race = false;
+              const changed = JSON.parse(manifests[RELEASE_PACKAGE_FILES[0]]);
+              changed.scripts.test = "concurrent-edit";
+              head = "main-advanced";
+              snapshots.set(head, {
+                ...manifests,
+                [RELEASE_PACKAGE_FILES[0]]: `${JSON.stringify(changed, null, 2)}\n`,
+                "docs/new.md": "concurrent documentation",
+              });
+            }
+            if (pendingCommit.parent !== head || blocked)
+              throw Object.assign(new Error("rejected"), { status: 422 });
+            snapshots.set(sha, pendingCommit.tree);
+            head = sha;
+          },
+        },
+      },
+    },
+  };
+  await writebackKodeReleaseVersion(options);
+  assert.equal(creates, 2);
+  assert.equal(pendingCommit.parent, "main-advanced");
+  const result = snapshots.get(head);
+  assert.equal(result["docs/new.md"], "concurrent documentation");
+  assert.equal(JSON.parse(result[RELEASE_PACKAGE_FILES[0]]).scripts.test, "concurrent-edit");
+  for (const [index, path] of RELEASE_PACKAGE_FILES.entries()) {
+    const manifest = JSON.parse(result[path]);
+    assert.equal(manifest.version, "0.1.16");
+    assert.equal(manifest.t3codeUpstreamVersion, index === 0 ? "0.1.12" : "0.1.15");
+  }
+  await writebackKodeReleaseVersion(options);
+  await writebackKodeReleaseVersion({ ...options, version: "0.1.9" });
+  assert.equal(creates, 2, "a rerun or an older release creates no extra commit");
+  blocked = true;
+  await assert.rejects(writebackKodeReleaseVersion({ ...options, version: "0.1.17" }), /rejected/);
+  assert.equal(head, "writeback-2", "a protected main is never overwritten");
+  await assert.rejects(
+    writebackKodeReleaseVersion({ ...options, version: "0.1.17-nightly.20261211.1" }),
+    /Only Stable/,
+  );
 });
 
 const forkPreview = jobs("workflows/mobile-eas-preview-fork.yml");
