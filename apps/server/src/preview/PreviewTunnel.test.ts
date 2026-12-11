@@ -231,6 +231,17 @@ it.effect("carries multiplexed HTTP/2 responses intact through one tunnel", () =
       ),
       (session) => Effect.sync(() => session.destroy()),
     );
+    yield* Effect.promise(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const failed = (error: Error) => reject(error);
+          session.once("error", failed);
+          session.once("remoteSettings", () => {
+            session.off("error", failed);
+            resolve();
+          });
+        }),
+    );
     const responses = yield* Effect.promise(() =>
       Promise.all(
         Array.from(
