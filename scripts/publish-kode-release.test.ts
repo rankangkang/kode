@@ -74,9 +74,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode release p
     }
   });
 
-  it.each(["stable", "nightly"])(
-    "resumes a failed %s draft without changing its reserved commit or overwriting a published release",
-    (channel) => {
+  it.each([
+    ["stable", false],
+    ["stable", true],
+    ["nightly", false],
+  ] as const)(
+    "resumes a failed %s draft (annotated tag: %s) without changing its reserved commit or overwriting a published release",
+    (channel, annotated) => {
       const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kode-release-test-"));
       try {
         NodeFS.writeFileSync(
@@ -85,12 +89,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Kode release p
 printf '%s\\n' "$*" >> "$FIXTURE/calls"
 case "$1 $2" in
   "release view") cat "$FIXTURE/draft" ;;
+  "api repos/fixture/kode/commits/"*) cat "$FIXTURE/tag-commit" ;;
   "api repos/"*)
     if [ -f "$FIXTURE/tag" ]; then cat "$FIXTURE/tag"; else
       printf '{"message":"Not Found","status":"404"}\\n'
       exit 1
     fi ;;
-  "api --method") printf '%s\\n' "$REF" > "$FIXTURE/tag" ;;
+  "api --method")
+    printf '%s\\n' "$REF" > "$FIXTURE/tag"
+    printf '%s\\n' "$REF" > "$FIXTURE/tag-commit" ;;
   "release create") printf 'true\\n' > "$FIXTURE/draft" ;;
   "release upload") [ "$FAIL_UPLOAD" != 1 ] ;;
   "release edit") printf 'false\\n' > "$FIXTURE/draft" ;;
@@ -99,6 +106,10 @@ esac
 `,
           { mode: 0o755 },
         );
+        if (annotated) {
+          NodeFS.writeFileSync(NodePath.join(root, "tag"), "annotation-object");
+          NodeFS.writeFileSync(NodePath.join(root, "tag-commit"), "commit-one");
+        }
         const run = (ref: string, failUpload = false) =>
           NodeChildProcess.spawnSync(
             "bash",
@@ -126,7 +137,9 @@ esac
         expect(retry.status, retry.stderr).toBe(0);
         expect(run("commit-one").stderr).toContain("already published");
         const calls = NodeFS.readFileSync(NodePath.join(root, "calls"), "utf8").split("\n");
-        expect(calls.filter((line) => line.startsWith("api --method POST"))).toHaveLength(1);
+        expect(calls.filter((line) => line.startsWith("api --method POST"))).toHaveLength(
+          annotated ? 0 : 1,
+        );
         expect(calls.filter((line) => line.startsWith("release create "))).toHaveLength(1);
         expect(calls.filter((line) => line.startsWith("release upload "))).toHaveLength(2);
         expect(calls.filter((line) => line.startsWith("release edit "))).toHaveLength(1);
