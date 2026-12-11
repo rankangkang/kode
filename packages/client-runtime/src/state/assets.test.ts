@@ -26,6 +26,7 @@ import { resolveMediaSource } from "../mediaSource.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import {
   ASSET_URL_MAX_IN_FLIGHT,
+  resolveAssetUrl,
   createAssetEnvironmentAtoms,
   makeRevisionedAssetUrlFamily,
 } from "./assets.ts";
@@ -141,6 +142,33 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
       }
     },
   };
+});
+
+describe("asset URLs behind a Connect relay", () => {
+  it.each([
+    [
+      "https://host.test",
+      "/api/assets/token/image.png",
+      "https://host.test/api/assets/token/image.png",
+    ],
+    [
+      "https://relay.test/e/binding",
+      "/api/assets/token/a%20b.png?download=1",
+      "https://relay.test/e/binding/api/assets/token/a%20b.png?download=1",
+    ],
+    [
+      "https://relay.test/e/binding/",
+      "/api/assets/token/image.png",
+      "https://relay.test/e/binding/api/assets/token/image.png",
+    ],
+    [
+      "https://relay.test/e/binding",
+      "https://local.test/api/assets/token/image.png",
+      "https://local.test/api/assets/token/image.png",
+    ],
+  ])("resolves %s and %s without losing the host route", (base, path, expected) => {
+    expect(resolveAssetUrl(base, path)).toBe(expected);
+  });
 });
 
 describe("asset URL requests", () => {

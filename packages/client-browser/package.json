@@ -1,0 +1,21 @@
+{
+  "name": "@t3tools/client-browser",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./storage": "./src/storage.ts",
+    "./dpop": "./src/dpop.ts",
+    "./metadata": "./src/metadata.ts",
+    "./lifecycle": "./src/lifecycle.ts"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@t3tools/client-runtime": "workspace:*",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "workspace:*",
+    "effect": "catalog:",
+    "gt-i18n": "2.0.0-samsara.15"
+  }
+}
