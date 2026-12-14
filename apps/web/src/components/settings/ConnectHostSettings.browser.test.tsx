@@ -202,17 +202,41 @@ it("requires explicit confirmation before trusting an account on the current bin
       config={{ settings: DEFAULT_SERVER_SETTINGS }}
     />,
   );
-  const trust = page.getByRole("button", { name: "Trust account" });
+  const access = page.getByRole("button", { name: "Host approval" });
+  await userEvent.click(access);
+  const trust = page.getByRole("radio", { name: "Trust account" });
   await userEvent.click(trust);
+  await expect.element(page.getByRole("dialog").getByText("fixture-owner")).toBeVisible();
   await expect
     .element(page.getByText("Any device signed in to this account can connect without approval."))
     .toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
   expect(commands.setDevicePolicy).not.toHaveBeenCalled();
+  await userEvent.click(access);
+  await expect.element(page.getByRole("radio", { name: "Host approval" })).toBeChecked();
   await userEvent.click(trust);
   await userEvent.click(page.getByRole("button", { name: "Confirm", exact: true }));
   expect(commands.setDevicePolicy).toHaveBeenCalledWith({
     environmentId: linkedId,
     input: { bindingId: "fixture-binding", policy: "account" },
   });
+});
+
+it("keeps a host linked when the unlink confirmation is cancelled", async () => {
+  vi.clearAllMocks();
+  permission.ssh = false;
+  permission.administrative = true;
+  await using _screen = await render(
+    <ConnectHostSettings
+      environmentId={EnvironmentId.make("linked-host")}
+      label="Fixture Mac"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />,
+  );
+  await userEvent.click(page.getByRole("button", { name: "More actions for Fixture Mac" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Unlink host" }));
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog.getByText(/connect.example.test/)).toBeVisible();
+  await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(commands.unlink).not.toHaveBeenCalled();
 });
