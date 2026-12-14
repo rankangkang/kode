@@ -4,23 +4,15 @@ import { Button } from "@t3tools/client-ui/button";
 import type { ComposerDraft } from "./drafts";
 
 export function AttachmentPicker({
-  expanded = false,
   disabled,
   attach,
 }: {
-  expanded?: boolean;
   disabled: boolean;
   attach: (files: File[]) => void;
 }) {
   const gt = useGT();
   return (
-    <label
-      className={
-        expanded
-          ? "relative col-start-1 row-start-2 flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full text-foreground-muted hover:bg-row-hover focus-within:ring-2 focus-within:ring-focus has-disabled:opacity-45"
-          : "relative col-start-1 row-start-1 flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full text-foreground-muted hover:bg-row-hover focus-within:ring-2 focus-within:ring-focus has-disabled:opacity-45"
-      }
-    >
+    <label className="relative flex size-11 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full text-foreground-muted hover:bg-row-hover focus-within:ring-2 focus-within:ring-focus has-disabled:opacity-45">
       <Plus aria-hidden className="size-5" />
       <span className="sr-only">
         <T>Add attachment</T>

@@ -11,7 +11,7 @@ import {
 import { relativeTime } from "@t3tools/client-runtime/state/thread-list";
 import { AttachmentPicker, AttachmentStrip } from "./AttachmentPicker";
 import { CopyButton } from "./CopyButton";
-import { ModelPicker } from "./ModelPicker";
+import { ModelPicker, ModelIcon, modelSummary } from "./ModelPicker";
 import {
   buildModelOptions,
   serverConfigForCwd,
@@ -27,8 +27,6 @@ import {
   finishDraftSend,
   retainDraftScopes,
 } from "./drafts";
-import { ProviderPackageIcon } from "@t3tools/client-ui/provider-icon";
-import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { Button } from "@t3tools/client-ui/button";
 import { Input } from "@t3tools/client-ui/input";
 import {
@@ -41,6 +39,8 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Folder,
@@ -49,6 +49,7 @@ import {
   Monitor,
   MoreHorizontal,
   Plus,
+  Server,
   SquarePen,
   X,
 } from "lucide-react";
@@ -169,18 +170,20 @@ export function App({
   return (
     <main className="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] min-h-0 flex-col overflow-hidden">
       {!selectedHost && (
-        <header className="flex h-16 shrink-0 items-center justify-between px-5 pt-[env(safe-area-inset-top)]">
-          <h1 className="text-title font-semibold">
-            <T>Connect</T>
+        <header className="mx-auto flex w-full max-w-2xl shrink-0 items-center justify-between gap-3 px-4 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-3 sm:pt-12 sm:pb-5">
+          <h1 className="flex items-center gap-3 text-title font-semibold tracking-tight">
+            <img src="/icon.png" alt="" width={40} height={40} />
+            <T>Kode Connect</T>
           </h1>
           <Button
-            variant="ghost"
-            size="icon-xl"
+            variant="outline"
+            size="lg"
             aria-label={gt`Add service`}
             onClick={() => setAdding(true)}
             disabled={!available}
           >
             <Plus />
+            <span className="max-sm:hidden">{gt`Add service`}</span>
           </Button>
         </header>
       )}
@@ -216,27 +219,23 @@ export function App({
         />
       ) : (
         <section className="mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-y-auto px-4 py-4">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="px-2 text-footnote font-medium text-foreground-muted">
-              <T>Connect services</T>
-            </h2>
-          </div>
-          {hostedHere && (
-            <p className="mb-4 px-2 text-caption text-foreground-muted">
-              <a href="/onboarding" className="underline underline-offset-4">
-                <T>Installation and setup guide</T>
-              </a>
-            </p>
-          )}
+          <h2 className="mb-3 px-1 text-footnote font-medium text-foreground-muted">
+            <T>Connect services</T>
+          </h2>
           <ErrorLine>{initialLogin.error}</ErrorLine>
           {available && needsHostedService && (
-            <section className="mb-6 space-y-3 rounded-(--mobile-group-radius) bg-grouped-card p-4">
-              <h2 className="text-headline font-medium">{new URL(defaultService).hostname}</h2>
-              <p className="text-footnote text-foreground-muted">
-                <T>Sign in to access your shared computers.</T>
-              </p>
+            <section className="mb-4 flex flex-col gap-4 rounded-(--mobile-group-radius) bg-grouped-card p-5 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <Server aria-hidden className="size-5 shrink-0 text-icon max-sm:hidden" />
+                <div className="min-w-0 space-y-1">
+                  <h3 className="font-medium wrap-anywhere">{new URL(defaultService).hostname}</h3>
+                  <p className="text-footnote text-foreground-muted">
+                    <T>Sign in to access your shared computers.</T>
+                  </p>
+                </div>
+              </div>
               <Button
-                size="sm-touch"
+                size="xl"
                 disabled={initialLogin.busy}
                 onClick={() =>
                   void initialLogin.act(async () => {
@@ -287,6 +286,15 @@ export function App({
                 </Button>
               </div>
             )}
+          {hostedHere && (
+            <a
+              href="/onboarding"
+              className="inline-flex min-h-11 items-center gap-2 px-1 text-footnote text-foreground-muted hover:text-foreground"
+            >
+              <BookOpen aria-hidden className="size-4" />
+              <T>Installation and setup guide</T>
+            </a>
+          )}
         </section>
       )}
       {adding && <AddService initialAddress={defaultService} close={() => setAdding(false)} />}
@@ -1209,15 +1217,20 @@ function Workspace({
               <p className="text-footnote text-foreground-muted">
                 <T>Model for new tasks</T>
               </p>
-              <Button
-                variant="secondary"
-                size="sm-touch"
-                disabled={!selectedModel || a.busy}
-                onClick={() => setChoosingNewModel(true)}
-              >
-                {selectedModelLabel ?? <T>No available models</T>}
-                <ChevronRight />
-              </Button>
+              <div className="grid w-fit max-w-full grid-cols-1">
+                <Button
+                  variant="secondary"
+                  size="sm-touch"
+                  aria-haspopup="dialog"
+                  disabled={!selectedModel || a.busy}
+                  onClick={() => setChoosingNewModel(true)}
+                >
+                  <span className="truncate">
+                    {selectedModelLabel ?? <T>No available models</T>}
+                  </span>
+                  <ChevronRight />
+                </Button>
+              </div>
             </div>
             {project && access && sessionGrantsScope(access, AuthSourceControlWriteScope) && (
               <WorktreePicker
@@ -1372,7 +1385,6 @@ function Chat({
       text,
       revision: draft.revision + 1,
     }));
-  const [composerFocused, setComposerFocused] = useState(false);
   const [editing, setEditing] = useState<{ id: QueuedThreadRun["run"]["id"]; text: string } | null>(
     null,
   );
@@ -1429,12 +1441,9 @@ function Chat({
       model.selection.model === currentSelection?.model,
   );
 
-  const composerExpanded =
-    composerFocused || modelMenuOpen || text.length > 0 || attachments.length > 0;
   const provider = modelConfig?.providers.find(
     (provider) => provider.instanceId === currentSelection?.instanceId,
   );
-  const providerIcon = provider ? providerClients.get(provider.driver)?.icon : undefined;
   const queue = projection ? deriveThreadQueueWorkflowState(projection) : null;
   const running = queue?.activeRun != null;
   const activeEdit =
@@ -1900,9 +1909,6 @@ function Chat({
             }
           }}
           className="overflow-hidden rounded-[27px] border border-composer-border bg-composer-surface p-1 shadow-[0_6px_28px_var(--mobile-drawer-shadow)]"
-          onBlurCapture={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setComposerFocused(false);
-          }}
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
@@ -1913,152 +1919,123 @@ function Chat({
             disabled={action.busy}
             remove={(id) => setAttachments((items) => items.filter((item) => item.id !== id))}
           />
-          <div className="grid grid-cols-[44px_minmax(0,1fr)_auto_auto] items-end gap-1">
-            <textarea
-              ref={editor}
-              onFocus={() => setComposerFocused(true)}
-              className={
-                composerExpanded
-                  ? "col-span-4 col-start-1 row-start-1 block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 pt-2 pb-1 text-base leading-relaxed outline-none placeholder:text-foreground-muted"
-                  : "col-start-2 row-start-1 block h-11 min-w-0 w-full resize-none bg-transparent py-2 text-base leading-relaxed outline-none placeholder:text-foreground-muted"
+          <textarea
+            ref={editor}
+            className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 pt-2 pb-1 text-base leading-relaxed outline-none placeholder:text-foreground-muted"
+            aria-label={gt`Message`}
+            onPaste={(event) => {
+              if (event.clipboardData.files.length) {
+                event.preventDefault();
+                attach(Array.from(event.clipboardData.files));
               }
-              aria-label={gt`Message`}
-              onPaste={(event) => {
-                if (event.clipboardData.files.length) {
-                  event.preventDefault();
-                  attach(Array.from(event.clipboardData.files));
-                }
-              }}
-              placeholder={gt`Message your agent…`}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                e.target.style.height = "auto";
-                e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
-              }}
-              disabled={!mayOperate}
-              rows={1}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  (e.metaKey ||
-                    e.ctrlKey ||
-                    (!e.shiftKey && (text === "/plan" || text === "/model"))) &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  void submit();
-                }
-              }}
-            />
-            <div className="contents">
-              <AttachmentPicker
-                expanded={composerExpanded}
-                disabled={action.busy || !mayOperate}
-                attach={attach}
-              />
-              <div
-                className={
-                  composerExpanded
-                    ? "col-span-2 col-start-2 row-start-2 min-w-0 self-center"
-                    : "col-start-3 row-start-1 min-w-0 self-center"
-                }
+            }}
+            placeholder={gt`Message your agent…`}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              e.target.style.height = "auto";
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+            }}
+            disabled={!mayOperate}
+            rows={1}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                (e.metaKey ||
+                  e.ctrlKey ||
+                  (!e.shiftKey && (text === "/plan" || text === "/model"))) &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+          />
+          <div className="flex items-center gap-1">
+            <AttachmentPicker disabled={action.busy || !mayOperate} attach={attach} />
+            <div className="mr-auto grid min-w-0 grid-cols-1">
+              <Button
+                variant="ghost"
+                size="sm-touch"
+                aria-label={gt`Model and reasoning settings`}
+                aria-haspopup="dialog"
+                disabled={!mayOperate || !thread || action.busy || running}
+                onClick={() => setModelMenuOpen(true)}
               >
+                <ModelIcon driver={provider?.driver} />
+                <span className="max-w-72 truncate">
+                  {currentModel ? modelSummary(currentModel, text) : currentSelection?.model}
+                </span>
+                <ChevronDown aria-hidden className="size-3.5" />
+              </Button>
+            </div>
+            <div className="flex shrink-0 gap-1">
+              {mayOperate && !action.busy && !running && !hasSendableContent && (
+                <Dictation
+                  append={(words) => {
+                    const draft = readDraft(draftAuthority, threadId);
+                    setText(draft.text + words);
+                    editor.current?.focus();
+                  }}
+                />
+              )}
+              {queue?.canPromoteToSteer && running && hasSendableContent && (
                 <Button
+                  type="button"
+                  size="icon-xl"
                   variant="ghost"
-                  size={composerExpanded ? "sm-touch" : "icon-xl"}
-                  aria-label={gt`Model and reasoning settings`}
-                  disabled={!mayOperate || !thread || action.busy || running}
-                  onClick={() => setModelMenuOpen(true)}
+                  title={gt`Steer now`}
+                  aria-label={gt`Steer now`}
+                  disabled={!mayOperate || action.busy || showStop}
+                  onClick={() => void submit(true)}
                 >
-                  {providerIcon ? (
-                    <ProviderPackageIcon icon={providerIcon} aria-hidden className="size-5" />
-                  ) : (
-                    <MoreHorizontal />
-                  )}
-                  {composerExpanded && (
-                    <span className="max-w-40 truncate">
-                      {currentModel?.label ?? currentSelection?.model}
-                    </span>
-                  )}
+                  <CornerUpRight />
                 </Button>
-              </div>
-              <div
-                className={
-                  composerExpanded
-                    ? "col-start-4 row-start-2 flex gap-1"
-                    : "col-start-4 row-start-1 flex gap-1"
-                }
-              >
-                {mayOperate && !action.busy && !running && !hasSendableContent && (
-                  <Dictation
-                    append={(words) => {
-                      const draft = readDraft(draftAuthority, threadId);
-                      setText(draft.text + words);
-                      editor.current?.focus();
-                    }}
-                  />
-                )}
-                {queue?.canPromoteToSteer && running && hasSendableContent && (
-                  <Button
-                    type="button"
-                    size="icon-xl"
-                    variant="ghost"
-                    title={gt`Steer now`}
-                    aria-label={gt`Steer now`}
-                    disabled={!mayOperate || action.busy || showStop}
-                    onClick={() => void submit(true)}
+              )}
+              {(!showStop || hasSendableContent) && (
+                <Button
+                  type="submit"
+                  size="icon-xl"
+                  aria-label={running ? gt`Queue` : gt`Send`}
+                  disabled={
+                    !mayOperate ||
+                    !thread ||
+                    action.busy ||
+                    !hasSendableContent ||
+                    stopPhase === "landed"
+                  }
+                >
+                  <ArrowUp />
+                </Button>
+              )}
+              {showStop && (
+                <Button
+                  variant="destructive"
+                  size="icon-xl"
+                  aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
+                  title={stopPhase === "pending" ? gt`Stopping…` : gt`Stop generation`}
+                  disabled={!mayOperate || action.busy || stopPhase === "pending"}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setStopPhase("pending");
+                    void action
+                      .act(() => run(threads.interruptTurn, { environmentId, input: { threadId } }))
+                      .then((ok) => {
+                        if (!ok) setStopPhase(null);
+                      });
+                  }}
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 12 12"
+                    fill="currentColor"
+                    aria-hidden="true"
                   >
-                    <CornerUpRight />
-                  </Button>
-                )}
-                {(!showStop || hasSendableContent) && (
-                  <Button
-                    type="submit"
-                    size="icon-xl"
-                    aria-label={running ? gt`Queue` : gt`Send`}
-                    disabled={
-                      !mayOperate ||
-                      !thread ||
-                      action.busy ||
-                      !hasSendableContent ||
-                      stopPhase === "landed"
-                    }
-                  >
-                    <ArrowUp />
-                  </Button>
-                )}
-                {showStop && (
-                  <Button
-                    variant="destructive"
-                    size="icon-xl"
-                    aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
-                    title={stopPhase === "pending" ? gt`Stopping…` : gt`Stop generation`}
-                    disabled={!mayOperate || action.busy || stopPhase === "pending"}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setStopPhase("pending");
-                      void action
-                        .act(() =>
-                          run(threads.interruptTurn, { environmentId, input: { threadId } }),
-                        )
-                        .then((ok) => {
-                          if (!ok) setStopPhase(null);
-                        });
-                    }}
-                  >
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 12 12"
-                      fill="currentColor"
-                      aria-hidden="true"
-                    >
-                      <rect x="2" y="2" width="8" height="8" rx="1.5" />
-                    </svg>
-                  </Button>
-                )}
-              </div>
+                    <rect x="2" y="2" width="8" height="8" rx="1.5" />
+                  </svg>
+                </Button>
+              )}
             </div>
           </div>
         </form>

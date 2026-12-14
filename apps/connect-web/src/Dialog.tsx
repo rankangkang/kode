@@ -12,6 +12,7 @@ export function Dialog({
   className,
   actions,
   fullScreen = false,
+  panels = false,
 }: {
   children: ReactNode;
   close: () => void;
@@ -19,6 +20,7 @@ export function Dialog({
   className?: string;
   actions?: ReactNode;
   fullScreen?: boolean;
+  panels?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -56,10 +58,13 @@ export function Dialog({
           close();
       }}
     >
-      <div ref={setContainer} className={fullScreen ? "relative flex h-full flex-col" : "relative"}>
+      <div
+        ref={setContainer}
+        className={fullScreen || panels ? "relative flex h-full flex-col" : "relative"}
+      >
         <PortalContainerContext value={container ?? undefined}>
-          <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-border md:hidden" />
-          <header className="flex min-h-16 items-center gap-3 px-5 pt-[env(safe-area-inset-top)]">
+          <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border md:hidden" />
+          <header className="flex min-h-16 shrink-0 items-center gap-3 px-5 pt-[env(safe-area-inset-top)]">
             {actions && (
               <Button variant="ghost" size="icon-xl" aria-label={gt`Cancel`} onClick={close}>
                 <X />
@@ -82,9 +87,11 @@ export function Dialog({
           </header>
           <div
             className={
-              fullScreen
-                ? "min-h-0 flex-1 overflow-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))]"
-                : "max-h-[calc(min(90dvh,var(--app-height,90dvh))-76px)] overflow-y-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))]"
+              panels
+                ? "flex min-h-0 flex-1 flex-col"
+                : fullScreen
+                  ? "min-h-0 flex-1 overflow-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))]"
+                  : "max-h-[calc(min(90dvh,var(--app-height,90dvh))-76px)] overflow-y-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))]"
             }
           >
             {children}

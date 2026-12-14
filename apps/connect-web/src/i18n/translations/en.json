@@ -5976,7 +5976,6 @@
   "e7bc4bcbd3a22324": "Stop generation",
   "5274e0fdc6fa45c5": "Stopping…",
   "727f39ad7eb626b8": "Open image",
-  "90f46dbf8782cfde": "Connect",
   "9e55f19313c4722b": "Installation and setup guide",
   "ad0560305282a05c": "Sign in to access your shared computers.",
   "ce96fc01807cae19": "Online",
@@ -6007,7 +6006,6 @@
   "c5d0d5f1f2266b17": "Find a model",
   "2839caaf91c11d1a": "No matching models",
   "7e1628e78b2e4870": "Options",
-  "a20d3f02eb857f6d": "Runtime",
   "3d147f5070e1de3c": "Match this code on the host or an approved device.",
   "593a88088fb54d1d": "Only approve if this code matches your new device.",
   "7c5eb60743d53f71": "Deny",
@@ -6124,5 +6122,10 @@
   "7b4d16e6e203579d": "Save to workspace",
   "70cc7e9dfa302ac5": "Plan saved to workspace",
   "d63f96a944248102": "Enter a workspace-relative path. Saving replaces any existing file at that path.",
-  "69ac8e85cf38f12f": "Jump to latest"
+  "69ac8e85cf38f12f": "Jump to latest",
+  "5a7568d92db9a926": "Kode Connect",
+  "245c4473a9c5c88f": "Models",
+  "1e9c329164a6d0ea": "Ultrathink",
+  "d410bd202b803e05": "Favorites",
+  "7396d44bd1e6a2d7": "Clear search"
 }
