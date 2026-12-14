@@ -1,6 +1,7 @@
 import type { Clerk } from "@clerk/clerk-js";
 import { passkeys } from "@clerk/electron/passkeys";
 import { useAuth, useClerk } from "@clerk/react";
+import { isClerkAPIResponseError } from "@clerk/react/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
@@ -153,6 +154,15 @@ function SignInPage({
   // Electron routes through the hash, so this keeps the Welcome page.
   const signInModalProps = () => resolveClerkSignInProps(window.location.href, true);
 
+  const signInWithEmail = () => {
+    attemptRef.current += 1;
+    // Clerk's own email flow covers codes, passwords and new accounts; hide the providers.
+    clerk.openSignIn({
+      ...signInModalProps(),
+      appearance: { elements: { socialButtonsRoot: "hidden", dividerRow: "hidden" } },
+    });
+  };
+
   const attempt = async (signIn: (isCurrent: () => boolean) => Promise<unknown>) => {
     const current = ++attemptRef.current;
     const isCurrent = () => current === attemptRef.current;
@@ -161,10 +171,24 @@ function SignInPage({
       await signIn(isCurrent);
     } catch (error) {
       if (isCurrent() && !isCancelled(error)) {
+        // Clerk reports a rejected native OAuth redirect with this spelling.
+        const offerEmail =
+          methods?.includes("email") &&
+          isClerkAPIResponseError(error) &&
+          error.errors.some(({ code }) => code === "resource_missmatch");
         toastManager.add({
           type: "error",
           title: gt`Could not sign in`,
-          description: gt`Try again, or skip for now.`,
+          ...(offerEmail
+            ? {
+                actionProps: {
+                  children: gt`Sign in with email`,
+                  onClick: () => {
+                    if (isCurrent()) signInWithEmail();
+                  },
+                },
+              }
+            : { description: gt`Try again, or skip for now.` }),
         });
       }
     }
@@ -234,12 +258,7 @@ function SignInPage({
 
   const signInWith = (method: SignInMethod) => {
     if (method === "email") {
-      attemptRef.current += 1;
-      // Clerk's own email flow covers codes, passwords and new accounts; hide the providers.
-      clerk.openSignIn({
-        ...signInModalProps(),
-        appearance: { elements: { socialButtonsRoot: "hidden", dividerRow: "hidden" } },
-      });
+      signInWithEmail();
       return;
     }
     void attempt((isCurrent) =>
