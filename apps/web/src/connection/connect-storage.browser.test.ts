@@ -1,3 +1,6 @@
+import { createBrowserDpop } from "@t3tools/client-browser/dpop";
+import { createBrowserStorage } from "@t3tools/client-browser/storage";
+import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 import { EnvironmentId } from "@t3tools/contracts";
 import {
   ConnectCatalogStore,
@@ -9,6 +12,7 @@ import { verifyDpopProof } from "@t3tools/shared/dpop";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Clock from "effect/Clock";
@@ -170,3 +174,36 @@ describe("real IndexedDB Connect catalog", () => {
       }).pipe(Effect.provide(Dpop.layer)),
   );
 });
+
+it.effect("isolates Connect Web credentials and catalogs from another browser application", () =>
+  Effect.gen(function* () {
+    const make = (namespace: string) => {
+      const dpop = createBrowserDpop({ namespace });
+      return createBrowserStorage({
+        namespace,
+        makeConnectProofKeyStore: dpop.makeConnectProofKeyStore,
+        triage: browserThreadTriageOutboxStore,
+      });
+    };
+    const namespace = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+    const first = yield* Layer.build(make(namespace + ":first").layer);
+    const second = yield* Layer.build(make(namespace + ":second").layer);
+    const firstCatalog = Option.getOrThrow(Context.getOption(first, ConnectCatalogStore));
+    const secondCatalog = Option.getOrThrow(Context.getOption(second, ConnectCatalogStore));
+    const before = yield* secondCatalog.read;
+    yield* firstCatalog.update((document) => ({
+      ...document,
+      official: { ...document.official, enabled: !document.official.enabled },
+    }));
+    expect(yield* secondCatalog.read).toEqual(before);
+    const key = yield* Option.getOrThrow(Context.getOption(first, ConnectProofKeyStore)).create;
+    expect(
+      Option.isSome(
+        yield* Option.getOrThrow(Context.getOption(first, ConnectProofKeyStore)).load(key.keyId),
+      ),
+    ).toBe(true);
+    expect(
+      yield* Option.getOrThrow(Context.getOption(second, ConnectProofKeyStore)).load(key.keyId),
+    ).toEqual(Option.none());
+  }).pipe(Effect.provide(Dpop.layer), Effect.scoped),
+);

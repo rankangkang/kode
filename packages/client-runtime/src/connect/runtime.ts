@@ -528,8 +528,10 @@ export const make = Effect.gen(function* () {
         const expected = catalog
           ? (yield* catalog.read).instances.find((instance) => instance.instanceId === id)
           : undefined;
-        const activeKey = yield* instances.persistedKeyId(id);
-        const stale = activeKey !== undefined && expected?.account?.keyId !== activeKey;
+        const activeLogin = yield* instances.persistedLoginId(id);
+        const stale =
+          activeLogin !== undefined &&
+          (expected?.account?.loginId ?? expected?.account?.keyId) !== activeLogin;
         if (stale) {
           yield* instances.invalidatePersisted();
           return yield* new ConnectionBlockedError({

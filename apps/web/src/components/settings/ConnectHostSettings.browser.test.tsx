@@ -10,7 +10,7 @@ import { render, stubGlobal } from "../../../test/render";
 import "~/index.css";
 
 const { commands, permission } = vi.hoisted(() => ({
-  commands: { link: vi.fn(), unlink: vi.fn(), ssh: vi.fn() },
+  commands: { setDevicePolicy: vi.fn(), link: vi.fn(), unlink: vi.fn(), ssh: vi.fn() },
   permission: { administrative: true, ssh: false },
 }));
 
@@ -45,6 +45,24 @@ function fixtures(): ConnectInstanceView[] {
 vi.mock(import("../../connection/connect"), async (original) => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const module = await original();
+  const linked = Atom.make(
+    AsyncResult.success({
+      environmentId: "linked-host",
+      hostIdentity: { keyId: "fixture-host-key" },
+      devicePolicy: "strict",
+      link: {
+        state: "active",
+        binding: {
+          bindingId: "fixture-binding",
+          serviceId: "https://connect.example.test",
+          environmentId: "linked-host",
+          owner: { issuer: "https://connect.example.test", subject: "fixture-owner" },
+          endpoint: { httpBaseUrl: "https://connect.example.test/e/fixture-binding" },
+          hostTunnelUrl: "wss://connect.example.test/v1/host-tunnel",
+        },
+      },
+    }),
+  );
   const status = Atom.make(
     AsyncResult.success({
       environmentId: "fixture-host",
@@ -57,7 +75,11 @@ vi.mock(import("../../connection/connect"), async (original) => {
   return {
     ...module,
     connectManagement: { ...module.connectManagement, instances: Atom.make(fixtures()) },
-    connectHost: { status: () => status, ...commands } as never,
+    connectHost: {
+      status: ({ environmentId }: { environmentId: string }) =>
+        environmentId === "linked-host" ? linked : status,
+      ...commands,
+    } as never,
   };
 });
 
@@ -166,4 +188,55 @@ it("authorizes over the existing SSH route and resumes binding after a failed at
   expect(authorize.query()).toBeNull();
   await userEvent.click(page.getByRole("button", { name: "Relayed Connect" }));
   await expect.element(page.getByRole("button", { name: "Review host binding" })).toBeEnabled();
+});
+
+it("requires explicit confirmation before trusting an account on the current binding", async () => {
+  vi.clearAllMocks();
+  permission.ssh = false;
+  permission.administrative = true;
+  const linkedId = EnvironmentId.make("linked-host");
+  await using _screen = await render(
+    <ConnectHostSettings
+      environmentId={linkedId}
+      label="Fixture Mac"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />,
+  );
+  const access = page.getByRole("button", { name: "Host approval" });
+  await userEvent.click(access);
+  const trust = page.getByRole("radio", { name: "Trust account" });
+  await userEvent.click(trust);
+  await expect.element(page.getByRole("dialog").getByText("fixture-owner")).toBeVisible();
+  await expect
+    .element(page.getByText("Any device signed in to this account can connect without approval."))
+    .toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+  expect(commands.setDevicePolicy).not.toHaveBeenCalled();
+  await userEvent.click(access);
+  await expect.element(page.getByRole("radio", { name: "Host approval" })).toBeChecked();
+  await userEvent.click(trust);
+  await userEvent.click(page.getByRole("button", { name: "Confirm", exact: true }));
+  expect(commands.setDevicePolicy).toHaveBeenCalledWith({
+    environmentId: linkedId,
+    input: { bindingId: "fixture-binding", policy: "account" },
+  });
+});
+
+it("keeps a host linked when the unlink confirmation is cancelled", async () => {
+  vi.clearAllMocks();
+  permission.ssh = false;
+  permission.administrative = true;
+  await using _screen = await render(
+    <ConnectHostSettings
+      environmentId={EnvironmentId.make("linked-host")}
+      label="Fixture Mac"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />,
+  );
+  await userEvent.click(page.getByRole("button", { name: "More actions for Fixture Mac" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Unlink host" }));
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog.getByText(/connect.example.test/)).toBeVisible();
+  await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(commands.unlink).not.toHaveBeenCalled();
 });

@@ -62,7 +62,7 @@ brokers. A new V1 binding retires leftover official managed trust and sessions, 
 pairings. V1 has a durable binding ID and a hard lease deadline so losing contact with the
 controller cannot keep a managed socket alive forever. Its optional relayed profile carries
 environment traffic through the selected service. Unlike the direct profile, this makes
-transport confidentiality depend on that service; host-local device approval is mandatory.
+transport confidentiality depend on that service; host approval is the default. Each binding can separately delegate approval to trusted devices or trust the service to authenticate the bound account.
 
 ## Link, allocation, and tunnel lifetimes
 

@@ -1,6 +1,7 @@
 import {
   KODE_CONNECT_HOST_PATH,
   KodeConnectHostState,
+  type KodeConnectDevicePolicyInput,
   KodeConnectLinkChallenge,
   KodeConnectProofEnvelope,
   KodeConnectProblem,
@@ -25,10 +26,12 @@ const invalid = () =>
 const hostAdminRequest = Effect.fn("KodeConnectHostAdmin.request")(function* <A>(input: {
   method: "GET" | "POST" | "DELETE";
   bindingId?: string;
-  payload?: typeof KodeConnectLinkChallenge.Type;
+  payload?: typeof KodeConnectLinkChallenge.Type | typeof KodeConnectDevicePolicyInput.Type;
   decode: (value: unknown) => Effect.Effect<A, Schema.SchemaError>;
 }) {
-  const path = KODE_CONNECT_HOST_PATH + "/link";
+  const path =
+    KODE_CONNECT_HOST_PATH +
+    (input.payload && "policy" in input.payload ? "/device-policy" : "/link");
   const query = input.bindingId ? "?bindingId=" + encodeURIComponent(input.bindingId) : "";
   const url = (origin: string) => environmentEndpointUrl(origin, path) + query;
   const response = yield* executeConnectedEnvironmentRawRequest<
@@ -64,6 +67,8 @@ const hostAdminRequest = Effect.fn("KodeConnectHostAdmin.request")(function* <A>
 });
 
 export const readHostLink = hostAdminRequest({ method: "GET", decode: decodeHostState });
+export const setHostDevicePolicy = (payload: typeof KodeConnectDevicePolicyInput.Type) =>
+  hostAdminRequest({ method: "POST", decode: decodeHostState, payload });
 export const prepareHostLink = (payload: typeof KodeConnectLinkChallenge.Type) =>
   hostAdminRequest({ method: "POST", decode: decodeProof, payload });
 export const unlinkHostLocally = (bindingId: string) =>

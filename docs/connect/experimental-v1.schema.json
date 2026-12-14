@@ -1706,6 +1706,10 @@
     "KodeConnectHostState": {
       "type": "object",
       "properties": {
+        "devicePolicy": {
+          "type": "string",
+          "enum": ["strict", "trusted-devices", "account"]
+        },
         "environmentId": {
           "type": "string",
           "minLength": 1,
@@ -2918,6 +2922,25 @@
         "status",
         "checkedAt"
       ],
+      "additionalProperties": true
+    },
+    "KodeConnectDevicePolicy": {
+      "type": "string",
+      "enum": ["strict", "trusted-devices", "account"]
+    },
+    "KodeConnectDevicePolicyInput": {
+      "type": "object",
+      "properties": {
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "policy": {
+          "type": "string",
+          "enum": ["strict", "trusted-devices", "account"]
+        }
+      },
+      "required": ["bindingId", "policy"],
       "additionalProperties": true
     }
   }

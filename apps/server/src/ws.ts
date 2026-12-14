@@ -1,3 +1,4 @@
+import { isKodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 import * as BrowserOpenRequests from "./preview/BrowserOpenRequests.ts";
 import {
   AgentToolsListError,
@@ -2489,9 +2490,22 @@ export const layerWsRpc = (
       const loadAuthAccessSnapshot = () =>
         Effect.all({
           pairingLinks: serverAuth.listPairingLinks(),
+          policy: serverAuth.activeDevicePolicy(),
           clientSessions: serverAuth.listClientSessions(currentSessionId),
           connectDevices: serverAuth.listConnectDevices(),
         }).pipe(
+          Effect.map(({ policy, pairingLinks, ...snapshot }) => ({
+            ...snapshot,
+            ...(policy ? { kodeConnectPolicy: policy } : {}),
+            pairingLinks: isKodeConnectBindingSubject(currentSession.subject)
+              ? pairingLinks.filter(
+                  (link) =>
+                    policy === "trusted-devices" &&
+                    link.subject === currentSession.subject &&
+                    link.connectDeviceRequest,
+                )
+              : pairingLinks,
+          })),
           Effect.mapError(
             (error) =>
               new AuthAccessStreamError({
@@ -4772,7 +4786,9 @@ export const layerWsRpc = (
                     Ref.updateAndGet(revisionRef, (revision) => revision + 1).pipe(
                       Effect.flatMap((revision) =>
                         // Device trust has no incremental event older clients could decode.
-                        change.type === "connectDevicesChanged"
+                        change.type === "connectDevicesChanged" ||
+                        (change.type === "pairingLinkUpserted" &&
+                          isKodeConnectBindingSubject(currentSession.subject))
                           ? loadAuthAccessSnapshot().pipe(
                               Effect.map((payload): AuthAccessStreamEvent => ({
                                 version: 1,

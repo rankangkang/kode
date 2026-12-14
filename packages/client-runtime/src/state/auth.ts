@@ -15,11 +15,23 @@ import * as Stream from "effect/Stream";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import { subscribe } from "../rpc/client.ts";
 import { executeConnectedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import { createEnvironmentCommand, createEnvironmentSubscriptionAtomFamily } from "./runtime.ts";
 
 const ACCESS_REQUEST_TIMEOUT_MS = 8_000;
+
+const remoteDecision = (decision: "approve" | "deny", pairingLinkId: string) => {
+  const params = { decision, pairingLinkId };
+  return executeConnectedEnvironmentHttpRequest({
+    group: "auth",
+    method: "POST",
+    url: (urls) => urls.decideConnectDevice({ params }),
+    timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+    request: ({ client, headers }) => client.decideConnectDevice({ headers, params }),
+  });
+};
 
 export const EMPTY_AUTH_ACCESS_SNAPSHOT: AuthAccessSnapshot = {
   pairingLinks: [],
@@ -103,14 +115,17 @@ export function createAuthEnvironmentAtoms<R, E>(
     }),
     revokePairingLink: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-revoke-pairing-link",
-      execute: (input: AuthRevokePairingLinkInput) =>
-        executeConnectedEnvironmentHttpRequest({
+      execute: Effect.fnUntraced(function* (input: AuthRevokePairingLinkInput) {
+        if ((yield* EnvironmentSupervisor).target._tag === "KodeConnectConnectionTarget")
+          return { revoked: (yield* remoteDecision("deny", input.id)).applied };
+        return yield* executeConnectedEnvironmentHttpRequest({
           group: "auth",
           method: "POST",
           url: (urls) => urls.revokePairingLink(),
           timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
           request: ({ client, headers }) => client.revokePairingLink({ headers, payload: input }),
-        }),
+        });
+      }),
     }),
     revokeClient: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-revoke-client",
@@ -136,15 +151,18 @@ export function createAuthEnvironmentAtoms<R, E>(
     }),
     approveConnectDevice: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-approve-connect-device",
-      execute: (input: AuthApproveConnectDeviceInput) =>
-        executeConnectedEnvironmentHttpRequest({
+      execute: Effect.fnUntraced(function* (input: AuthApproveConnectDeviceInput) {
+        if ((yield* EnvironmentSupervisor).target._tag === "KodeConnectConnectionTarget")
+          return { approved: (yield* remoteDecision("approve", input.pairingLinkId)).applied };
+        return yield* executeConnectedEnvironmentHttpRequest({
           group: "auth",
           method: "POST",
           url: (urls) => urls.approveConnectDevice(),
           timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
           request: ({ client, headers }) =>
             client.approveConnectDevice({ headers, payload: input }),
-        }),
+        });
+      }),
     }),
     revokeConnectDevice: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-revoke-connect-device",

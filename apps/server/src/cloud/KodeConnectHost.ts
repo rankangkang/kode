@@ -5,6 +5,7 @@ import {
   KODE_CONNECT_PROOF_TTL_SECONDS,
   KODE_CONNECT_PROOF_TYPES,
   KodeConnectHostCommand,
+  type KodeConnectDevicePolicyInput,
   KodeConnectHostState,
   KodeConnectLinkChallenge,
   KodeConnectLinkChallengeClaims,
@@ -73,6 +74,9 @@ export class KodeConnectHost extends Context.Service<
   KodeConnectHost,
   {
     readonly state: () => Effect.Effect<typeof KodeConnectHostState.Type, KodeConnectHostError>;
+    readonly setDevicePolicy: (
+      input: typeof KodeConnectDevicePolicyInput.Type,
+    ) => Effect.Effect<typeof KodeConnectHostState.Type, KodeConnectHostError>;
     readonly prepare: (
       input: typeof KodeConnectLinkChallenge.Type,
     ) => Effect.Effect<typeof KodeConnectProofEnvelope.Type, KodeConnectHostError>;
@@ -164,11 +168,34 @@ const make = Effect.gen(function* () {
         Option.isSome(yield* secrets.get(CLOUD_LINKED_USER_ID)) ||
         Option.isSome(yield* secrets.get(CLOUD_CLI_DESIRED_LINK_SECRET)),
       connectAllowed: ManagedLimits.allowsConnect(policy),
+      ...(current?.state === "active" && current.binding.hostTunnelUrl
+        ? { devicePolicy: yield* auth.connectDevicePolicy(current.binding.bindingId) }
+        : {}),
       link: current
         ? { binding: current.binding, state: current.state, revocations: current.revocations }
         : null,
     } satisfies typeof KodeConnectHostState.Type;
   }, Effect.mapError(asHostError));
+
+  const setDevicePolicy: KodeConnectHost["Service"]["setDevicePolicy"] = Effect.fn(
+    "KodeConnectHost.setDevicePolicy",
+  )(
+    function* (input) {
+      yield* requireConnect();
+      const current = (yield* read()).at(-1);
+      if (
+        current?.state !== "active" ||
+        !current.binding.hostTunnelUrl ||
+        current.binding.bindingId !== input.bindingId
+      )
+        return yield* new KodeConnectHostError({ code: "binding_conflict" });
+      if (!(yield* auth.setConnectDevicePolicy(input)))
+        return yield* new KodeConnectHostError({ code: "insufficient_scope" });
+      return yield* state();
+    },
+    endpointRuntime.withLinkStateLock,
+    Effect.mapError(asHostError),
+  );
 
   const prepare: KodeConnectHost["Service"]["prepare"] = Effect.fn("KodeConnectHost.prepare")(
     function* (input) {
@@ -404,7 +431,11 @@ const make = Effect.gen(function* () {
             proofKeyThumbprint: claims.clientKeyThumbprint,
             requireApproval:
               binding.hostTunnelUrl !== undefined || currentSettings.requireConnectDeviceApproval,
-            binding: { id: binding.bindingId, grantNotAfter: DateTime.toUtc(deadline) },
+            binding: {
+              id: binding.bindingId,
+              relayed: binding.hostTunnelUrl !== undefined,
+              grantNotAfter: DateTime.toUtc(deadline),
+            },
           });
           if (!issued.grantNotAfter)
             return yield* new KodeConnectHostError({ code: "service_unavailable" });
@@ -479,7 +510,15 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  return KodeConnectHost.of({ state, prepare, unlink, command, identity, bindingVersion });
+  return KodeConnectHost.of({
+    state,
+    setDevicePolicy,
+    prepare,
+    unlink,
+    command,
+    identity,
+    bindingVersion,
+  });
 });
 
 export const layer = Layer.effect(KodeConnectHost, make);

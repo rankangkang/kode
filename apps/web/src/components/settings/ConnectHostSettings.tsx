@@ -11,16 +11,52 @@ import {
 } from "@t3tools/contracts";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { KodeConnectEndpoint, kodeConnectHostReference } from "@t3tools/contracts/kode-connect";
+import {
+  type KodeConnectBinding,
+  KodeConnectEndpoint,
+  kodeConnectHostReference,
+} from "@t3tools/contracts/kode-connect";
 import { useGT, useMessages, T } from "gt-react";
 import { useState } from "react";
-import { CopyIcon, QrCodeIcon } from "lucide-react";
+import {
+  CopyIcon,
+  QrCodeIcon,
+  EllipsisIcon,
+  InfoIcon,
+  RefreshCwIcon,
+  UnlinkIcon,
+  CheckIcon,
+} from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { connectHost, connectManagement } from "../../connection/connect";
 import { useEnvironmentScope, useEnvironmentSessionId } from "../../state/session";
 import { useEnvironment } from "../../state/environments";
 import { connectSshEnvironment } from "../../connection/onboarding";
 import { runConnectCommand } from "../../cloud/kodeConnectAuth";
+import { ConnectDeviceAccessRow } from "./ConnectDeviceAccessRow";
+import { DetailField } from "./ConnectDetailField";
+import { Badge } from "../ui/badge";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "../ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { SettingsRow } from "./settingsLayout";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -31,54 +67,177 @@ import { QRCodeSvg } from "../ui/qr-code";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import type { MessageResolver } from "../../i18n/messages";
 
-function HostReferenceCard({ reference }: { readonly reference: string }) {
+function HostReference({ reference }: { reference: string }) {
   const gt = useGT();
-  const [open, setOpen] = useState(false);
   return (
-    <div className="space-y-2">
-      <Button size="xs" variant="outline" onClick={() => setOpen(!open)} aria-expanded={open}>
+    <Dialog>
+      <DialogTrigger render={<Button size="xs" variant="outline" />}>
         <QrCodeIcon aria-hidden />
-        {open ? <T>Hide host reference</T> : <T>Show host QR code</T>}
-      </Button>
-      {open ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border p-3">
-          <QRCodeSvg
-            value={reference}
-            size={132}
-            level="M"
-            marginSize={4}
-            title={gt`Host reference QR code`}
-          />
-          <div className="min-w-48 flex-1 space-y-2">
-            <p className="text-xs text-muted-foreground">
-              <T>
-                Open Connect services on your other device and scan this code or paste the
-                reference. It does not grant access or bypass device approval.
-              </T>
-            </p>
-            <Input
-              readOnly
+        <T>Show host QR code</T>
+      </DialogTrigger>
+      <DialogPopup className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>
+            <T>Host reference QR code</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              Open Connect services on your other device and scan this code or paste the reference.
+              It does not grant access or bypass device approval.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="mx-auto w-fit overflow-hidden rounded-xl border">
+            <QRCodeSvg
               value={reference}
-              aria-label={gt`Host reference`}
-              onFocus={(event) => event.currentTarget.select()}
+              size={208}
+              level="M"
+              marginSize={4}
+              title={gt`Host reference QR code`}
             />
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                void writeTextToClipboard(reference).then(
-                  () => toastManager.add({ type: "success", title: gt`Link copied` }),
-                  () => toastManager.add({ type: "error", title: gt`Could not copy link` }),
-                )
-              }
-            >
-              <CopyIcon aria-hidden />
-              <T>Copy link</T>
-            </Button>
           </div>
-        </div>
-      ) : null}
-    </div>
+          <Input
+            readOnly
+            value={reference}
+            aria-label={gt`Host reference`}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>
+            <T>Close</T>
+          </DialogClose>
+          <Button
+            onClick={() =>
+              void writeTextToClipboard(reference).then(
+                () => toastManager.add({ type: "success", title: gt`Link copied` }),
+                () => toastManager.add({ type: "error", title: gt`Could not copy link` }),
+              )
+            }
+          >
+            <CopyIcon aria-hidden />
+            <T>Copy link</T>
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function BindingActions({
+  binding,
+  label,
+  busy,
+  revoked,
+  refresh,
+  unlink,
+}: {
+  binding: KodeConnectBinding;
+  label: string;
+  busy: boolean;
+  revoked: boolean;
+  refresh: () => void;
+  unlink: (() => void) | null;
+}) {
+  const gt = useGT();
+  const [dialog, setDialog] = useState<"details" | "unlink" | null>(null);
+  const unlinkLabel = revoked ? gt`Retry remote unlink` : gt`Unlink host`;
+  return (
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              disabled={busy}
+              aria-label={gt`More actions for ${{ label }}`}
+            />
+          }
+        >
+          <EllipsisIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={() => setDialog("details")}>
+            <InfoIcon />
+            <T>Service details</T>
+          </MenuItem>
+          <MenuItem onClick={refresh}>
+            <RefreshCwIcon />
+            <T>Refresh</T>
+          </MenuItem>
+          {unlink ? (
+            <>
+              <MenuSeparator />
+              <MenuItem variant="destructive" onClick={() => setDialog("unlink")}>
+                <UnlinkIcon />
+                {unlinkLabel}
+              </MenuItem>
+            </>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+      <Dialog
+        open={dialog === "details"}
+        onOpenChange={(next) => {
+          if (!next) setDialog(null);
+        }}
+      >
+        <DialogPopup className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              <T>Service details</T>
+            </DialogTitle>
+            <DialogDescription>{label}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <dl className="space-y-3">
+              <DetailField label={gt`Service address`} value={binding.serviceId} />
+              <DetailField label={gt`Account`} value={binding.owner.subject} />
+              <DetailField label={gt`Issuer`} value={binding.owner.issuer} />
+              <DetailField label={gt`Endpoint URL`} value={binding.endpoint.httpBaseUrl} />
+              <DetailField label={gt`Binding ID`} value={binding.bindingId} />
+            </dl>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>
+              <T>Close</T>
+            </DialogClose>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+      <AlertDialog
+        open={dialog === "unlink" && !!unlink}
+        onOpenChange={(next) => {
+          if (!next) setDialog(null);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{unlinkLabel}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {gt`Unlink ${{ host: label }} from ${{ service: binding.serviceId }}?`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button
+              variant="destructive"
+              disabled={busy || !unlink}
+              onClick={() => {
+                setDialog(null);
+                unlink?.();
+              }}
+            >
+              {unlinkLabel}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -177,6 +336,25 @@ export function ConnectHostSettings({
   const usesServiceEndpoint = selected?.hostTunnelUrl !== undefined;
   const normalizedEndpoint = usesServiceEndpoint ? null : normalizeHostEndpoint(endpoint);
   const link = state?.link;
+  const mayBind =
+    state &&
+    state.connectAllowed !== false &&
+    !state.officialBound &&
+    (!link || link.state === "revoked");
+  const managedApproval = isManagedSettingPath(
+    config.managedPolicy,
+    "requireConnectDeviceApproval",
+  );
+  const needsAuthorization =
+    !canConfigure &&
+    (mayBind ||
+      (sshTarget && state?.devicePolicy && state.connectAllowed !== false && !managedApproval));
+  const policyLocked =
+    !canConfigure ||
+    !canWrite ||
+    !canWriteAccess ||
+    state?.connectAllowed === false ||
+    managedApproval;
   const reference =
     link?.state === "active" && state?.connectAllowed !== false && canWriteAccess
       ? kodeConnectHostReference(link.binding.serviceId, link.binding.environmentId)
@@ -210,39 +388,89 @@ export function ConnectHostSettings({
   return (
     <>
       <SettingsRow
-        title={gt`Kode Connect V1 host binding`}
+        title={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <T>Kode Connect</T>
+            {link && (
+              <Badge
+                variant={
+                  link.state === "active"
+                    ? "success"
+                    : link.state === "pending"
+                      ? "warning"
+                      : "secondary"
+                }
+              >
+                {link.state === "active" ? (
+                  <T>Linked</T>
+                ) : link.state === "pending" ? (
+                  gt`Pending`
+                ) : (
+                  gt`Revoked`
+                )}
+              </Badge>
+            )}
+          </span>
+        }
         description={
-          state?.officialBound
-            ? gt`This host is linked to T3 Connect. Unlink it before choosing another service.`
-            : state?.connectAllowed === false
-              ? gt`Connect is disabled by the host's administrator.`
-              : link
-                ? gt`Current binding: ${{
-                    state:
-                      link.state === "active"
-                        ? gt`Active`
-                        : link.state === "pending"
-                          ? gt`Pending`
-                          : gt`Revoked`,
-                  }}`
-                : gt`Share this host through a trusted Connect service.`
+          !state ? (
+            status._tag === "Failure" ? (
+              gt`Could not read the host binding.`
+            ) : (
+              gt`Checking`
+            )
+          ) : state.officialBound ? (
+            gt`This host is linked to T3 Connect. Unlink it before choosing another service.`
+          ) : state.connectAllowed === false ? (
+            gt`Connect is disabled by the host's administrator.`
+          ) : link ? (
+            <span className="wrap-anywhere select-text">
+              <bdi>{link.binding.owner.subject}</bdi> ·{" "}
+              <bdi>{link.binding.serviceId.replace(/^https:\/\//u, "")}</bdi>
+            </span>
+          ) : (
+            gt`Share this host through a trusted Connect service.`
+          )
         }
         control={
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => refresh()}>
-            <T>Refresh</T>
-          </Button>
+          link ? (
+            <>
+              {reference ? <HostReference key={reference} reference={reference} /> : null}
+              <BindingActions
+                key={link.binding.bindingId}
+                label={label}
+                binding={link.binding}
+                revoked={link.state === "revoked"}
+                busy={busy}
+                refresh={() => refresh()}
+                unlink={
+                  canWrite
+                    ? () =>
+                        void run(async () => {
+                          const result = await runConnectCommand(connectHost.unlink, {
+                            environmentId,
+                            input: link.binding,
+                          });
+                          setRemoteResult({
+                            bindingId: link.binding.bindingId,
+                            confirmed: result.remoteConfirmed,
+                          });
+                        })
+                    : null
+                }
+              />
+            </>
+          ) : (
+            <Button size="xs" variant="outline" disabled={busy} onClick={() => refresh()}>
+              <RefreshCwIcon aria-hidden />
+              <T>Refresh</T>
+            </Button>
+          )
         }
       >
-        {state === null ? (
-          <p className="px-4 pb-3 text-xs text-muted-foreground">
-            {status._tag === "Failure" ? gt`Could not read the host binding.` : gt`Checking`}
-          </p>
-        ) : (
-          <div className="space-y-3 px-4 pb-3">
-            {!canConfigure &&
-            !state.officialBound &&
-            state.connectAllowed !== false &&
-            (!link || link.state === "revoked") ? (
+        {state && (mayBind || link?.state === "revoked" || needsAuthorization) ? (
+          <div className="space-y-3 pt-3 pb-2">
+            {needsAuthorization ? (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">
                   {sshTarget ? (
@@ -276,56 +504,19 @@ export function ConnectHostSettings({
                 ) : null}
               </div>
             ) : null}
-            {link ? (
-              <div className="space-y-1 text-xs text-muted-foreground">
-                <p className="break-all">{link.binding.serviceId}</p>
-                <p className="break-all">
-                  {link.binding.owner.issuer} · {link.binding.owner.subject}
-                </p>
-                <p className="break-all">{link.binding.endpoint.httpBaseUrl}</p>
-                <p className="break-all">{link.binding.bindingId}</p>
-                {reference ? <HostReferenceCard reference={reference} /> : null}
-                {canWrite ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        const result = await runConnectCommand(connectHost.unlink, {
-                          environmentId,
-                          input: link.binding,
-                        });
-                        setRemoteResult({
-                          bindingId: link.binding.bindingId,
-                          confirmed: result.remoteConfirmed,
-                        });
-                      })
-                    }
-                  >
-                    {link.state === "revoked" ? <T>Retry remote unlink</T> : <T>Unlink host</T>}
-                  </Button>
-                ) : null}
-                {link.state === "revoked" ? (
-                  <p>
-                    {remoteResult?.bindingId === link.binding.bindingId &&
-                    remoteResult.confirmed ? (
-                      <T>Local and remote unlink confirmed.</T>
-                    ) : (
-                      <T>
-                        Local access is revoked. Remote confirmation may still be pending; retry
-                        while signed in to the owning service.
-                      </T>
-                    )}
-                  </p>
-                ) : null}
-              </div>
+            {link?.state === "revoked" ? (
+              <p className="text-xs text-muted-foreground">
+                {remoteResult?.bindingId === link.binding.bindingId && remoteResult.confirmed ? (
+                  <T>Local and remote unlink confirmed.</T>
+                ) : (
+                  <T>
+                    Local access is revoked. Remote confirmation may still be pending; retry while
+                    signed in to the owning service.
+                  </T>
+                )}
+              </p>
             ) : null}
-            {canWrite &&
-            canConfigure &&
-            state.connectAllowed !== false &&
-            !state.officialBound &&
-            (!link || link.state === "revoked") ? (
+            {canWrite && canConfigure && mayBind ? (
               <>
                 {instances.length === 0 ? (
                   <div className="space-y-2">
@@ -347,13 +538,15 @@ export function ConnectHostSettings({
                         <Button
                           key={instance.id}
                           size="xs"
-                          variant={instance.id === instanceId ? "default" : "outline"}
+                          variant="outline"
+                          aria-pressed={instance.id === instanceId}
                           disabled={busy}
                           onClick={() => {
                             setInstanceId(instance.id);
                             setReviewed(null);
                           }}
                         >
+                          {instance.id === instanceId && <CheckIcon aria-hidden />}
                           {instance.name}
                         </Button>
                       ))}
@@ -384,19 +577,27 @@ export function ConnectHostSettings({
                           </label>
                         )}
                         {confirming ? (
-                          <div className="space-y-1 rounded-md border p-2 text-xs">
-                            <p>
+                          <div className="space-y-3 rounded-xl border bg-muted/20 p-3">
+                            <h4 className="text-sm font-medium">
                               <T>Confirm host binding</T>
-                            </p>
-                            <p className="break-all">
-                              {selected.serviceId} · {selected.account?.subject}
-                            </p>
-                            <p className="break-all">{state.hostIdentity.keyId}</p>
-                            <p className="break-all">
-                              {usesServiceEndpoint
-                                ? selected.hostTunnelUrl
-                                : normalizedEndpoint?.httpBaseUrl}
-                            </p>
+                            </h4>
+                            <dl className="grid gap-3 @min-[32rem]/settings-row:grid-cols-2">
+                              <DetailField label={gt`Service address`} value={selected.serviceId} />
+                              <DetailField
+                                label={gt`Account`}
+                                value={selected.account?.subject ?? ""}
+                              />
+                              <DetailField
+                                label={gt`Signing key`}
+                                value={state.hostIdentity.keyId}
+                              />
+                              <DetailField
+                                label={gt`Endpoint URL`}
+                                value={
+                                  selected.hostTunnelUrl ?? normalizedEndpoint?.httpBaseUrl ?? ""
+                                }
+                              />
+                            </dl>
                           </div>
                         ) : null}
                         <Button
@@ -434,9 +635,28 @@ export function ConnectHostSettings({
               </>
             ) : null}
           </div>
-        )}
+        ) : null}
       </SettingsRow>
-      {link?.state === "active" && config.settings.requireConnectDeviceApproval !== undefined ? (
+      {link?.state === "active" && state?.devicePolicy ? (
+        <ConnectDeviceAccessRow
+          key={JSON.stringify([link.binding.bindingId, state.devicePolicy])}
+          host={label}
+          binding={link.binding}
+          current={state.devicePolicy}
+          busy={busy}
+          locked={policyLocked}
+          save={(policy, close) => {
+            if (busy || policyLocked || policy === state.devicePolicy) return;
+            void run(async () => {
+              await runConnectCommand(connectHost.setDevicePolicy, {
+                environmentId,
+                input: { bindingId: link.binding.bindingId, policy },
+              });
+              close();
+            });
+          }}
+        />
+      ) : link?.state === "active" && config.settings.requireConnectDeviceApproval !== undefined ? (
         <SettingsRow
           title={gt`Require approval for new devices`}
           description={
@@ -447,11 +667,7 @@ export function ConnectHostSettings({
           control={
             <Switch
               checked={!!link.binding.hostTunnelUrl || config.settings.requireConnectDeviceApproval}
-              disabled={
-                !!link.binding.hostTunnelUrl ||
-                !canWriteAccess ||
-                isManagedSettingPath(config.managedPolicy, "requireConnectDeviceApproval")
-              }
+              disabled={!!link.binding.hostTunnelUrl || !canWriteAccess || managedApproval}
               onCheckedChange={(required) => update({ requireConnectDeviceApproval: required })}
             />
           }

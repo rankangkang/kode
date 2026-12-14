@@ -555,7 +555,8 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.revokePairingLink")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
-            yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            if (isKodeConnectBindingSubject(session.subject)) return { revoked: false };
             const revoked = yield* serverAuth.revokePairingLink(args.payload.id);
             return { revoked };
           },
@@ -586,11 +587,30 @@ export const layer = HttpApiBuilder.group(
         ),
       )
       .handle(
+        "decideConnectDevice",
+        Effect.fn("environment.auth.decideConnectDevice")(
+          function* (args) {
+            yield* annotateEnvironmentRequest(args.endpoint.name);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const applied = yield* serverAuth.decideConnectDevice(
+              session,
+              args.params.decision,
+              args.params.pairingLinkId,
+            );
+            return { applied };
+          },
+          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+            failEnvironmentInternal("connect_device_approve_failed", error),
+          ),
+        ),
+      )
+      .handle(
         "approveConnectDevice",
         Effect.fn("environment.auth.approveConnectDevice")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
-            yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            if (isKodeConnectBindingSubject(session.subject)) return { approved: false };
             const approved = yield* serverAuth.approveConnectDevice(args.payload.pairingLinkId);
             return { approved };
           },

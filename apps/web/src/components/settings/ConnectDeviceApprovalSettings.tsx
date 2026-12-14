@@ -7,6 +7,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
+import { BotIcon, MonitorIcon, SmartphoneIcon, TabletIcon, LaptopMinimalIcon } from "lucide-react";
 
 import type { ServerPairingLinkRecord } from "~/environments/primary";
 import { authEnvironment } from "~/state/auth";
@@ -22,6 +23,17 @@ import {
 } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { SettingsSection } from "./settingsLayout";
+
+function DeviceIcon({ device: { client } }: { device: Pick<AuthConnectDevice, "client"> }) {
+  const Icon = {
+    desktop: MonitorIcon,
+    mobile: SmartphoneIcon,
+    tablet: TabletIcon,
+    bot: BotIcon,
+    unknown: LaptopMinimalIcon,
+  }[client?.deviceType ?? "unknown"];
+  return <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />;
+}
 
 function reportFailure(title: string, result: Parameters<typeof isAtomCommandInterrupted>[0]) {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
@@ -67,7 +79,7 @@ export function ConnectDeviceApprovalSettings({
   };
 
   return (
-    <SettingsSection id="connect-devices" title={gt`T3 Connect devices`}>
+    <SettingsSection id="connect-devices" title={gt`Connect devices`}>
       {requests.map((request) => {
         const connectRequest = request.connectDeviceRequest;
         if (!connectRequest) return null;
@@ -75,21 +87,24 @@ export function ConnectDeviceApprovalSettings({
         return (
           <div key={request.id} className={ITEM_ROW_CLASSNAME}>
             <div className={ITEM_ROW_INNER_CLASSNAME}>
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-sm font-medium text-foreground">
-                  <T>
-                    Waiting for approval ·{" "}
-                    <span className="font-mono tabular-nums">
-                      <Var>{connectRequest.verificationCode}</Var>
-                    </span>
-                  </T>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  <T>
-                    <Var>{describeConnectDeviceClient(connectRequest, resolve)}</Var>. Approve only
-                    if the device in front of you shows this code.
-                  </T>
-                </p>
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <DeviceIcon device={connectRequest} />
+                <div className="min-w-0 space-y-1 wrap-anywhere">
+                  <p className="text-sm font-medium text-foreground">
+                    <T>
+                      Waiting for approval ·{" "}
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono tabular-nums select-text">
+                        <Var>{connectRequest.verificationCode}</Var>
+                      </span>
+                    </T>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    <T>
+                      <Var>{describeConnectDeviceClient(connectRequest, resolve)}</Var>. Approve
+                      only if the device in front of you shows this code.
+                    </T>
+                  </p>
+                </div>
               </div>
               <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
                 <Button
@@ -131,23 +146,28 @@ export function ConnectDeviceApprovalSettings({
         return (
           <div key={device.proofKeyThumbprint} className={ITEM_ROW_CLASSNAME}>
             <div className={ITEM_ROW_INNER_CLASSNAME}>
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-sm font-medium text-foreground">
-                  {describeConnectDeviceClient(device, resolve)}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  <span className="font-mono tabular-nums">{device.verificationCode}</span>
-                  <span aria-hidden> · </span>
-                  <T>
-                    Trusted since{" "}
-                    <Var>
-                      {formatAccessTimestamp(
-                        DateTime.formatIso(device.approvedAt),
-                        timestampFormat,
-                      )}
-                    </Var>
-                  </T>
-                </p>
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <DeviceIcon device={device} />
+                <div className="min-w-0 space-y-1 wrap-anywhere">
+                  <p className="text-sm font-medium text-foreground">
+                    {describeConnectDeviceClient(device, resolve)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono tabular-nums select-text">
+                      {device.verificationCode}
+                    </span>
+                    <span aria-hidden> · </span>
+                    <T>
+                      Trusted since{" "}
+                      <Var>
+                        {formatAccessTimestamp(
+                          DateTime.formatIso(device.approvedAt),
+                          timestampFormat,
+                        )}
+                      </Var>
+                    </T>
+                  </p>
+                </div>
               </div>
               <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
                 <Button

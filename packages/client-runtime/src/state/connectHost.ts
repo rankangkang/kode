@@ -1,5 +1,6 @@
 import { type KodeConnectBinding, KodeConnectEndpoint } from "@t3tools/contracts/kode-connect";
 import {
+  AuthAccessWriteScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthRelayConfigureScope,
@@ -12,7 +13,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import { ConnectRuntime } from "../connect/runtime.ts";
 import { ConnectionBlockedError } from "../connection/model.ts";
-import { readHostLink, prepareHostLink, unlinkHostLocally } from "../connect/host.ts";
+import {
+  setHostDevicePolicy,
+  readHostLink,
+  prepareHostLink,
+  unlinkHostLocally,
+} from "../connect/host.ts";
 import { createEnvironmentCommand, createEnvironmentQueryAtomFamily } from "./runtime.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
@@ -111,5 +117,26 @@ export function createConnectHostAtoms<R, E>(
       return { state, remoteConfirmed };
     }),
   });
-  return { status, link, unlink };
+  const setDevicePolicy = createEnvironmentCommand(runtime, {
+    label: "connect:host-device-policy",
+    execute: Effect.fnUntraced(function* (
+      input: Parameters<typeof setHostDevicePolicy>[0],
+      registry,
+      environmentId,
+    ) {
+      const auth = registry.get(session.sessionStateValueAtom(environmentId));
+      if (
+        !auth ||
+        ![AuthAccessWriteScope, AuthRelayWriteScope, AuthRelayConfigureScope].every((scope) =>
+          sessionGrantsScope(auth, scope),
+        )
+      )
+        return yield* new ConnectionBlockedError({
+          reason: "permission",
+          detail: "Host Connect configuration permission is required.",
+        });
+      return yield* setHostDevicePolicy(input);
+    }),
+  });
+  return { status, link, unlink, setDevicePolicy };
 }

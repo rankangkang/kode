@@ -15081,5 +15081,13 @@
   "88cb9c4e5393d2d0": "Kode odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
   "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
   "146cba651c0269c8": ["Connect · ", ["status"]],
-  "c9dac0869a3a16d3": ["Zapisane na tym urządzeniu: ", ["connection"]]
+  "c9dac0869a3a16d3": ["Zapisane na tym urządzeniu: ", ["connection"]],
+  "1f26046ffa9cc111": "Zgoda na hoście",
+  "c41ce21f9be2c1ec": "Zatwierdzaj każde nowe urządzenie na tym hoście.",
+  "972500af8e383caa": "Zaufane urządzenia",
+  "0c1719797f623a89": "Zatwierdzone urządzenie może też zatwierdzać nowe urządzenia dla tego hosta.",
+  "0226057ad55a4fc3": "Zaufaj kontu",
+  "c98cf631a1f41bef": "Każde urządzenie zalogowane na to konto może łączyć się bez zgody.",
+  "5224d64f1b077a62": "Ta zmiana rozłączy wszystkie powiązane urządzenia. Aby je połączyć, zatwierdź je ponownie.",
+  "d9737428abb801ce": "Dostęp nowych urządzeń"
 }

@@ -14044,5 +14044,13 @@
   "88cb9c4e5393d2d0": "Kode liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
   "146cba651c0269c8": ["Connect · ", ["status"]],
-  "c9dac0869a3a16d3": ["Auf diesem Gerät gespeichert: ", ["connection"]]
+  "c9dac0869a3a16d3": ["Auf diesem Gerät gespeichert: ", ["connection"]],
+  "1f26046ffa9cc111": "Am Host bestätigen",
+  "c41ce21f9be2c1ec": "Jedes neue Gerät an diesem Host bestätigen.",
+  "972500af8e383caa": "Vertrauenswürdige Geräte",
+  "0c1719797f623a89": "Bereits bestätigte Geräte können neue Geräte für diesen Host zulassen.",
+  "0226057ad55a4fc3": "Konto vertrauen",
+  "c98cf631a1f41bef": "Jedes mit diesem Konto angemeldete Gerät kann sich ohne Bestätigung verbinden.",
+  "5224d64f1b077a62": "Diese Änderung trennt alle verknüpften Geräte. Zum erneuten Verbinden ist eine neue Bestätigung nötig.",
+  "d9737428abb801ce": "Zugriff für neue Geräte"
 }

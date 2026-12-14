@@ -300,6 +300,7 @@ export class PairingGrantStore extends Context.Service<
       keepProofKeyThumbprint: string | null,
       keepSubject?: string | null,
     ) => Effect.Effect<number, BootstrapCredentialInternalError>;
+    readonly emitConnectDevicesChanged: Effect.Effect<void>;
     readonly listActive: () => Effect.Effect<
       ReadonlyArray<AuthPairingLink>,
       BootstrapCredentialInternalError
@@ -907,6 +908,7 @@ const make = Effect.gen(function* () {
     revokeConnectSource,
     revokeConnectDevicesExcept,
     listActive,
+    emitConnectDevicesChanged,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
     },

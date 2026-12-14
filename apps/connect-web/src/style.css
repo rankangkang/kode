@@ -1,0 +1,184 @@
+@import "tailwindcss";
+@source "../../../packages/client-ui/src";
+@custom-variant dark (&:is(.dark, .dark *));
+@custom-variant light (&:not(.dark, .dark *));
+
+@theme inline {
+  --color-screen: var(--mobile-screen);
+  --color-foreground: var(--mobile-foreground);
+  --color-foreground-muted: var(--mobile-foreground-muted);
+  --color-foreground-secondary: var(--mobile-foreground-secondary);
+  --color-foreground-tertiary: var(--mobile-foreground-tertiary);
+  --color-header: var(--mobile-header);
+  --color-header-border: var(--mobile-header-border);
+  --color-border: var(--mobile-border);
+  --color-separator: var(--mobile-separator);
+  --color-grouped-card: var(--mobile-grouped-card);
+  --color-primary: var(--mobile-primary);
+  --color-primary-foreground: var(--mobile-primary-foreground);
+  --color-primary-text: var(--mobile-primary-text);
+  --color-secondary: var(--mobile-secondary);
+  --color-secondary-foreground: var(--mobile-secondary-foreground);
+  --color-input-border: var(--mobile-input-border);
+  --color-row-hover: var(--mobile-row-hover);
+  --color-focus: var(--mobile-focus);
+  --color-danger: var(--mobile-danger);
+  --color-danger-foreground: var(--mobile-danger-foreground);
+  --color-danger-border: var(--mobile-danger-border);
+  --color-card-alt: var(--mobile-card-alt);
+  --text-2xs: var(--mobile-caption-size);
+  --color-warning-foreground: var(--mobile-warning-foreground);
+  --color-drawer: var(--mobile-drawer);
+  --color-thread-selected: var(--mobile-thread-selected);
+  --color-thread-selected-foreground: var(--mobile-thread-selected-foreground);
+  --color-composer-surface: var(--mobile-composer-surface);
+  --color-composer-border: var(--mobile-composer-border);
+  --color-user-bubble: var(--mobile-user-bubble);
+  --color-user-bubble-foreground: var(--mobile-user-bubble-foreground);
+  --color-icon: var(--mobile-icon);
+  --color-chevron: var(--mobile-chevron);
+  --color-sheet-solid: var(--mobile-sheet-solid);
+  --color-backdrop: var(--mobile-backdrop);
+  --color-md-code-bg: var(--mobile-md-code-bg);
+  --color-md-link: var(--mobile-md-link);
+
+  --color-background: var(--mobile-screen);
+  --color-popover: var(--mobile-sheet-solid);
+  --color-muted-foreground: var(--mobile-foreground-muted);
+  --color-secondary-label: var(--mobile-foreground-secondary);
+  --color-placeholder: var(--mobile-foreground-muted);
+  --color-input: var(--mobile-input-border);
+  --color-ring: var(--mobile-focus);
+  --color-accent: var(--mobile-row-hover);
+  --color-accent-foreground: var(--mobile-foreground);
+  --color-destructive: var(--mobile-danger-foreground);
+  --color-destructive-foreground: var(--mobile-danger-foreground);
+  --color-icon-muted: var(--mobile-icon);
+  --text-base: var(--mobile-body-size);
+  --text-base--line-height: var(--mobile-body-height);
+  --text-caption: var(--mobile-caption-size);
+  --text-caption--line-height: var(--mobile-caption-height);
+  --text-footnote: var(--mobile-footnote-size);
+  --text-footnote--line-height: var(--mobile-footnote-height);
+  --text-headline: var(--mobile-headline-size);
+  --text-headline--line-height: var(--mobile-headline-height);
+  --text-title: var(--mobile-title-size);
+  --text-title--line-height: var(--mobile-title-height);
+}
+
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--mobile-foreground);
+  background: var(--mobile-screen);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --control-radius: 999px;
+  --contrast-muted-foreground: var(--mobile-foreground-muted);
+}
+body {
+  margin: 0;
+}
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--mobile-focus);
+    outline-offset: 2px;
+  }
+}
+/* Shared desktop popups consume the same surface role as Mobile sheets. */
+.dropdown-glass {
+  background: var(--mobile-sheet-solid);
+  border: 1px solid var(--mobile-border);
+}
+
+/* Markdown and tool output are generated content. */
+.markdown {
+  overflow-wrap: anywhere;
+}
+.markdown p {
+  white-space: pre-wrap;
+  margin: 0 0 0.9em;
+}
+.markdown p:last-child {
+  margin-bottom: 0;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  font-weight: 600;
+  margin: 1.2em 0 0.5em;
+}
+.markdown h1 {
+  font-size: 1.5em;
+}
+.markdown h2 {
+  font-size: 1.25em;
+}
+.markdown h3 {
+  font-size: 1.1em;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 1.5em;
+  margin: 0.75em 0;
+}
+.markdown ul {
+  list-style-type: disc;
+}
+.markdown ol {
+  list-style-type: decimal;
+}
+.markdown li + li {
+  margin-top: 0.3em;
+}
+.markdown a {
+  color: var(--mobile-md-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+pre {
+  overflow: auto;
+  max-width: 100%;
+  padding: 16px;
+  margin: 12px 0;
+  border-radius: 12px;
+  background: var(--mobile-md-code-bg);
+  font:
+    12px/1.7 ui-monospace,
+    SFMono-Regular,
+    monospace;
+  white-space: pre;
+}
+.markdown :not(pre) > code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+  background: var(--mobile-md-code-bg);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.markdown blockquote {
+  margin: 12px 0;
+  padding-left: 16px;
+  border-left: 3px solid var(--mobile-border);
+  color: var(--mobile-foreground-secondary);
+}
+.markdown table {
+  border-collapse: collapse;
+  font-size: 14px;
+  width: 100%;
+}
+.markdown td,
+.markdown th {
+  border-bottom: 1px solid var(--mobile-border);
+  padding: 8px;
+  text-align: left;
+}
+.markdown hr {
+  border-color: var(--mobile-border);
+  margin: 16px 0;
+}
+
+.chat-markdown-codeblock pre {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}

@@ -1,3 +1,4 @@
+import { CodeBlockFrame } from "@t3tools/client-ui/code-block";
 import { useGT } from "gt-react";
 import { PlayIcon, WrapTextIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { toHtml } from "hast-util-to-html";
@@ -12,7 +13,6 @@ import {
 } from "../../lib/incrementalHighlighting";
 import { LRUCache } from "../../lib/lruCache";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
-import { cn } from "../../lib/utils";
 import {
   hasSpecificPierreIconForFileName,
   syntheticFileNameForLanguageId,
@@ -41,53 +41,29 @@ const THREAD_FIND_IGNORE_PROPS = {
 } as React.HTMLAttributes<HTMLDivElement>;
 
 export function MarkdownCodeBlockFrame({
-  as: Wrapper = "div",
-  language,
   fenceTitle,
   theme,
-  wrapped = true,
   title,
-  actions,
-  headerProps,
-  children,
-}: {
-  as?: React.ElementType;
-  language: string;
+  ...props
+}: React.ComponentProps<typeof CodeBlockFrame> & {
   fenceTitle: string | null;
   theme: "light" | "dark";
-  wrapped?: boolean;
-  title?: React.ReactNode;
-  actions?: React.ReactNode;
-  headerProps?: React.HTMLAttributes<HTMLDivElement>;
-  children: React.ReactNode;
 }) {
   return (
-    <Wrapper
-      dir="ltr"
-      className="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32"
-      data-language={language}
-      data-wrap={wrapped ? "true" : "false"}
-    >
-      <div
-        {...headerProps}
-        className={cn(
-          "chat-markdown-codeblock-header flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 select-none",
-          headerProps?.className,
-        )}
-      >
-        {title ?? (
+    <CodeBlockFrame
+      {...props}
+      title={
+        title ?? (
           <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs">
             <MarkdownCodeBlockTitleContent
               fenceTitle={fenceTitle}
-              language={language}
+              language={props.language}
               theme={theme}
             />
           </span>
-        )}
-        {actions}
-      </div>
-      {children}
-    </Wrapper>
+        )
+      }
+    />
   );
 }
 

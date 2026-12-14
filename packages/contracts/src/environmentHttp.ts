@@ -672,6 +672,21 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
+    HttpApiEndpoint.post(
+      "decideConnectDevice",
+      "/api/auth/connect-devices/:decision/:pairingLinkId",
+      {
+        headers: OptionalBearerHeaders,
+        params: Schema.Struct({
+          decision: Schema.Literals(["approve", "deny"]),
+          pairingLinkId: Schema.String.check(Schema.isUUID()),
+        }),
+        success: Schema.Struct({ applied: Schema.Boolean }),
+        error: EnvironmentScopedOperationErrors,
+      },
+    ).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
     HttpApiEndpoint.post("approveConnectDevice", "/api/auth/connect-devices/approve", {
       headers: OptionalBearerHeaders,
       payload: AuthApproveConnectDeviceInput,

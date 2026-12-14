@@ -46,12 +46,10 @@ export function ConnectDeviceApprovalCoordinator() {
             environment.serverConfig?.settings.requireConnectDeviceApproval === true;
           return (
             <Fragment key={environment.environmentId}>
-              {approvalRequired ? (
-                <EnvironmentApprovalWatcher
-                  environmentId={environment.environmentId}
-                  environmentLabel={environment.label}
-                />
-              ) : null}
+              <EnvironmentApprovalWatcher
+                environmentId={environment.environmentId}
+                environmentLabel={environment.label}
+              />
               <NewConnectDeviceWatcher
                 environmentId={environment.environmentId}
                 environmentLabel={environment.label}
@@ -76,6 +74,7 @@ const announcedHosts = new Map<
   {
     readonly label: string;
     readonly announce: boolean;
+    readonly product: string;
     readonly devices: ReadonlyArray<AuthConnectDevice>;
   }
 >();
@@ -113,6 +112,7 @@ const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((_notice, an
               {
                 environmentId,
                 label: host.label,
+                product: host.product,
                 ...unseenConnectDevices(host.devices, seen[environmentId]),
               },
             ]
@@ -137,7 +137,7 @@ const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((_notice, an
       notice.hosts.length === 1
         ? notice.devices.length === 1
           ? m(
-              msg`${{ device: firstDevice }} connected through ${{ product: "T3 Connect" }}. If this was not you, remove it in Settings → Access in T3 Code on that computer.`,
+              msg`${{ device: firstDevice }} connected through ${{ product: firstHost.product }}. If this was not you, remove it in Settings → Access in T3 Code on that computer.`,
             )
           : m(
               msg`${plural(
@@ -146,11 +146,11 @@ const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((_notice, an
                   one: part`${{ count: notice.devices.length }} device`,
                   other: part`${{ count: notice.devices.length }} devices`,
                 },
-              )} connected through ${{ product: "T3 Connect" }}. If this was not you, remove them in Settings → Access in T3 Code on that computer.`,
+              )} connected through ${{ product: firstHost.product }}. If this was not you, remove them in Settings → Access in T3 Code on that computer.`,
             )
         : notice.devices.length === 1
           ? m(
-              msg`${{ device: firstDevice }} connected through ${{ product: "T3 Connect" }}. If this was not you, remove it in Settings → Access in T3 Code on each computer.`,
+              msg`${{ device: firstDevice }} connected through ${{ product: firstHost.product }}. If this was not you, remove it in Settings → Access in T3 Code on each computer.`,
             )
           : m(
               msg`${plural(
@@ -159,7 +159,7 @@ const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((_notice, an
                   one: part`${{ count: notice.devices.length }} device`,
                   other: part`${{ count: notice.devices.length }} devices`,
                 },
-              )} connected through ${{ product: "T3 Connect" }}. If this was not you, remove them in Settings → Access in T3 Code on each computer.`,
+              )} connected through ${{ product: firstHost.product }}. If this was not you, remove them in Settings → Access in T3 Code on each computer.`,
             ),
       [
         {
@@ -187,10 +187,14 @@ function NewConnectDeviceWatcher(props: {
   // Older servers omit the list.
   const devices = access.data?.type === "snapshot" ? access.data.payload.connectDevices : undefined;
 
+  const policy =
+    access.data?.type === "snapshot" ? access.data.payload.kodeConnectPolicy : undefined;
   const check = useEffectEvent(async (current: ReadonlyArray<AuthConnectDevice>) => {
+    const announce = policy ? policy === "account" : props.announce;
     announcedHosts.set(props.environmentId, {
       label: props.environmentLabel,
-      announce: props.announce,
+      announce,
+      product: policy ? "Kode Connect" : "T3 Connect",
       devices: current,
     });
     const seen = await loadSeenThrough();
@@ -198,7 +202,7 @@ function NewConnectDeviceWatcher(props: {
     if (seen === null || announcedHosts.get(props.environmentId)?.devices !== current) return;
     const seenThrough = seen[props.environmentId];
     const { unseen, newest } = unseenConnectDevices(current, seenThrough);
-    if (!props.announce || unseen.length === 0) {
+    if (!announce || unseen.length === 0) {
       if (seenThrough !== newest) {
         await markConnectDevicesSeen([{ environmentId: props.environmentId, newest }]);
       }

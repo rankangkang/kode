@@ -28,6 +28,7 @@ import {
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
+import { DetailField } from "./ConnectDetailField";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { EnvironmentRow } from "./EnvironmentRow";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
@@ -94,15 +95,6 @@ function instanceError(error: unknown, fallback: string) {
     }
   }
   return fallback;
-}
-
-function DetailField({ label, value }: { readonly label: string; readonly value: string }) {
-  return (
-    <div className="space-y-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="wrap-anywhere select-text text-sm">{value}</dd>
-    </div>
-  );
 }
 
 export function ConnectManagement({

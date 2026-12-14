@@ -1,3 +1,4 @@
+import { KodeConnectDevicePolicy } from "./kodeConnect.ts";
 import * as Schema from "effect/Schema";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
@@ -403,6 +404,7 @@ export const AuthClientSession = Schema.Struct({
 export type AuthClientSession = typeof AuthClientSession.Type;
 
 export const AuthAccessSnapshot = Schema.Struct({
+  kodeConnectPolicy: Schema.optionalKey(KodeConnectDevicePolicy),
   pairingLinks: Schema.Array(AuthPairingLink),
   clientSessions: Schema.Array(AuthClientSession),
   /** Older servers omit it; they have no device approval. */

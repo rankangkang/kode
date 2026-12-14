@@ -839,7 +839,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   // With approval off a revoked T3 Connect device signs straight back in, so offer to turn it
   // on. Older servers have no such setting, and revoking there goes ahead as before.
   const connectApprovalOff =
-    accessEnvironment?.serverConfig?.settings.requireConnectDeviceApproval === false;
+    !(
+      authAccessChanges.data?.type === "snapshot" &&
+      authAccessChanges.data.payload.kodeConnectPolicy
+    ) && accessEnvironment?.serverConfig?.settings.requireConnectDeviceApproval === false;
   const requestConnectRevoke = (title: string, revoke: () => Promise<void>) => {
     if (connectApprovalOff && canWriteAccess) setPendingConnectRevoke({ title, revoke });
     else void revoke();
