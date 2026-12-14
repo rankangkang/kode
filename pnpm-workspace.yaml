@@ -190,6 +190,8 @@ overrides:
   expo-constants: 58.0.16
   "expo-sharing>@expo/config-plugins": 58.0.13
   "expo-sharing>@expo/config-types": 58.0.3
+  # Blume 2.2.7 requires markdown-satteri 0.4, while MDX 8.2 requires 0.5.
+  "blume@2.2.7>@astrojs/mdx": 8.1.6
   # Resolve below remark-math so Vite, Metro and Node use the same tokenizer.
   "remark-math>micromark-extension-math": npm:micromark-extension-llm-math@3.1.0
   micromark-extension-gfm-table: 2.1.1
