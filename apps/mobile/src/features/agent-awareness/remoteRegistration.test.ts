@@ -86,6 +86,10 @@ const registrationRecordStore = vi.hoisted(() => ({
   } | null,
 }));
 
+vi.mock("expo-application", () => ({
+  getIosPushNotificationServiceEnvironmentAsync: () => Promise.resolve("development"),
+}));
+
 vi.mock("expo-constants", () => ({
   default: {
     expoConfig: {
@@ -514,6 +518,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
   it.effect("registers the APNs device when cloud auth becomes available", () => {
     const fetchMock = stubRelayFetch();
     Constants.expoConfig!.extra = {
+      appVariant: "production",
       relay: {
         url: "https://relay.example.test/",
       },
@@ -536,6 +541,10 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       const headers = request instanceof Request ? request.headers : new Headers(init?.headers);
       const dpop = headers.get("dpop");
       expect(url).toBe("https://relay.example.test/v1/mobile/devices");
+      const registration = yield* Effect.promise(() =>
+        new Request(request instanceof Request ? request : url, init).json(),
+      );
+      expect(registration).toMatchObject({ apsEnvironment: "sandbox" });
       expect(method).toBe("POST");
       expect(headers.get("authorization")).toBe("DPoP relay-dpop-token");
       expect(dpop).toEqual(expect.any(String));
