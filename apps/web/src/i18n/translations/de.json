@@ -8724,6 +8724,7 @@
   "24c98c5086b8e76e": "Keine auswählen",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
   "870f6d8ada14f7bb": "Auswahl",
+  "d5fee41d56b41893": "Dateiauszug",
   "ebabfd5ade14ab44": "Review-Kommentar",
   "46514921584caa25": [
     [
@@ -9388,7 +9389,6 @@
   "f5891060a52467c2": ["Z. ", ["start"], " bis Z. ", ["end"], " (vorher)"],
   "f6297a96d28466a3": ["Z. ", ["start"], " bis Z. ", ["end"]],
   "a1578428b5f6df44": "Dateikommentar",
-  "d5fee41d56b41893": "Dateiauszug",
   "3abbdc3094b1008f": "Review-Leitfaden",
   "ceaff808ba0d18b9": ["Review von PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " bis ", ["end"]],
@@ -13797,8 +13797,8 @@
   "ac1c9d60f51adb0b": "Mit E-Mail anmelden",
   "02b46c0369b573ca": "Mit einem Passkey anmelden",
   "271368293f28803c": "Willkommen",
+  "c7cdc09400dfe9c4": ["Willkommen bei ", ["product"]],
   "47707c446d5d4f6b": "Vorerst überspringen",
-  "edf393ff951b533a": "Willkommen bei T3 Code",
   "f932a5c20cca3fa7": "Melde dich unten an, um T3 Code optimal zu nutzen",
   "4c55f95d7bf70897": "Einstellungen konnten nicht gelesen werden",
   "a88b5d1676f9a308": "Verbindung wird noch hergestellt",

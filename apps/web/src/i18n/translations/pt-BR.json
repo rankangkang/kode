@@ -8699,6 +8699,7 @@
   "24c98c5086b8e76e": "Selecionar nenhum",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
   "870f6d8ada14f7bb": "Seleção",
+  "d5fee41d56b41893": "Trecho do arquivo",
   "ebabfd5ade14ab44": "Comentário de revisão",
   "46514921584caa25": [
     [
@@ -9333,7 +9334,6 @@
   "f5891060a52467c2": ["L", ["start"], " a L", ["end"], " (antes)"],
   "f6297a96d28466a3": ["L", ["start"], " a L", ["end"]],
   "a1578428b5f6df44": "Comentário no arquivo",
-  "d5fee41d56b41893": "Trecho do arquivo",
   "3abbdc3094b1008f": "Guia de revisão",
   "ceaff808ba0d18b9": ["Revisão do PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " a ", ["end"]],
@@ -13703,8 +13703,8 @@
   "ac1c9d60f51adb0b": "Entrar com e-mail",
   "02b46c0369b573ca": "Entrar com uma chave de acesso",
   "271368293f28803c": "Boas-vindas",
+  "c7cdc09400dfe9c4": ["Boas-vindas ao ", ["product"]],
   "47707c446d5d4f6b": "Pular por enquanto",
-  "edf393ff951b533a": "Boas-vindas ao T3 Code",
   "f932a5c20cca3fa7": "Entre abaixo para ter a melhor experiência",
   "4c55f95d7bf70897": "Não foi possível ler as configurações",
   "a88b5d1676f9a308": "Ainda conectando",

@@ -9583,6 +9583,7 @@
   "24c98c5086b8e76e": "Odznacz wszystko",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
   "870f6d8ada14f7bb": "Zaznaczenie",
+  "d5fee41d56b41893": "Fragment pliku",
   "ebabfd5ade14ab44": "Komentarz przeglądu",
   "46514921584caa25": [
     [
@@ -10273,7 +10274,6 @@
   "f5891060a52467c2": ["L", ["start"], " do L", ["end"], " (przed)"],
   "f6297a96d28466a3": ["L", ["start"], " do L", ["end"]],
   "a1578428b5f6df44": "Komentarz do pliku",
-  "d5fee41d56b41893": "Fragment pliku",
   "3abbdc3094b1008f": "Przewodnik przeglądu",
   "ceaff808ba0d18b9": ["Przegląd PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " do ", ["end"]],
@@ -14778,8 +14778,8 @@
   "ac1c9d60f51adb0b": "Zaloguj się przez e-mail",
   "02b46c0369b573ca": "Zaloguj się kluczem dostępu",
   "271368293f28803c": "Witamy",
+  "c7cdc09400dfe9c4": ["Witamy w ", ["product"]],
   "47707c446d5d4f6b": "Pomiń na razie",
-  "edf393ff951b533a": "Witamy w T3 Code",
   "f932a5c20cca3fa7": "Zaloguj się poniżej, aby w pełni korzystać z aplikacji",
   "4c55f95d7bf70897": "Nie udało się odczytać ustawień",
   "a88b5d1676f9a308": "Nadal trwa łączenie",

@@ -3,6 +3,7 @@ import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-de
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   trimAsciiWhitespace,
+  DEFAULT_DIFF_SCOPE,
   type DefaultDiffScope,
   type RunId,
   type ScopedThreadRef,
@@ -127,7 +128,7 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
   persist(
     (set, get) => ({
       byThreadKey: {},
-      defaultScope: "branch",
+      defaultScope: DEFAULT_DIFF_SCOPE,
       branchBaseRefByThreadKey: {},
       gitRepositoryPathByThreadKey: {},
       selectGitScope: (ref, scope) => set((state) => withScope(state, ref, scope)),
@@ -339,7 +340,7 @@ export function selectThreadDiffPanelSelection(
   const fallback =
     DEFAULT_SELECTIONS[
       defaultScope === "latest" ? "latest-turn" : (defaultScope ?? state.defaultScope)
-    ] ?? DEFAULT_SELECTIONS.branch;
+    ] ?? DEFAULT_SELECTIONS[DEFAULT_DIFF_SCOPE];
   if (!ref) return fallback;
   return state.byThreadKey[scopedThreadKey(ref)] ?? fallback;
 }

@@ -35,7 +35,7 @@ const sources = {
   dark: {
     horizon: require("../../../assets/welcome-motion/horizon.jpg"),
     orbits: require("../../../assets/welcome-motion/orbits.png"),
-    mark: require("../../../assets/welcome-motion/mark.png"),
+    mark: require("../../../assets/android-icon-mark.png"),
     light: require("../../../assets/welcome-motion/light.png"),
     trail: require("../../../assets/welcome-motion/trail.png"),
     spark: require("../../../assets/welcome-motion/spark.png"),
@@ -43,7 +43,7 @@ const sources = {
   light: {
     horizon: require("../../../assets/welcome-motion/light/horizon.jpg"),
     orbits: require("../../../assets/welcome-motion/light/orbits.png"),
-    mark: require("../../../assets/welcome-motion/light/mark.png"),
+    mark: require("../../../assets/android-icon-mark.png"),
     light: require("../../../assets/welcome-motion/light/light.png"),
     trail: require("../../../assets/welcome-motion/light/trail.png"),
     spark: require("../../../assets/welcome-motion/light/spark.png"),
@@ -98,7 +98,8 @@ function LayerImage({
     <AnimatedImage
       accessible={false}
       source={decoded[scheme]?.[layer.name] ?? sources[scheme][layer.name]}
-      contentFit="fill"
+      contentFit={layer.name === "mark" ? "contain" : "fill"}
+      {...(layer.name === "mark" && scheme === "light" ? { tintColor: "#151515" } : {})}
       // Frame 0 scales the art up to the splash; a source decoded at slot size would blur.
       allowDownscaling={false}
       transition={null}

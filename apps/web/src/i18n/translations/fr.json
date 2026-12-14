@@ -8722,6 +8722,7 @@
   "24c98c5086b8e76e": "Tout désélectionner",
   "bbc5a6605d82655d": [["status"], " : ", ["title"]],
   "870f6d8ada14f7bb": "Sélection",
+  "d5fee41d56b41893": "Extrait de fichier",
   "ebabfd5ade14ab44": "Commentaire de revue",
   "46514921584caa25": [
     [
@@ -9360,7 +9361,6 @@
   "f5891060a52467c2": ["L", ["start"], " à L", ["end"], " (avant)"],
   "f6297a96d28466a3": ["L", ["start"], " à L", ["end"]],
   "a1578428b5f6df44": "Commentaire de fichier",
-  "d5fee41d56b41893": "Extrait de fichier",
   "3abbdc3094b1008f": "Guide de revue",
   "ceaff808ba0d18b9": ["Revue de la PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " à ", ["end"]],
@@ -13749,8 +13749,8 @@
   "ac1c9d60f51adb0b": "Se connecter par e-mail",
   "02b46c0369b573ca": "Se connecter avec une clé d’accès",
   "271368293f28803c": "Bienvenue",
+  "c7cdc09400dfe9c4": ["Bienvenue sur ", ["product"]],
   "47707c446d5d4f6b": "Passer pour l’instant",
-  "edf393ff951b533a": "Bienvenue dans T3 Code",
   "f932a5c20cca3fa7": "Connectez-vous ci-dessous pour une expérience optimale",
   "4c55f95d7bf70897": "Impossible de lire les paramètres",
   "a88b5d1676f9a308": "Connexion en cours",

@@ -8605,6 +8605,7 @@
   "24c98c5086b8e76e": "Välj ingen",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
   "870f6d8ada14f7bb": "Markering",
+  "d5fee41d56b41893": "Filutdrag",
   "ebabfd5ade14ab44": "Granskningskommentar",
   "46514921584caa25": [
     [
@@ -9249,7 +9250,6 @@
   "f5891060a52467c2": ["L", ["start"], " till L", ["end"], " (före)"],
   "f6297a96d28466a3": ["L", ["start"], " till L", ["end"]],
   "a1578428b5f6df44": "Filkommentar",
-  "d5fee41d56b41893": "Filutdrag",
   "3abbdc3094b1008f": "Granskningsguide",
   "ceaff808ba0d18b9": ["Granskning av PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " till ", ["end"]],
@@ -13604,8 +13604,8 @@
   "ac1c9d60f51adb0b": "Logga in med e-post",
   "02b46c0369b573ca": "Logga in med en nyckel",
   "271368293f28803c": "Välkommen",
+  "c7cdc09400dfe9c4": ["Välkommen till ", ["product"]],
   "47707c446d5d4f6b": "Hoppa över nu",
-  "edf393ff951b533a": "Välkommen till T3 Code",
   "f932a5c20cca3fa7": "Logga in nedan för bästa upplevelse",
   "4c55f95d7bf70897": "Kunde inte läsa inställningarna",
   "a88b5d1676f9a308": "Ansluter fortfarande",
