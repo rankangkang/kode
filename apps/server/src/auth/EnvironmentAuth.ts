@@ -1372,7 +1372,6 @@ export const make = Effect.gen(function* () {
 
   const revokePairingLink: EnvironmentAuth["Service"]["revokePairingLink"] = (id) =>
     bootstrapCredentials.revoke(id).pipe(
-      connectTrustLock.withPermits(1),
       Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })),
       connectTrustLock.withPermits(1),
       Effect.withSpan("EnvironmentAuth.revokePairingLink"),
@@ -1476,7 +1475,6 @@ export const make = Effect.gen(function* () {
     pairingLinkId,
   ) =>
     bootstrapCredentials.approveConnectRequest(pairingLinkId).pipe(
-      connectTrustLock.withPermits(1),
       Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
       connectTrustLock.withPermits(1),
       Effect.withSpan("EnvironmentAuth.approveConnectDevice"),
