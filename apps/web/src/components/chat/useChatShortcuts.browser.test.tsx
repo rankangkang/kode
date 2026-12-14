@@ -1,3 +1,4 @@
+import { isMacPlatform } from "../../lib/utils";
 import {
   EnvironmentId,
   MessageId,
@@ -636,6 +637,8 @@ it("consumes bare Escape when dismissing a live citation before stopping the run
   expect(stops).toEqual(["main"]);
 });
 
+const findMod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+
 it("steps find matches with Mod+G and Mod+Shift+G from the find input", async () => {
   const steps: number[] = [];
   await using screen = await render(
@@ -658,8 +661,8 @@ it("steps find matches with Mod+G and Mod+Shift+G from the find input", async ()
   );
   await userEvent.click(screen.getByRole("searchbox", { name: "Find in thread" }));
 
-  await userEvent.keyboard("{Control>}g{/Control}");
-  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
+  await userEvent.keyboard(`{${findMod}>}g{/${findMod}}`);
+  await userEvent.keyboard(`{${findMod}>}{Shift>}G{/Shift}{/${findMod}}`);
 
   expect(steps).toEqual([1, -1]);
 });
@@ -712,7 +715,7 @@ it("lets the find input take Mod+Shift+G before the branch picker binding", asyn
     options,
   );
   await userEvent.click(screen.getByRole("searchbox", { name: "Find in thread" }));
-  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
+  await userEvent.keyboard(`{${findMod}>}{Shift>}G{/Shift}{/${findMod}}`);
   expect(steps).toEqual([-1]);
   expect(branchOpens).toEqual([]);
 

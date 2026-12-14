@@ -1,3 +1,4 @@
+import { fromYaml } from "@t3tools/shared/schemaYaml";
 import {
   ServerNpmReleaseError,
   ServerNpmReleaseInput,
@@ -83,12 +84,10 @@ export const resolveMirrorVersion = Effect.fn("NpmRelease.resolveMirrorVersion")
     Effect.mapError(() => unreadable),
     Effect.timeoutOrElse({ duration: Duration.seconds(30), orElse: () => Effect.fail(unreadable) }),
   );
-  const version = /^version:\s*["']?([^"'\s]+)/m.exec(body)?.[1];
-  if (
-    version === undefined ||
-    !isExactServiceVersion(version) ||
-    cliReleaseChannelOf(version) !== channel
-  ) {
+  const { version } = yield* Schema.decodeEffect(
+    fromYaml(Schema.Struct({ version: Schema.String })),
+  )(body).pipe(Effect.mapError(() => unreadable));
+  if (!isExactServiceVersion(version) || cliReleaseChannelOf(version) !== channel) {
     return yield* unreadable;
   }
   return version;

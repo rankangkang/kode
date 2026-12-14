@@ -193,7 +193,7 @@ it.layer(NodeServices.layer)("kode install", (it) => {
       const olderExe = path.join(runtimeDir, "versions/0.0.1/t3.exe");
       yield* fs.writeFileString(olderExe, "");
       const junction = path.join(root, "junction");
-      yield* fs.symlink(path.join(root, ".t3"), junction);
+      yield* fs.symlink(path.join(root, ".kode"), junction);
       yield* fs.writeFileString(
         shim,
         `@echo off\r\n"${path.join(junction, "runtime/versions/0.0.1/t3.exe")}" %*`,

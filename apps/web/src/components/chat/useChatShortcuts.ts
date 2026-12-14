@@ -259,8 +259,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   const handleEscape = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.key !== "Escape" ||
-      !input.enabled ||
-      !input.threadFindActive ||
+      (!embedded && !input.enabled) ||
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
@@ -288,7 +287,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   });
   const handleSideChatShortcut = useEffectEvent(
     (event: KeyboardEvent, pane: HTMLElement, selectionOnly = false) => {
-      if (!input.enabled || event.defaultPrevented || isCommandPaletteOpen()) return;
+      if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
       if (
         !selectionOnly &&
         !(pane.ownerDocument !== document && event.target === pane.ownerDocument.body) &&
@@ -312,6 +311,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         },
       );
       if (selectionOnly && command !== "composer.addSelection") return;
+      if (!input.enabled && command === "composer.addSelection") return;
       let run: ChatShortcutHandler | undefined;
       // A thread pop-out is the only chat in its window, so its stop shortcut stops its thread.
       // Escape still closes find or an open layer first.
@@ -371,11 +371,11 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       if (sideChatPaneForSelection(event.target) === pane)
         handleSideChatShortcut(event, pane!, true);
     };
-    if (embedded) paneWindow.addEventListener("keydown", onSelectionKey, true);
+    if (pane) paneWindow.addEventListener("keydown", onSelectionKey, true);
     return () => {
       paneWindow.removeEventListener("keydown", onKeyDownCapture, true);
       target.removeEventListener("keydown", onKeyDown);
-      if (embedded) paneWindow.removeEventListener("keydown", onSelectionKey, true);
+      if (pane) paneWindow.removeEventListener("keydown", onSelectionKey, true);
       if (pane) {
         embeddedPanes.delete(pane);
         if (popupOwners.get(pane.ownerDocument) === pane) popupOwners.delete(pane.ownerDocument);

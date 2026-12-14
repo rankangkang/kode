@@ -167,6 +167,7 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [action, setAction] = useState<{
     source: SelectionSource;
+    editorQuote: CapturedSelectionQuote | null;
     position: SelectionActionPoint;
     shortcutContext: Partial<ShortcutMatchContext>;
     actions: readonly SelectionAction[];
@@ -225,7 +226,8 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
         const source =
           resolveSelectionSource(owner, target) ??
           (target === document.body && gestureSource ? gestureSource : null);
-        if (!source || !visibleSelectionSource(source, owner) || !source.read()) {
+        const captured = source && visibleSelectionSource(source, owner) ? source.read() : null;
+        if (!source || !captured) {
           setAction(null);
           return;
         }
@@ -233,6 +235,8 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
         const selectionRect = selectionActionRect(source.element);
         setAction({
           source,
+          // The editor can discard its carets on pointerdown before the action receives a click.
+          editorQuote: source.editableTarget?.(target) ? captured : null,
           actions: source.actions?.() ?? [],
           shortcutContext: readShortcutContext(target),
           position: resolveSelectionActionPosition({
@@ -309,7 +313,7 @@ function VisibleSelectionQuoteOverlay({ root }: { root: HTMLElement | null }) {
       }}
       shortcut={shortcut}
       onAdd={() => {
-        const captured = action.source.read();
+        const captured = action.source.read() ?? action.editorQuote;
         if (captured) insert(action.source, captured);
         else setAction(null);
       }}

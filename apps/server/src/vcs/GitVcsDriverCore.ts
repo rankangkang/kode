@@ -4444,26 +4444,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
     }
 
-    const [stagedStats, unstagedStats] = yield* Effect.all([
-      executeGit(
-        "GitVcsDriver.status.staged",
-        cwd,
-        [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "diff", "--cached", "--numstat", "-z", "--"],
-        { maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
-      ),
-      executeGit(
-        "GitVcsDriver.status.unstaged",
-        cwd,
-        [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "diff-files", "--numstat", "-z", "--"],
-        { maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
-      ),
-    ]);
-    const stagedByPath = new Map(
-      parseReviewNumstatWithMeta(stagedStats.stdout).files.map((file) => [file.path, file]),
-    );
-    const unstagedByPath = new Map(
-      parseReviewNumstatWithMeta(unstagedStats.stdout).files.map((file) => [file.path, file]),
-    );
     const stateByPath = new Map<
       string,
       { staged: boolean; unstaged: boolean; untracked: boolean; conflicted: boolean }
@@ -4639,6 +4619,37 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       if (fileStatMap.has(filePath)) continue;
       files.push({ path: filePath, insertions: 0, deletions: 0 });
     }
+    let hasStaged = false;
+    let hasUnstaged = false;
+    for (const file of stateByPath.values()) {
+      hasStaged ||= file.staged;
+      hasUnstaged ||= file.unstaged && !file.untracked;
+      if (hasStaged && hasUnstaged) break;
+    }
+    const [stagedStats, unstagedStats] = yield* Effect.all([
+      hasStaged
+        ? executeGit(
+            "GitVcsDriver.status.staged",
+            cwd,
+            [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "diff", "--cached", "--numstat", "-z", "--"],
+            { maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
+          )
+        : Effect.succeed({ stdout: "" }),
+      hasUnstaged
+        ? executeGit(
+            "GitVcsDriver.status.unstaged",
+            cwd,
+            [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "diff-files", "--numstat", "-z", "--"],
+            { maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
+          )
+        : Effect.succeed({ stdout: "" }),
+    ]);
+    const stagedByPath = new Map(
+      parseReviewNumstatWithMeta(stagedStats.stdout).files.map((file) => [file.path, file]),
+    );
+    const unstagedByPath = new Map(
+      parseReviewNumstatWithMeta(unstagedStats.stdout).files.map((file) => [file.path, file]),
+    );
     const sidedFiles = files
       .map((file) => {
         const stagedStat = stagedByPath.get(file.path);
@@ -7866,25 +7877,60 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             file.changeType !== undefined &&
             file.changeType !== "deleted",
         ) === true;
+      const readPatch = (
+        ref: string,
+        env: NodeJS.ProcessEnv | undefined,
+        allowNonZeroExit = false,
+      ) =>
+        executeGit(
+          "GitVcsDriver.getReviewDiffPreview.patch",
+          cwd,
+          [...diffArgs, ...patchArgs, ...(ref ? [ref] : []), "--", ...pathArgs],
+          {
+            allowNonZeroExit,
+            maxOutputBytes: patchLimit,
+            appendTruncationMarker: true,
+            stopAtOutputLimit: true,
+            env,
+          },
+        ).pipe(
+          Effect.map((result) => ({
+            ...result,
+            stdout: collapseBinaryFormatPatches(result.stdout),
+          })),
+        );
       const readTrackedDiff = Effect.fn("GitVcsDriver.getReviewDiffPreview.tracked")(function* (
         ref: string | null,
         env?: NodeJS.ProcessEnv,
-        metadataOnly = false,
+        mode: "patch" | "metadata" | "partial" = "patch",
       ) {
         if (ref === null) return { stdout: "", stdoutTruncated: false, files: [] };
+        // A partial preview sends the bounded patch without file statistics, so it reads no
+        // numstat: in a large working tree that read costs seconds on every refresh.
+        if (mode === "partial") {
+          let patch = yield* readPatch(ref, env, true);
+          if (patch.exitCode !== 0 && ref === "HEAD" && isUnbornHeadStderr(patch.stderr)) {
+            patch = yield* readPatch(yield* readEmptyTreeHash(cwd), env, true);
+          }
+          if (patch.exitCode !== 0) {
+            return yield* new GitCommandError({
+              operation: "GitVcsDriver.getReviewDiffPreview.patch",
+              cwd,
+              command: "git diff --patch",
+              detail: "Could not read the diff.",
+              exitCode: patch.exitCode,
+            });
+          }
+          return { ...patch, files: [] };
+        }
         const stat =
           env === undefined && ref === indexedRef && indexedStat !== undefined
             ? indexedStat
             : yield* readStats(ref, env);
-        if (metadataOnly || stat.files.length === 0) {
+        if (mode === "metadata" || stat.files.length === 0) {
           return { stdout: "", stdoutTruncated: false, files: stat.files };
         }
-        const patch = yield* executeGit(
-          "GitVcsDriver.getReviewDiffPreview.patch",
-          cwd,
-          [...diffArgs, ...patchArgs, ...(stat.ref ? [stat.ref] : []), "--", ...pathArgs],
-          { maxOutputBytes: patchLimit, appendTruncationMarker: true, env },
-        );
+        const patch = yield* readPatch(stat.ref, env);
         if (input.file === undefined) return { ...patch, files: stat.files };
         const files = yield* confirmFingerprints(
           stat.files,
@@ -7910,16 +7956,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         if (tracked !== undefined && complete && untracked.env === undefined) {
           return [tracked.dirty, tracked.base, true] as const;
         }
-        const metadataOnly = input.metadataOnly === true && !input.file && complete;
+        const mode = !complete
+          ? "partial"
+          : input.metadataOnly && !input.file
+            ? "metadata"
+            : "patch";
         const [dirty, base] =
           review.mergeBase === dirtyRef
-            ? yield* readTrackedDiff(dirtyRef, untracked?.env, metadataOnly).pipe(
+            ? yield* readTrackedDiff(dirtyRef, untracked?.env, mode).pipe(
                 Effect.map((result) => [result, result] as const),
               )
             : yield* Effect.all(
                 [
-                  readTrackedDiff(dirtyRef, untracked?.env, metadataOnly),
-                  readTrackedDiff(review.mergeBase, untracked?.env, metadataOnly),
+                  readTrackedDiff(dirtyRef, untracked?.env, mode),
+                  readTrackedDiff(review.mergeBase, untracked?.env, mode),
                 ],
                 { concurrency: 2 },
               );

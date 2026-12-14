@@ -115,6 +115,10 @@ it.layer(NodeServices.layer)("CLI archive language tools", (it) => {
             manifest.dependencies[fixture.nativePackage],
             rootPackageJson.devDependencies["@effect/tsgo"],
           );
+          yield* fs.makeDirectory(
+            path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6"),
+            { recursive: true },
+          );
           for (const [file, contents] of files) {
             const destination = path.join(compiler, file);
             yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
