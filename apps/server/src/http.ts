@@ -67,6 +67,7 @@ import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { isDirectRouteRequest } from "./auth/utils.ts";
 import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
+import { hostedAppUrlConfig, relayUrlConfig } from "./cloud/publicConfig.ts";
 import {
   annotateEnvironmentRequest,
   failEnvironmentScopeRequired,
@@ -492,6 +493,13 @@ export const layerBrowserApiCors = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const devOrigin = config.devUrl?.origin;
+    // The hosted client uses DPoP over Connect. Keep it outside the trusted dev cookie origins.
+    const hostedOrigin = devOrigin
+      ? yield* relayUrlConfig.pipe(
+          Effect.andThen(hostedAppUrlConfig),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : undefined;
     // Credentialed dev requests need explicit Vite/Electron origins; originless desktop/native
     // requests and packaged servers use the non-credentialed wildcard.
     const wildcardCors = HttpMiddleware.cors({
@@ -518,7 +526,14 @@ export const layerBrowserApiCors = Layer.unwrap(
           const path = request.url.split("?", 1)[0];
           if (path === MCP_HTTP_PATH || path?.startsWith(`${MCP_HTTP_PATH}/up/`)) return httpEffect;
           if (!withDevCors) return withWildcardCors;
-          if (request.headers.origin !== undefined) return withDevCors;
+          const origin = request.headers.origin;
+          if (
+            origin !== undefined &&
+            (origin !== hostedOrigin ||
+              origin === devOrigin ||
+              config.devAllowedOrigins.includes(origin))
+          )
+            return withDevCors;
           if (request.method === "OPTIONS") {
             return Effect.map(withWildcardCors, withVaryOrigin);
           }

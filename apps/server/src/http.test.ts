@@ -7,6 +7,7 @@ import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Context from "effect/Context";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
@@ -227,6 +228,11 @@ describe("browser API CORS", () => {
     ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "http-dev-cors-test-" })));
     const layerApp = Layer.merge(layerRoute, ServerHttp.layerBrowserApiCors).pipe(
       Layer.provide(layerDevConfig),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ T3CODE_RELAY_URL: "https://relay.t3.codes" }),
+        ),
+      ),
       Layer.provide(NodeServices.layer),
     );
     const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
@@ -254,6 +260,18 @@ describe("browser API CORS", () => {
       );
       expect(allowed.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:5733");
       expect(allowed.headers.get("access-control-allow-credentials")).toBe("true");
+
+      for (const method of ["OPTIONS", "GET"]) {
+        const hosted = await handler(
+          new Request("https://dev.example/api/environment", {
+            method,
+            headers: { origin: "https://app.t3.codes" },
+          }),
+        );
+        expect(hosted.headers.get("access-control-allow-origin")).toBe("*");
+        expect(hosted.headers.get("access-control-allow-credentials")).toBeNull();
+        expect(hosted.headers.get("vary")).toContain("Origin");
+      }
 
       const disallowed = await handler(
         new Request("https://dev.example/api/environment", {
