@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalTimersInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-timers-in-effect -- The Connect tunnel owns native HTTP sockets and their timers.
 import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
 import type * as Undici from "undici";

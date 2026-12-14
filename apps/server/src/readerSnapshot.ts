@@ -32,7 +32,7 @@ const parseBlame = (output: string): ReaderBlame | null => {
   const author = headers.get("author");
   if (author === undefined) return null;
   const authorTime = Number(headers.get("author-time"));
-  // @effect-diagnostics-next-line globalDate:off -- Git blame timestamps are converted at this boundary.
+  // oxlint-disable-next-line effecttsgo/global-date -- Git blame timestamps are converted at this boundary.
   const date = Number.isFinite(authorTime) ? new Date(authorTime * 1000).toISOString() : null;
   const uncommitted = /^0+$/.test(commit);
   return {

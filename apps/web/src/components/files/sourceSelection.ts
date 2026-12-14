@@ -48,6 +48,7 @@ export function fileSelectionExcerpt(
   };
   return isEditorPath(path) ? { path, start: excerpt.start, end: excerpt.end } : fallback;
 }
+import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 
 interface Point {
   readonly node: Node;
@@ -96,7 +97,7 @@ function sameRange(a: StaticRange | undefined, b: StaticRange | undefined) {
 }
 
 function rowOf(node: Node) {
-  const element = node instanceof Element ? node : node.parentElement;
+  const element = isElementOfAnyWindow(node) ? node : node.parentElement;
   return element?.closest<HTMLElement>("[data-line]") ?? null;
 }
 
@@ -203,7 +204,7 @@ export class SourceSelection {
    * (`afterRender`) keeps every end its unmounted row left between rows.
    */
   #read(root: ShadowRoot, afterRender: boolean) {
-    const selection = document.getSelection();
+    const selection = root.ownerDocument.getSelection();
     let range: StaticRange | undefined;
     try {
       range = selection?.getComposedRanges({ shadowRoots: [root] })[0];
@@ -284,7 +285,7 @@ export class SourceSelection {
     if (!mounted || !this.#ends) return;
     const anchor = this.#pointAt(this.#ends.anchor, mounted);
     const focus = this.#pointAt(this.#ends.focus, mounted);
-    const selection = document.getSelection();
+    const selection = root.ownerDocument.getSelection();
     const range = selection?.getComposedRanges({ shadowRoots: [root] })[0];
     const { anchor: anchorOffset, focus: focusOffset } = this.#ends;
     const clipped =
@@ -334,6 +335,12 @@ export class SourceSelection {
     const mounted = this.#read(root, false);
     this.#pressed = false;
     this.#clicking = false;
+    if (this.#ends?.anchor === 0 && this.#ends.focus === text.length) {
+      const selection = root.ownerDocument.getSelection();
+      const range = selection?.getComposedRanges({ shadowRoots: [root] })[0];
+      // Redrawing Select All's range here would cancel the click that clears it.
+      if (range && !rowOf(range.startContainer) && !rowOf(range.endContainer)) return;
+    }
     this.#draw(root, mounted);
   }
 
@@ -360,6 +367,36 @@ export class SourceSelection {
   excerptForEditorRange(text: string, range: EditorRange) {
     this.#use(text);
     return excerptForEditorRange(text, range, this.#starts);
+  }
+  /** The 1-based inclusive line range of the current non-collapsed selection, or `null`. */
+  selectedLineRange(
+    root: ShadowRoot,
+    text: string,
+  ): { readonly startLine: number; readonly endLine: number } | null {
+    this.#use(text);
+    this.#read(root, false);
+    if (!this.#ends) return null;
+    const start = Math.min(this.#ends.anchor, this.#ends.focus);
+    const end = Math.max(this.#ends.anchor, this.#ends.focus);
+    if (start === end) return null;
+    const startLineIndex = lineAt(this.#starts, start);
+    let endLineIndex = lineAt(this.#starts, end);
+    // Ending right at column 0 of a later line covers up through the previous line's break.
+    if (endLineIndex > startLineIndex && end === this.#starts[endLineIndex]) {
+      endLineIndex -= 1;
+    }
+    return {
+      startLine: startLineIndex + 1,
+      endLine: Math.max(startLineIndex, endLineIndex) + 1,
+    };
+  }
+
+  /** Clears the tracked selection offsets without touching the document text cache. */
+  clear() {
+    this.#ends = undefined;
+    this.#parked = undefined;
+    this.#pressed = false;
+    this.#clicking = false;
   }
 
   /** The text to copy when the browser's own copy would miss part of it, else `undefined`. */

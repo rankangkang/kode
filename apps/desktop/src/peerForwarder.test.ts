@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A real HTTP peer verifies raw headers, redirects and socket cancellation.
+// oxlint-disable effecttsgo/node-builtin-import -- A real HTTP peer verifies raw headers, redirects and socket cancellation.
 import { expect, it } from "vite-plus/test";
 import * as NodeHttp from "node:http";
 import { REVERSE_PEER_MAX_STREAMS, type ReversePeerResponse } from "@t3tools/contracts";

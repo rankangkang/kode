@@ -168,9 +168,7 @@ export const makeReaderLanguageSession = Effect.fn("ReaderLanguage.makeSession")
         const clientScope = yield* Scope.fork(scope);
         const client = yield* openClient(root).pipe(
           Scope.provide(clientScope),
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit) ? Scope.close(clientScope, exit) : Effect.void,
-          ),
+          Effect.onError((cause) => Scope.close(clientScope, Exit.failCause(cause))),
         );
         active = { root, server, launch, scope: clientScope, client };
       }

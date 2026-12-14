@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- Electron's close-request handshake runs at a native callback boundary.
+// oxlint-disable effecttsgo/global-timers -- Electron's close-request handshake runs at a native callback boundary.
 import * as Electron from "electron";
 import { PREPARE_WORKSPACE_CLOSE_CHANNEL } from "../ipc/channels.ts";
 

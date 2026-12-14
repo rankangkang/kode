@@ -646,11 +646,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       )
         return yield* identityConflict();
       return { authorizationUrl: authorization.authorizationUrl, state: login.state };
-    }).pipe(
-      Effect.onExit((exit) =>
-        exit._tag === "Failure" ? discardUnusedKey(keyId).pipe(Effect.ignore) : Effect.void,
-      ),
-    );
+    }).pipe(Effect.onError(() => discardUnusedKey(keyId).pipe(Effect.ignore)));
   });
 
   const finishLogin = Effect.fn("PersistentConnectSessions.finishLogin")(function* (input: {

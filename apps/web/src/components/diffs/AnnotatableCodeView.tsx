@@ -245,7 +245,8 @@ export function AnnotatableCodeView({
           (comment) =>
             comment.sectionId === sectionId &&
             comment.filePath === filePath &&
-            (comment.fenceLanguage ?? "diff") === "diff",
+            (comment.fenceLanguage ?? "diff") === "diff" &&
+            comment.text.trim().length > 0,
         )
         .reduce<DiffCommentLineAnnotation[]>((annotations, comment) => {
           const range = restoreDiffReviewCommentRange(fileDiff, comment);

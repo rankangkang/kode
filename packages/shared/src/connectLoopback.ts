@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Local OAuth listener; the reservation owns its timer and socket.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Local OAuth listener; the reservation owns its timer and socket.
 import * as NodeHttp from "node:http";
 
 const { createServer } = NodeHttp;

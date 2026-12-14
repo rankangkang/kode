@@ -14,6 +14,7 @@ import {
   resolvePullRequestAnchorRange,
 } from "@t3tools/shared/pullRequestAnchor";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { textDirection } from "~/textDirection";
 import type {
   CodeViewItem,
   DiffLineAnnotation,
@@ -144,6 +145,7 @@ import {
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
+  explainUnanchoredReviewSelection,
   getReviewPositionAnchor,
   InlineReviewThreads,
   PendingReviewCommentCard,
@@ -982,7 +984,7 @@ function PullRequestCodeTab({
                   (thread) =>
                     `${thread.id}:${thread.isResolved ? "r" : ""}:${
                       thread.isOutdated ? "o" : ""
-                    }:${thread.comments
+                    }:${thread.commentCount ?? ""}:${thread.nextCommentsCursor ?? ""}:${thread.comments
                       .map(
                         (comment) =>
                           `${comment.id}:${comment.author?.login ?? ""}:${comment.createdAt}:${comment.body}:${(
@@ -1159,6 +1161,7 @@ function PullRequestCodeTab({
   const beginComment = (
     range: SelectedLineRange | null,
     context: { item: CodeViewItem<ReviewAnnotationGroup> },
+    explainInvalidSelection = false,
   ) => {
     if (!range || !canSelectLines || withheldRefetching) return;
     const item = context.item;
@@ -1175,7 +1178,10 @@ function PullRequestCodeTab({
     const anchor =
       (sourceFile && resolveDiffReviewAnchor(sourceFile, range, rangeComments)) ??
       resolveDiffReviewAnchor(file, range, rangeComments);
-    if (anchor === null) return;
+    if (anchor === null) {
+      if (explainInvalidSelection) explainUnanchoredReviewSelection();
+      return;
+    }
     setDraft({
       identityKey: buildFileDiffIdentityKey(file),
       fileVersion: buildFileDiffContentVersion(file),
@@ -1539,7 +1545,10 @@ function PullRequestCodeTab({
               className="min-w-0 max-w-64 shrink-[999]"
               aria-label={gt`Diff scope: ${{ scope: scopeLabel }}`}
             >
-              <span className={cn("truncate", selectedCommit && "hidden @xl:inline")}>
+              <span
+                className={cn("truncate", selectedCommit && "hidden @xl:inline")}
+                dir={textDirection(scopeLabel)}
+              >
                 {scopeLabel}
               </span>
               {selectedCommit ? (
@@ -1563,7 +1572,14 @@ function PullRequestCodeTab({
                   <DropdownMenuRadioItem key={entry.oid} value={entry.oid} closeOnClick>
                     <span className="flex items-center gap-2">
                       <SharedTooltipTrigger
-                        render={<span className="min-w-0 truncate">{entry.messageHeadline}</span>}
+                        render={
+                          <span
+                            className="min-w-0 truncate"
+                            dir={textDirection(entry.messageHeadline)}
+                          >
+                            {entry.messageHeadline}
+                          </span>
+                        }
                         label={entry.messageHeadline}
                       />
                       <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">

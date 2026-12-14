@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Independent AES-GCM keyring fixture and ES256 verification.
+// oxlint-disable effecttsgo/node-builtin-import -- Independent AES-GCM keyring fixture and ES256 verification.
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";

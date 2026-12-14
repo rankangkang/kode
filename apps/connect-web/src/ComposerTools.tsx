@@ -116,6 +116,7 @@ export function CommandMenu({
     ? getProviderSlashCommandsForSlashMenu(
         resolveProviderSlashCommandsForCwd(provider, cwd),
         skills,
+        provider.driver,
       )
     : [];
   const items = [

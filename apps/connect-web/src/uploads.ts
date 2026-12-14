@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/crypto-random-uuid -- The hosted client runs in a secure browser context with Web Crypto.
 import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
 import {
   createAttachmentEnvironmentAtoms,

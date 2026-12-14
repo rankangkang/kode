@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- also used by the dependency-free npm launcher and service launcher.
+// oxlint-disable effecttsgo/node-builtin-import -- also used by the dependency-free npm launcher and service launcher.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";

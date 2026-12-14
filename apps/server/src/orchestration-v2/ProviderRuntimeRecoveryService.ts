@@ -786,8 +786,6 @@ export const make = Effect.gen(function* () {
             !isAppOwnedDelegationItem(candidate) &&
             // A link card waits on the user, not the run, and answers by message.
             candidate.type !== "link_request" &&
-            // So does a feedback card, answered from what it recorded.
-            candidate.type !== "feedback_request" &&
             candidate.type !== "handoff_request" &&
             // The orchestrator queues a steer the provider never reported reading.
             !(
@@ -870,6 +868,8 @@ export const make = Effect.gen(function* () {
         });
       }
       const recoveredNonterminalRunIds = new Set(runs.map((run) => run.id));
+      // Past this point nothing belongs to a run this pass cut: the rest ends leftover state.
+      const cutRunEventCount = events.length;
       const cancelledStaleNodeIds = new Set<string>();
       for (const item of projection.turnItems ?? []) {
         if (item.runId !== null && recoveredNonterminalRunIds.has(item.runId)) {
@@ -1087,7 +1087,9 @@ export const make = Effect.gen(function* () {
             threadId: projection.thread.id,
             commandType: "provider-runtime.reconcile",
             acceptedAt: now,
-            events,
+            events: events.map((event, index) =>
+              index < cutRunEventCount ? event : { ...event, cleanup: true as const },
+            ),
             effects,
             cancelUnsettledEffects: {
               effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,

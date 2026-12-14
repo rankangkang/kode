@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off - Native socket adapter propagates AbortSignal directly to the managed loopback backend.
+// oxlint-disable effecttsgo/global-fetch -- Native socket adapter propagates AbortSignal directly to the managed loopback backend.
 import {
   REVERSE_PEER_CHUNK_BYTES,
   REVERSE_PEER_MAX_BUFFER_BYTES,

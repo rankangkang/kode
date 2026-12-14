@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- exercises the release script with a local gh fixture.
+// oxlint-disable effecttsgo/node-builtin-import -- exercises the release script with a local gh fixture.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

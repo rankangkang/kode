@@ -41,12 +41,15 @@ function cancelCallback(url: string | null) {
 }
 
 /** The client receives loopback callbacks where supported; the target environment keeps tokens. */
-export function useMcpSignInDialog(options: {
-  readonly server: string;
-  readonly start: () => Promise<McpSignInStep<string | null>>;
-  readonly complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
-}) {
-  const { server } = options;
+export function useMcpSignInDialog(
+  options: {
+    readonly server: string;
+    readonly start: () => Promise<McpSignInStep<string | null>>;
+    readonly complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
+  } | null,
+) {
+  const [active, setActive] = useState<typeof options>(null);
+  const server = active?.server ?? options?.server ?? "";
   const gt = useGT();
   const formId = useId();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
@@ -76,6 +79,7 @@ export function useMcpSignInDialog(options: {
   );
 
   const close = () => {
+    setActive(null);
     attempt.current += 1;
     authorization.current = null;
     cancelCallback(listening.current);
@@ -110,7 +114,9 @@ export function useMcpSignInDialog(options: {
       return false;
     }
     setSignIn({ phase: "finishing", url });
-    const completion = options.complete(callback).catch(() => ({
+    const flow = active ?? options;
+    if (!flow) return false;
+    const completion = flow.complete(callback).catch(() => ({
       ok: false as const,
       message: gt`Could not finish sign-in on this computer. Try again.`,
     }));
@@ -188,6 +194,8 @@ export function useMcpSignInDialog(options: {
     }
   };
   const begin = useStableCallback(async () => {
+    if (!options) return;
+    setActive(options);
     authorization.current = null;
     cancelCallback(listening.current);
     listening.current = null;

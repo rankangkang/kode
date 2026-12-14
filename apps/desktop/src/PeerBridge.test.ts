@@ -147,7 +147,7 @@ it.effect.each(["", "/e/host-1"])(
           .update({
             type: "connect",
             remoteEnvironmentId: remoteId,
-            url: `${url.replace("?", "/other?")}`,
+            url: url.replace("?", "/other?"),
           })
           .pipe(Effect.flip)).operation,
       ).toBe("connect");

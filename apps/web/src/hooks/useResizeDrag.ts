@@ -60,7 +60,9 @@ function createResizeDrag<T extends HTMLElement>() {
     const active = drag;
     if (!active) return;
     if (active.frame !== null) cancelAnimationFrame(active.frame);
-    window.removeEventListener("blur", active.onBlur);
+    // The handle's own window: a thread pop-out is another one.
+    const doc = active.target.ownerDocument;
+    doc.defaultView?.removeEventListener("blur", active.onBlur);
     if (commit) flush();
     // Release can synchronously dispatch lostpointercapture.
     drag = null;
@@ -69,8 +71,8 @@ function createResizeDrag<T extends HTMLElement>() {
         active.target.releasePointerCapture(active.pointerId);
       }
     } catch {}
-    document.body.style.removeProperty("cursor");
-    document.body.style.removeProperty("user-select");
+    doc.body.style.removeProperty("cursor");
+    doc.body.style.removeProperty("user-select");
     active.session.cleanup?.(commit);
     if (commit) active.session.finish(active.width, active.moved);
   };

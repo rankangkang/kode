@@ -106,7 +106,7 @@ const capabilities = Layer.mergeAll(
   Layer.succeed(ClientCapabilities.SshEnvironmentGateway, {
     provision: unsupported,
     prepare: unsupported,
-    disconnect: () => Effect.void,
+    disconnect: Effect.fn("ClientCapabilities.disconnect")(() => Effect.void),
   }),
   Layer.succeed(PlatformConnectionSource.PlatformConnectionSource, {
     registrations: Stream.succeed([]),

@@ -25,6 +25,11 @@ const TrustInput = Schema.Struct({
   approvedAt: Schema.DateTimeUtcFromString,
 });
 
+const TrustFromActiveConnectRequestInput = Schema.Struct({
+  pairingLinkId: Schema.String,
+  approvedAt: Schema.DateTimeUtcFromString,
+});
+
 const ThumbprintInput = Schema.Struct({ proofKeyThumbprint: Schema.String });
 const SourceInput = Schema.Struct({
   subject: Schema.String,
@@ -44,6 +49,10 @@ export class AuthConnectDeviceRepository extends Context.Service<
     readonly trust: (
       input: typeof TrustInput.Type,
     ) => Effect.Effect<void, AuthPairingLinkRepositoryError>;
+    /** Atomically trusts the device key only if its approval-waiting pairing link is still active. */
+    readonly trustFromActiveConnectRequest: (
+      input: typeof TrustFromActiveConnectRequestInput.Type,
+    ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
     readonly isTrusted: (
       proofKeyThumbprint: string,
       subject: string,
@@ -85,6 +94,31 @@ export const make = Effect.gen(function* () {
             approved_at = CASE WHEN subject = excluded.subject
               THEN auth_connect_devices.approved_at ELSE excluded.approved_at END,
             subject = excluded.subject
+      `,
+  });
+
+  const trustFromActiveConnectRequestRows = SqlSchema.findAll({
+    Request: TrustFromActiveConnectRequestInput,
+    Result: Schema.Struct({ proofKeyThumbprint: Schema.String }),
+    execute: ({ pairingLinkId, approvedAt }) =>
+      sql`
+        INSERT INTO auth_connect_devices (proof_key_thumbprint, client_json, approved_at, subject)
+        SELECT proof_key_thumbprint, requested_client_json, ${approvedAt}, subject
+        FROM auth_pairing_links
+        WHERE id = ${pairingLinkId}
+          AND requires_connect_approval = 1
+          AND proof_key_thumbprint IS NOT NULL
+          AND revoked_at IS NULL
+          AND consumed_at IS NULL
+          AND expires_at > ${approvedAt}
+        ON CONFLICT (proof_key_thumbprint) DO UPDATE
+          SET client_json = CASE WHEN subject = excluded.subject
+              THEN COALESCE(excluded.client_json, auth_connect_devices.client_json)
+              ELSE excluded.client_json END,
+            approved_at = CASE WHEN subject = excluded.subject
+              THEN auth_connect_devices.approved_at ELSE excluded.approved_at END,
+            subject = excluded.subject
+        RETURNING proof_key_thumbprint AS "proofKeyThumbprint"
       `,
   });
 
@@ -153,6 +187,13 @@ export const make = Effect.gen(function* () {
   const trust: AuthConnectDeviceRepository["Service"]["trust"] = (input) =>
     trustRow(input).pipe(Effect.mapError(sqlError("AuthConnectDeviceRepository.trust")));
 
+  const trustFromActiveConnectRequest: AuthConnectDeviceRepository["Service"]["trustFromActiveConnectRequest"] =
+    (input) =>
+      trustFromActiveConnectRequestRows(input).pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.mapError(sqlError("AuthConnectDeviceRepository.trustFromActiveConnectRequest")),
+      );
+
   const isTrusted: AuthConnectDeviceRepository["Service"]["isTrusted"] = (
     proofKeyThumbprint,
     subject,
@@ -189,6 +230,7 @@ export const make = Effect.gen(function* () {
 
   return {
     trust,
+    trustFromActiveConnectRequest,
     isTrusted,
     list,
     remove,

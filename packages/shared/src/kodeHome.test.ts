@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- exercises the dependency-free filesystem guard.
+// oxlint-disable effecttsgo/node-builtin-import -- exercises the dependency-free filesystem guard.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

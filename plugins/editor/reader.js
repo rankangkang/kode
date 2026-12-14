@@ -19,7 +19,9 @@ import {
   getJavaScriptWorker,
   getTypeScriptWorker,
   javascriptDefaults,
+  JsxEmit,
   ModuleKind,
+  ModuleResolutionKind,
   ScriptTarget,
   typescriptDefaults,
 } from "monaco-editor/languages/features/typescript/register.js";
@@ -144,8 +146,8 @@ function configureLanguageDefaults() {
     allowJs: true,
     module: ModuleKind.ESNext,
     target: ScriptTarget.ES2020,
-    moduleResolution: 2,
-    jsx: 2,
+    moduleResolution: ModuleResolutionKind.NodeJs,
+    jsx: JsxEmit.React,
   };
   for (const defaults of [typescriptDefaults, javascriptDefaults]) {
     defaults.setCompilerOptions(compilerOptions);

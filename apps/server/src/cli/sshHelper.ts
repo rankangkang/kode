@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalTimers:off
-// @effect-diagnostics globalDateInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import -- port probes are Promise helpers over raw node:net sockets and a node:http request
+// oxlint-disable effecttsgo/global-timers -- wait-ready polls in a plain async loop that sleeps between probes
+// oxlint-disable effecttsgo/global-date-in-effect -- the wait-ready deadline is tracked inside a plain async loop wrapped in Effect.promise
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
@@ -62,10 +62,10 @@ const pickPort = Command.make("pick-port", {
   ),
 );
 
-export const probe = (port: number, probeTimeoutMs: number) =>
+export const probe = (port: number, probeTimeoutMs: number, host = "127.0.0.1") =>
   new Promise<"ready" | "refused" | "not-ready">((resolve) => {
     const request = NodeHttp.get(
-      { hostname: "127.0.0.1", port, path: "/", timeout: probeTimeoutMs },
+      { hostname: host, port, path: "/", timeout: probeTimeoutMs },
       (response) => {
         response.resume();
         response.once("end", () => {
@@ -88,13 +88,14 @@ const waitReady = Command.make("wait-ready", {
   port: Argument.Int("port"),
   timeoutMs: Argument.Int("timeout-ms"),
   probeTimeoutMs: Argument.Int("probe-timeout-ms"),
+  host: Argument.Literals("host", ["127.0.0.1", "::1"]).pipe(Argument.withDefault("127.0.0.1")),
 }).pipe(
-  Command.withHandler(({ port, timeoutMs, probeTimeoutMs }) =>
+  Command.withHandler(({ port, timeoutMs, probeTimeoutMs, host }) =>
     Effect.promise(async () => {
       const deadline = Date.now() + timeoutMs;
       let refusedOnly = true;
       while (Date.now() < deadline) {
-        const result = await probe(port, probeTimeoutMs);
+        const result = await probe(port, probeTimeoutMs, host);
         if (result === "ready") return;
         refusedOnly &&= result === "refused";
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -117,17 +118,25 @@ function readLiveSshRuntime(runtimeFile: string) {
     const port = Number(runtime.port);
     if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(port)) return undefined;
     const origin = new URL(String(runtime.origin ?? ""));
-    if (origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname)) {
+    if (
+      origin.protocol !== "http:" ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname)
+    ) {
       return undefined;
     }
     process.kill(pid, 0);
-    return { pid, port, serverVersion: runtime.serverVersion };
+    return {
+      pid,
+      port,
+      host: origin.hostname === "[::1]" ? "::1" : "127.0.0.1",
+      serverVersion: runtime.serverVersion,
+    };
   } catch {
     return undefined;
   }
 }
 
-/** Prints `<pid> <port>` for a live default-home server, or exits 1. */
+/** Prints `<pid> <port> <loopback host>` for a live default-home server, or exits 1. */
 const runtimePort = Command.make("runtime-port", {
   runtimeFile: Argument.String("runtime-file"),
 }).pipe(
@@ -135,7 +144,7 @@ const runtimePort = Command.make("runtime-port", {
     Effect.sync(() => {
       const runtime = readLiveSshRuntime(runtimeFile);
       if (runtime === undefined) process.exitCode = 1;
-      else process.stdout.write(`${runtime.pid} ${runtime.port}`);
+      else process.stdout.write(`${runtime.pid} ${runtime.port} ${runtime.host}`);
     }),
   ),
 );

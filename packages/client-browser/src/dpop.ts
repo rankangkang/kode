@@ -207,7 +207,8 @@ export function createBrowserDpop(options: {
         sign: (input) =>
           call(() => bridge.sign(keyId, input)).pipe(
             Effect.mapError(
-              () => new DpopProof.DpopProofError({ message: "Could not sign Connect proof." }),
+              (cause) =>
+                new DpopProof.DpopProofError({ cause, message: "Could not sign Connect proof." }),
             ),
           ),
       });

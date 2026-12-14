@@ -169,7 +169,8 @@ const login = Effect.fn("cli.kodeConnect.login")(function* (
         .sign(keyPair.privateKey, data)
         .pipe(
           Effect.mapError(
-            () => new DpopProof.DpopProofError({ message: "Could not sign the Connect proof." }),
+            (cause) =>
+              new DpopProof.DpopProofError({ cause, message: "Could not sign the Connect proof." }),
           ),
         ),
   };

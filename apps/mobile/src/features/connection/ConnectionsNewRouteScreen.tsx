@@ -1,6 +1,7 @@
 import { DEFAULT_BACKEND_PORT } from "@t3tools/shared/backendPort";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react-native";
+import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -58,9 +59,10 @@ export function ConnectionsNewRouteScreen({
   const routePairingUrl = pairingLinksAllowed() ? (params.pairingUrl?.trim() ?? "") : "";
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
+  const Form = hasCloudPublicConfig() && params.mode !== "direct" ? CloudPairingForm : PairingForm;
   // A new prefill link replaces whatever the form held.
   return (
-    <PairingForm
+    <Form
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
@@ -69,15 +71,28 @@ export function ConnectionsNewRouteScreen({
   );
 }
 
+type PairingFormProps = {
+  readonly routePairingUrl: string;
+  readonly routeFor: EnvironmentId | undefined;
+  readonly linked: { readonly label: string; readonly host: string | null } | null;
+};
+
+function CloudPairingForm(props: PairingFormProps) {
+  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  return (
+    <PairingForm
+      {...props}
+      account={isSignedIn ? "signed-in" : isLoaded ? "signed-out" : "loading"}
+    />
+  );
+}
+
 function PairingForm({
   routePairingUrl,
   routeFor,
   linked,
-}: {
-  readonly routePairingUrl: string;
-  readonly routeFor: EnvironmentId | undefined;
-  readonly linked: { readonly label: string; readonly host: string | null } | null;
-}) {
+  account,
+}: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
   const gt = useGT();
   const officialEnabled = AsyncResult.getOrElse(
     useAtomValue(connectManagement.officialEnabled),
@@ -112,8 +127,11 @@ function PairingForm({
     };
   }, []);
   const [scannerLocked, setScannerLocked] = useState(false);
-  // A good scan parks the camera so it can't re-read the code over later edits.
-  const [scanComplete, setScanComplete] = useState(false);
+  const showSignIn = account === "signed-out" || account === "loading";
+  const signInFirst = showSignIn && !routeFor && !routePairingUrl;
+  // Wait for a tap when sign-in comes first, and park the camera after a good scan.
+  const [scannerPaused, setScannerPaused] = useState(signInFirst);
+  const cameraActive = cameraPermission?.granted === true && screenFocused && !scannerPaused;
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
@@ -161,7 +179,7 @@ function PairingForm({
   const handleScanPress = async () => {
     const permission = await requestCameraPermission();
     if (permission.granted) {
-      setScanComplete(false);
+      setScannerPaused(false);
       return;
     }
     if (permission.canAskAgain) return;
@@ -185,7 +203,7 @@ function PairingForm({
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
       if (showConnectReferenceNotice(pairingUrl)) {
-        setScanComplete(true);
+        setScannerPaused(true);
         setScannerLocked(false);
         return;
       }
@@ -193,7 +211,7 @@ function PairingForm({
       setHostInput(host);
       setCodeInput(code);
       onChangeConnectionPairingUrl(pairingUrl);
-      setScanComplete(true);
+      setScannerPaused(true);
       setScannerLocked(false);
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -237,6 +255,21 @@ function PairingForm({
     }
   };
 
+  const signIn = showSignIn ? (
+    <View className="gap-2">
+      <Button
+        fullWidth
+        tone="primary"
+        label={gt`Sign in to ${{ product: "T3 Connect" }}`}
+        disabled={account === "loading"}
+        onPress={() => navigation.navigate("SettingsAuth")}
+      />
+      <Text className="px-2 text-center text-sm leading-normal text-foreground-muted">
+        {gt`Connect to all your computers automatically.`}
+      </Text>
+    </View>
+  ) : null;
+
   return (
     <SettingsScreen
       title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
@@ -264,23 +297,22 @@ function PairingForm({
         className="flex-1"
         contentContainerStyle={{
           paddingHorizontal: 16,
-          paddingTop: 4,
+          paddingTop: signInFirst ? 16 : 4,
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
         <View collapsable={false} className="gap-6.5">
+          {signInFirst ? signIn : null}
           <ConnectionQrScanCard
             description={gt`Scan the code from ${{ command: "kode pair" }} or desktop Connections settings`}
-            cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
+            cameraActive={cameraActive}
             onScan={handleQrScan}
-            onScanPress={() => {
-              void handleScanPress();
-            }}
+            onScanPress={() => void handleScanPress()}
           />
 
           <View collapsable={false} className="gap-2">
             <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-              <T>Or enter it</T>
+              {gt`Or enter the address and code`}
             </Text>
             <View
               collapsable={false}
@@ -327,7 +359,8 @@ function PairingForm({
             description={gt`Scan or paste a private Connect service address or host reference.`}
             onPress={openConnectServices}
           />
-          {hasCloudPublicConfig() && officialEnabled ? <T3ConnectSection /> : null}
+          {account === "signed-in" && officialEnabled ? <T3ConnectSection /> : null}
+          {!signInFirst ? signIn : null}
         </View>
       </ScrollView>
     </SettingsScreen>
@@ -335,9 +368,6 @@ function PairingForm({
 }
 
 function T3ConnectSection() {
-  const gt = useGT();
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
-  const navigation = useNavigation();
   const { connectedEnvironments, onSetEnvironmentEnabled, onRemoveEnvironmentPress } =
     useRemoteConnections();
   const { connectedCloudEnvironments } = splitEnvironmentSections({
@@ -350,21 +380,12 @@ function T3ConnectSection() {
       <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
         <T>Or use the managed relay</T>
       </Text>
-      {isSignedIn ? (
-        <CloudEnvironmentRows
-          connectedCloudEnvironments={connectedCloudEnvironments}
-          onSetEnvironmentEnabled={onSetEnvironmentEnabled}
-          onRemoveEnvironment={onRemoveEnvironmentPress}
-          showHeader={false}
-        />
-      ) : (
-        <ListRow
-          label={gt`Sign in to ${{ product: "T3 Connect" }}`}
-          description={gt`Reach your machines from anywhere, no network setup.`}
-          disabled={!isLoaded}
-          onPress={() => navigation.navigate("SettingsAuth")}
-        />
-      )}
+      <CloudEnvironmentRows
+        connectedCloudEnvironments={connectedCloudEnvironments}
+        onSetEnvironmentEnabled={onSetEnvironmentEnabled}
+        onRemoveEnvironment={onRemoveEnvironmentPress}
+        showHeader={false}
+      />
     </View>
   );
 }

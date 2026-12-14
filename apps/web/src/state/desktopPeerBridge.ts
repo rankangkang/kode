@@ -1,9 +1,9 @@
 import {
+  managedCapabilityDenial,
   REVERSE_PEER_PATH,
   type DesktopPeerBridgeState,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { PREVIEW_STREAM_BASE_PATH } from "@t3tools/client-runtime/preview/server-browser-stream";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
@@ -58,16 +58,8 @@ export async function prepareDesktopPeerBridge(
   preparing.set(remoteEnvironmentId, { localEnvironmentId, existedBefore });
   try {
     const config = appAtomRegistry.get(serverEnvironment.configValueAtom(localEnvironmentId));
-    if (!config?.settings.linkedEnvironmentsEnabled) {
-      const result = await runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
-        environmentId: localEnvironmentId,
-        input: { patch: { linkedEnvironmentsEnabled: true } },
-      });
-      if (result._tag === "Failure") {
-        preparing.delete(remoteEnvironmentId);
-        return Result.fail(squashAtomCommandFailure(result));
-      }
-    }
+    const denial = managedCapabilityDenial(config?.managedPolicy, "linkedEnvironments");
+    if (denial) throw new Error(denial);
     await bridge.update({
       type: "allow",
       remoteEnvironmentId,
@@ -154,7 +146,8 @@ export function useDesktopPeerBridges() {
           if (
             remote?.connection.phase !== "connected" ||
             remote.serverConfig?.environment.capabilities.reversePeerLink !== true ||
-            !remote.serverConfig.settings.linkedEnvironmentsEnabled
+            managedCapabilityDenial(remote.serverConfig.managedPolicy, "linkedEnvironments") !==
+              undefined
           )
             return;
           try {

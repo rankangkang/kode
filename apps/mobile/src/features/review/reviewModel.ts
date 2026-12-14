@@ -660,26 +660,42 @@ export function buildReviewSectionItems(input: {
   return [...turnItems, ...gitItems];
 }
 
+/** The section kind picked last; a thread without its own pick opens on it. */
+export type ReviewDefaultSection = "branch-range" | "working-tree" | "latest-turn";
+
+type ReviewScope = ReviewDefaultSection | "uncommitted" | "unstaged" | "branch" | "latest";
+
 export function getDefaultReviewSectionId(
   sections: ReadonlyArray<ReviewSectionItem>,
-  defaultScope: "uncommitted" | "unstaged" | "branch" | "latest" = "uncommitted",
+  preferred: ReviewScope = "working-tree",
 ): string | null {
-  if (defaultScope === "latest") {
-    return (
-      (
-        sections.find((section) => section.kind === "turn") ??
-        sections.find((section) => section.id === CHANGES_SECTION_ID) ??
-        sections[0]
-      )?.id ?? null
-    );
-  }
-  const preferredId =
-    defaultScope === "branch"
-      ? "git:branch-range"
-      : defaultScope === "unstaged"
-        ? "git:unstaged"
-        : CHANGES_SECTION_ID;
-  return (sections.find((section) => section.id === preferredId) ?? sections[0])?.id ?? null;
+  const kind =
+    preferred === "latest-turn" || preferred === "latest"
+      ? "turn"
+      : preferred === "uncommitted"
+        ? "working-tree"
+        : preferred === "branch"
+          ? "branch-range"
+          : preferred;
+  return (
+    (
+      sections.find((section) => section.kind === kind) ??
+      sections.find((section) => section.id === CHANGES_SECTION_ID) ??
+      sections[0]
+    )?.id ?? null
+  );
+}
+
+/** Sections are newest turn first, so the first turn is the latest one. */
+export function reviewDefaultSectionFor(
+  sections: ReadonlyArray<ReviewSectionItem>,
+  sectionId: string,
+): ReviewDefaultSection | null {
+  const section = sections.find((item) => item.id === sectionId);
+  if (section?.kind === "branch-range" || section?.kind === "working-tree") return section.kind;
+  return section !== undefined && section === sections.find((item) => item.kind === "turn")
+    ? "latest-turn"
+    : null;
 }
 
 /**
@@ -690,11 +706,11 @@ export function getDefaultReviewSectionId(
 export function resolveReviewSelectedSectionId(
   sections: ReadonlyArray<ReviewSectionItem>,
   storedSectionId: string | null,
-  defaultScope: "uncommitted" | "unstaged" | "branch" | "latest" = "uncommitted",
+  preferred?: ReviewScope,
 ): string | null {
   return storedSectionId !== null && sections.some((section) => section.id === storedSectionId)
     ? storedSectionId
-    : getDefaultReviewSectionId(sections, defaultScope);
+    : getDefaultReviewSectionId(sections, preferred);
 }
 
 export function buildReviewParsedDiff(

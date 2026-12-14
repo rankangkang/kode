@@ -1,5 +1,6 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
+  managedCapabilityDenial,
   AuthAccessWriteScope,
   EnvironmentId,
   REVERSE_PEER_PATH,
@@ -42,7 +43,7 @@ export const routeLayer = HttpRouter.use((router) =>
       );
       if (Option.isNone(id) || request.headers.upgrade?.toLowerCase() !== "websocket")
         return HttpServerResponse.empty({ status: 400 });
-      if (!(yield* settings.getSettings).linkedEnvironmentsEnabled)
+      if (managedCapabilityDenial(settings.managedPolicy, "linkedEnvironments") !== undefined)
         return HttpServerResponse.empty({ status: 403 });
       const sessions = yield* SessionStore.SessionStore;
       const stream = Effect.scoped(

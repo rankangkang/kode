@@ -100,8 +100,9 @@ export const layer = Layer.sync(ReversePeerRegistry, () => {
           ),
           Effect.timeout("10 seconds"),
           Effect.mapError(
-            () =>
+            (cause) =>
               new PeerLinkError({
+                cause,
                 reason: "unreachable",
                 message: "The desktop channel did not identify its local environment.",
               }),

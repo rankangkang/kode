@@ -9,7 +9,7 @@ import {
   type ManagedPolicySummary,
   type ServerSettings,
 } from "@t3tools/contracts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Exercise negotiation on a real HTTP server with WebSocket compression enabled.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Exercise negotiation on a real HTTP server with WebSocket compression enabled.
 import * as NodeHttp from "node:http";
 import * as NodeHttp2 from "node:http2";
 import * as NodeNet from "node:net";
@@ -226,6 +226,7 @@ it.effect("carries multiplexed HTTP/2 responses intact through one tunnel", () =
       (session) => Effect.sync(() => session.destroy()),
     );
     const responses = yield* Effect.promise(() =>
+      // oxlint-disable-next-line effecttsgo/promise-all-in-effect -- This test requires all socket operations to overlap.
       Promise.all(
         Array.from(
           { length: 128 },

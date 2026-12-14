@@ -96,13 +96,11 @@ export const reserveConnectAuth = DesktopIpc.makeIpcMethod({
       },
       catch: error,
     }).pipe(
-      Effect.onExit((exit) =>
-        exit._tag === "Failure"
-          ? Effect.sync(() => {
-              cancel();
-              cleanup();
-            })
-          : Effect.void,
+      Effect.onError(() =>
+        Effect.sync(() => {
+          cancel();
+          cleanup();
+        }),
       ),
     );
     if (abandoned || renderer.isDestroyed() || renderer.mainFrame !== frame) {

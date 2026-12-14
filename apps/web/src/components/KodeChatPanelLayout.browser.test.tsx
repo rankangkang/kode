@@ -30,11 +30,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 it("docks the chat panel above or below the conversation on a portrait viewport", async () => {
   await page.viewport(900, 1280);
   const style = document.createElement("style");

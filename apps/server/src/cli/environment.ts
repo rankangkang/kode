@@ -1,3 +1,4 @@
+import { FetchHttpClient } from "effect/http";
 import {
   AuthMcpClientAccess,
   ENVIRONMENT_NAME_MAX_LENGTH,
@@ -21,7 +22,6 @@ import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- vscode-jsonrpc accepts the child process's native stdio streams.
+// oxlint-disable effecttsgo/node-builtin-import -- vscode-jsonrpc accepts the child process's native stdio streams.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeModule from "node:module";
 import * as NodeFSP from "node:fs/promises";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- exercise real compiler stdio against a temporary project.
+// oxlint-disable effecttsgo/node-builtin-import -- exercise real compiler stdio against a temporary project.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

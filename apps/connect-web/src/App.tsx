@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/crypto-random-uuid -- The hosted client runs in a secure browser context with Web Crypto.
 import { useStopPhase } from "@t3tools/client-ui/stop-phase";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { minuteTick } from "@t3tools/client-runtime/clock";
@@ -2186,17 +2187,6 @@ function TurnItem({
       <p className="text-footnote">
         <T>Answer this request in the original conversation.</T>
       </p>
-    );
-  if (item.type === "feedback_request" && item.feedbackStatus === "pending")
-    return (
-      <article className="my-4 space-y-3 border border-border text-footnote [&_h3]:font-medium [&_pre]:max-h-56 rounded-(--mobile-group-radius) bg-grouped-card p-4">
-        <h3>
-          <T>Action needed</T>
-        </h3>
-        <p>
-          <T>Open this conversation in Kode on your computer to handle this request.</T>
-        </p>
-      </article>
     );
   return null;
 }

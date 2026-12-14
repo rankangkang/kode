@@ -52,6 +52,7 @@ export type ModelOption = {
     | undefined;
   readonly isDefault: boolean;
   readonly isLegacy: boolean;
+  readonly isRetired?: boolean;
   readonly isUnavailable?: boolean;
   readonly isHidden?: boolean;
   readonly canHide?: boolean;
@@ -202,7 +203,7 @@ export function serverConfigForCwd<C extends T3ServerConfig | null | undefined>(
 }
 
 /** A saved selection can name a model by an alias, such as Antigravity's default. */
-function findSelectedModel(
+export function findSelectedModel(
   provider: T3ServerConfig["providers"][number] | undefined,
   model: string,
 ) {
@@ -584,6 +585,7 @@ function computeModelOptions(
         providerDriver,
         providerBadge: providerBadgeFor(fallbackModelSelection.instanceId),
         isDefault: false,
+        isRetired: !model && provider?.installed === true && provider.models.length > 0,
         isLegacy: model?.isLegacy === true,
         ...(isModelSelectionUnavailable(config, fallbackModelSelection, projectId) ||
         (provider !== undefined && !isProviderEnabledForProject(config, provider, projectId)) ||

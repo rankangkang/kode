@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Content-addressed backup and main-process ES256 proof keys.
+// oxlint-disable effecttsgo/node-builtin-import -- `node:crypto` names the backup of an undecryptable catalog by its content.
 import * as NodeCrypto from "node:crypto";
 
 import {

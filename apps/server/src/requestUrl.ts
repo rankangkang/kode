@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Use Node crypto for request identifiers.
 import * as NodeCrypto from "node:crypto";
 import * as Option from "effect/Option";
 import { HttpServerRequest } from "effect/http";

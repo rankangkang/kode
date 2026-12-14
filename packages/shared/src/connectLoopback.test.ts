@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off - exercise the actual HTTP callback boundary.
+// oxlint-disable effecttsgo/global-fetch -- exercise the actual HTTP callback boundary.
 import { describe, expect, it } from "vite-plus/test";
 import { reserveConnectLoopback } from "./connectLoopback.ts";
 

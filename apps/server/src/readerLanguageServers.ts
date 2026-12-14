@@ -352,6 +352,7 @@ const make = Effect.gen(function* () {
   const getServers = Effect.fn("ReaderLanguage.getServers")(function* () {
     const saved = (yield* settings.getSettings.pipe(
       Effect.mapError(
+        // oxlint-disable-next-line t3code/require-error-cause -- Settings errors may contain secrets and this error crosses the editor bridge.
         () => new EditorRequestError({ message: "Could not read language server settings." }),
       ),
     )).editorLanguageServers;
