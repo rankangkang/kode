@@ -18,6 +18,10 @@ on:
         description: Publish the complete release after every platform passes
         type: boolean
         default: false
+      test_t3_connect:
+        description: Enable hosted T3 Connect in desktop and CLI test builds (leave Publish off)
+        type: boolean
+        default: false
 
 concurrency:
   group: kode-release
@@ -64,7 +68,16 @@ jobs:
       release_channel: ${{ steps.release_config.outputs.channel }}
       version: ${{ steps.release_version.outputs.version }}
       publish: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+      clerk_publishable_key: ${{ steps.connect.outputs.CLERK_PUBLISHABLE_KEY }}
+      clerk_jwt_template: ${{ steps.connect.outputs.CLERK_JWT_TEMPLATE }}
+      clerk_cli_oauth_client_id: ${{ steps.connect.outputs.CLERK_CLI_OAUTH_CLIENT_ID }}
+      relay_url: ${{ steps.connect.outputs.RELAY_URL }}
     steps:
+      - name: Reject publishing a T3 Connect test build
+        if: inputs.test_t3_connect && inputs.publish
+        run: |
+          echo "::error::Turn off Publish to test hosted T3 Connect."
+          exit 1
       - name: Check publishing credentials
         if: github.event_name != 'workflow_dispatch' || inputs.publish
         shell: bash
@@ -148,6 +161,20 @@ jobs:
             const tags = await github.paginate(github.rest.repos.listReleases, { ...context.repo, per_page: 100 },
               response => response.data.filter(release => !release.draft).map(release => release.tag_name));
             assertStableVersionAdvances(process.env.RELEASE_VERSION, tags);
+      - name: Configure hosted T3 Connect for this test build
+        id: connect
+        if: github.event_name == 'workflow_dispatch' && inputs.test_t3_connect
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const file = 't3-connect.env.example';
+            const config = require('node:util').parseEnv(require('node:fs').readFileSync(file, 'utf8'));
+            for (const key of ['CLERK_PUBLISHABLE_KEY', 'CLERK_JWT_TEMPLATE', 'CLERK_CLI_OAUTH_CLIENT_ID', 'RELAY_URL']) {
+              const name = 'T3CODE_' + key;
+              if (!config[name]?.trim()) throw new Error('Missing ' + name + ' in ' + file);
+              core.exportVariable(name, config[name]);
+              core.setOutput(key, config[name]);
+            }
       - name: Build version-matched bundles
         env:
           VERSION: ${{ steps.release_version.outputs.version }}
@@ -250,10 +277,10 @@ jobs:
       version: ${{ needs.bundle.outputs.version }}
       release_channel: ${{ needs.bundle.outputs.release_channel }}
       relay_client_tracing: false
-      clerk_publishable_key: ""
-      clerk_jwt_template: ""
-      clerk_cli_oauth_client_id: ""
-      relay_url: ""
+      clerk_publishable_key: ${{ needs.bundle.outputs.clerk_publishable_key }}
+      clerk_jwt_template: ${{ needs.bundle.outputs.clerk_jwt_template }}
+      clerk_cli_oauth_client_id: ${{ needs.bundle.outputs.clerk_cli_oauth_client_id }}
+      relay_url: ${{ needs.bundle.outputs.relay_url }}
       label: ${{ matrix.label }}
       runner: ${{ matrix.runner }}
       platform: ${{ matrix.platform }}

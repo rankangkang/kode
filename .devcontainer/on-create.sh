@@ -31,8 +31,8 @@ T3 Code devcontainer
 
   vp run dev            start server + web, then open the pairing URL it
                         prints (the bare forwarded port will not authenticate)
-  cp .env.example .env  optional: enable T3 Connect cloud features
-                        (public identifiers, not secrets)
+  cp -n t3-connect.env.example .env.local
+                        optional: enable hosted T3 Connect on a clean checkout
 
 Details: docs/operations/01_devcontainer.md
 EOF
