@@ -1,9 +1,15 @@
 import { useStopPhase } from "@t3tools/client-ui/stop-phase";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import * as DateTime from "effect/DateTime";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
-import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
+import { effectiveSnoozed, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  sortPinnedThreadsByOrderKey,
+  sortThreads,
+} from "@t3tools/client-runtime/state/thread-sort";
 import { relativeTime } from "@t3tools/client-runtime/state/thread-list";
+import { AttachmentPicker, AttachmentStrip } from "./AttachmentPicker";
 import { CopyButton } from "./CopyButton";
 import { ModelPicker } from "./ModelPicker";
 import {
@@ -13,6 +19,7 @@ import {
   resolveDefaultableModelSelection,
 } from "@t3tools/client-runtime/model-options";
 import {
+  type ComposerDraft,
   draftScope,
   readDraft,
   updateDraft,
@@ -32,6 +39,7 @@ import {
   SelectItem,
 } from "@t3tools/client-ui/select";
 import {
+  ArrowDown,
   ArrowUp,
   ChevronLeft,
   ChevronRight,
@@ -55,22 +63,23 @@ import {
   ThreadId,
   MessageId,
   type OrchestrationV2ThreadProjection,
-  type UploadChatAttachment,
   type ModelSelection,
   type RuntimeMode,
   sessionGrantsScope,
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthFilesystemReadScope,
+  AuthSourceControlWriteScope,
   type ChatAttachment,
-  getProviderAttachmentLimitError,
-  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  isProviderSendTurnSupportedImageMimeType,
 } from "@t3tools/contracts";
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import type { KodeConnectService } from "@t3tools/client-runtime/connect/v1";
 import { parseKodeConnectReference } from "@t3tools/contracts/kode-connect";
-import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
+import {
+  canForkProjectedAssistantItem,
+  deriveThreadQueueWorkflowState,
+  type QueuedThreadRun,
+} from "@t3tools/client-runtime/state/thread-workflows";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import {
   connect,
@@ -90,8 +99,6 @@ import {
   turnItem,
 } from "./runtime";
 import { owner } from "./auth";
-import { m } from "./i18n/messages";
-import { msg } from "gt-react";
 import { Markdown } from "./Markdown";
 import { ApprovalCard, Question } from "./Requests";
 import { useNavigation, navigate } from "./navigation";
@@ -99,31 +106,24 @@ import { Dialog } from "./Dialog";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-function useAction() {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  async function act(action: () => Promise<unknown>) {
-    if (pending.current) return;
-    pending.current = true;
-    setError("");
-    setBusy(true);
-    try {
-      await action();
-      return true;
-    } catch (error) {
-      setError(errorText(error));
-      return false;
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
-  return { error, busy, act };
-}
+import { RemoteRequest } from "./RemoteRequests";
+import { ActivityBar } from "./Activity";
+import { Dictation, CommandMenu } from "./ComposerTools";
+import { readAttachments, prepareAttachments } from "./uploads";
+import { ProposedPlan, WorkspaceTools, WorktreePicker } from "./WorkspaceTools";
+import { useAction } from "./useAction";
+import { ConversationMenu, ArchiveList } from "./Conversations";
+import {
+  Archive,
+  CheckSquare,
+  Square,
+  Pin,
+  Clock,
+  GitFork,
+  Share2,
+  CornerUpRight,
+  Pencil,
+} from "lucide-react";
 export function App({
   startupError,
   defaultService,
@@ -441,6 +441,7 @@ function Service({
 }) {
   const a = useAction();
   const gt = useGT();
+  const [removing, setRemoving] = useState(false);
   const [managing, setManaging] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(instance.name);
@@ -576,17 +577,49 @@ function Service({
               variant="ghost-destructive"
               size="sm-touch"
               disabled={a.busy}
+              onClick={() => {
+                setManaging(false);
+                setRemoving(true);
+              }}
+            >
+              <T>Remove service</T>
+            </Button>
+          </div>
+          <ErrorLine>{a.error}</ErrorLine>
+        </Dialog>
+      )}
+      {removing && (
+        <Dialog
+          label={gt`Remove service`}
+          close={() => {
+            if (!a.busy) setRemoving(false);
+          }}
+        >
+          <p className="mb-4 wrap-anywhere">{instance.serviceId}</p>
+          <p className="text-footnote">
+            <T>
+              Removing this service signs you out and forgets this device key. You may need approval
+              to reconnect.
+            </T>
+          </p>
+          <ErrorLine>{a.error}</ErrorLine>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="secondary" disabled={a.busy} onClick={() => setRemoving(false)}>
+              <T>Cancel</T>
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={a.busy}
               onClick={() =>
                 void a.act(async () => {
                   await run(connect.remove, instance.id);
-                  setManaging(false);
+                  setRemoving(false);
                 })
               }
             >
               <T>Remove service</T>
             </Button>
           </div>
-          <ErrorLine>{a.error}</ErrorLine>
         </Dialog>
       )}
       {renaming && (
@@ -669,13 +702,23 @@ function Workspace({
   const now = useSyncExternalStore(minuteTick.subscribe, minuteTick.getSnapshot);
   const allThreads = new Map(older.reads.flatMap((page) => page.threads).map((t) => [t.id, t]));
   for (const t of snapshot?.threads ?? []) allThreads.set(t.id, t);
-  const rows = sortThreads(
+  const sortedRows = sortThreads(
     [...allThreads.values()]
       .filter((t) => t.projectId === project?.id && !t.archivedAt)
       .map((thread) => presentThreadShell(id, thread)),
     "updated_at",
   );
 
+  const awake = sortedRows.filter((row) => !effectiveSnoozed(row, { now: `${now}Z` }));
+  const rows = [
+    ...sortPinnedThreadsByOrderKey(awake.filter((row) => row.pinnedAt)),
+    ...awake.filter((row) => !row.pinnedAt),
+    ...sortedRows.filter((row) => effectiveSnoozed(row, { now: `${now}Z` })),
+  ];
+  const [selected, setSelected] = useState<ThreadId[] | null>(null);
+  const selectedRows = selected ? rows.filter((row) => selected.includes(row.id)) : [];
+  const [menu, setMenu] = useState<typeof rows | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
   const modelConfig = serverConfigForCwd(config, project?.workspaceRoot ?? null);
   const models = buildModelOptions(modelConfig, null, undefined, project?.id ?? null);
   const [chosenModel, setChosenModel] = useState<ModelSelection | null>(null);
@@ -697,6 +740,18 @@ function Workspace({
         model.selection.instanceId === selectedModel?.instanceId &&
         model.selection.model === selectedModel?.model,
     )?.label ?? selectedModel?.model;
+  const [newPrompt, setNewPrompt] = useState("");
+  const [newAttachments, setNewAttachments] = useState<ComposerDraft["attachments"]>([]);
+  const [newPlan, setNewPlan] = useState(false);
+  const attachFirst = (files: File[]) => {
+    if (!mayOperate || !files.length) return;
+    void a.act(async () => {
+      const additions = await readAttachments(files, newAttachments);
+      setNewAttachments((current) => [...current, ...additions]);
+    });
+  };
+  const [base, setBase] = useState<{ project: string; branch: string } | null>(null);
+  const baseRef = base?.project === project?.id ? (base?.branch ?? "") : "";
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const filteredRows = rows.filter((t) =>
@@ -737,6 +792,8 @@ function Workspace({
             value={project?.id ?? ""}
             onValueChange={(value) => {
               if (value) {
+                setSelected(null);
+                setSearch("");
                 onProject(value);
                 setChosenModel(null);
               }
@@ -754,13 +811,53 @@ function Workspace({
               ))}
             </SelectPopup>
           </Select>
-          <Input
-            type="search"
-            aria-label={gt`Search conversations`}
-            placeholder={gt`Search conversations`}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <div className="flex items-center gap-1">
+            <Input
+              type="search"
+              aria-label={gt`Search conversations`}
+              placeholder={gt`Search conversations`}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {mayOperate && (
+              <>
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xl"
+                  aria-label={gt`Select conversations`}
+                  title={gt`Select conversations`}
+                  aria-pressed={!!selected}
+                  onClick={() => setSelected(selected ? null : [])}
+                >
+                  <CheckSquare />
+                </Button>
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xl"
+                  aria-label={gt`Archived conversations`}
+                  title={gt`Archived conversations`}
+                  onClick={() => setShowArchive(true)}
+                >
+                  <Archive />
+                </Button>
+              </>
+            )}
+          </div>
+          {selected && (
+            <div className="flex justify-between">
+              <Button variant="ghost" size="sm-touch" onClick={() => setSelected(null)}>
+                <T>Cancel</T>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm-touch"
+                disabled={!selectedRows.length}
+                onClick={() => setMenu(selectedRows)}
+              >
+                <T>Actions</T> ({selectedRows.length})
+              </Button>
+            </div>
+          )}
           <ErrorLine>
             {a.error ||
               (!presentation?.connection.awaitingApproval &&
@@ -800,47 +897,115 @@ function Workspace({
           aria-label={gt`Conversations`}
         >
           {filteredRows.map((t) => (
-            <button
-              type="button"
+            <div
+              className="group relative"
               key={t.id}
-              aria-current={t.id === threadId ? "page" : undefined}
-              className={
-                t.id === threadId
-                  ? "block w-full cursor-pointer bg-thread-selected px-5 py-2.5 text-left text-thread-selected-foreground md:rounded-xl md:px-3"
-                  : "block w-full cursor-pointer px-5 py-2.5 text-left hover:bg-row-hover md:rounded-xl md:px-3"
-              }
-              onClick={() => onThread(t.id)}
+              onContextMenu={(event) => {
+                if (mayOperate && !selected) {
+                  event.preventDefault();
+                  setMenu([t]);
+                }
+              }}
             >
-              <span className="flex items-start gap-2">
-                <span className="line-clamp-2 min-w-0 flex-1 text-base font-medium">{t.title}</span>
-                <time
-                  dateTime={t.updatedAt}
-                  className="shrink-0 text-caption text-foreground-muted"
-                >
-                  {relativeTime(t.updatedAt, Date.parse(`${now}Z`), m)}
-                </time>
-                {t.source.pendingRuntimeRequest && (
-                  <span
-                    className="mt-1 size-2 shrink-0 rounded-full bg-warning-foreground"
-                    aria-label={gt`Action needed`}
+              <button
+                type="button"
+                key={t.id}
+                aria-current={t.id === threadId ? "page" : undefined}
+                className={
+                  t.id === threadId
+                    ? "block w-full cursor-pointer bg-thread-selected px-5 py-2.5 text-left text-thread-selected-foreground md:rounded-xl md:px-3"
+                    : "block w-full cursor-pointer px-5 py-2.5 text-left hover:bg-row-hover md:rounded-xl md:px-3"
+                }
+                aria-pressed={selected ? selected.includes(t.id) : undefined}
+                onClick={() => {
+                  if (selected) {
+                    setSelected(
+                      selected.includes(t.id)
+                        ? selected.filter((id) => id !== t.id)
+                        : [...selected, t.id],
+                    );
+                    return;
+                  }
+                  if (mayOperate && hasUnseenCompletion(t))
+                    void a.act(() =>
+                      run(threads.visit, {
+                        environmentId: id,
+                        input: {
+                          threadId: t.id,
+                          visitedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+                          opened: true,
+                        },
+                      }),
+                    );
+                  onThread(t.id);
+                }}
+              >
+                <span className="flex items-start gap-2">
+                  {selected &&
+                    (selected.includes(t.id) ? (
+                      <CheckSquare aria-hidden className="mt-1 size-4 shrink-0 text-primary-text" />
+                    ) : (
+                      <Square aria-hidden className="mt-1 size-4 shrink-0 text-foreground-muted" />
+                    ))}
+                  {hasUnseenCompletion(t) && (
+                    <span
+                      className="mt-2 size-2 shrink-0 rounded-full bg-primary"
+                      aria-label={gt`Unread`}
+                    />
+                  )}
+                  {t.source.pinnedAt && (
+                    <Pin className="mt-1 size-3.5 shrink-0 text-primary-text" />
+                  )}
+                  {t.snoozedUntil && effectiveSnoozed(t, { now: `${now}Z` }) && (
+                    <span className="mt-1 flex items-center gap-1 text-caption text-foreground-muted">
+                      <Clock className="size-3.5" />
+                      {snoozeWakeLabel(t.snoozedUntil, { now: `${now}Z` }, m)}
+                    </span>
+                  )}
+                  <span className="line-clamp-2 min-w-0 flex-1 text-base font-medium">
+                    {t.title}
+                  </span>
+                  <time
+                    dateTime={t.updatedAt}
+                    className="shrink-0 text-caption text-foreground-muted"
+                  >
+                    {relativeTime(t.updatedAt, Date.parse(`${now}Z`), m)}
+                  </time>
+                  {t.source.pendingRuntimeRequest && (
+                    <span
+                      className="mt-1 size-2 shrink-0 rounded-full bg-warning-foreground"
+                      aria-label={gt`Action needed`}
+                    />
+                  )}
+                </span>
+                <span className="mt-1 flex items-center gap-2 pr-8 text-caption text-foreground-muted">
+                  <ThreadStatus
+                    status={t.source.status}
+                    pending={Boolean(t.source.pendingRuntimeRequest)}
                   />
-                )}
-              </span>
-              <span className="mt-1 flex items-center gap-2 text-caption text-foreground-muted">
-                <ThreadStatus
-                  status={t.source.status}
-                  pending={Boolean(t.source.pendingRuntimeRequest)}
-                />
-                {t.branch && (
-                  <>
-                    <span aria-hidden>·</span>
-                    <GitBranch aria-hidden className="size-3" />
-                    <span className="truncate">{t.branch}</span>
-                  </>
-                )}
-              </span>
-              <span className="mt-2.5 block h-px bg-separator md:hidden" />
-            </button>
+                  {t.branch && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <GitBranch aria-hidden className="size-3" />
+                      <span className="truncate">{t.branch}</span>
+                    </>
+                  )}
+                </span>
+                <span className="mt-2.5 block h-px bg-separator md:hidden" />
+              </button>
+              {mayOperate && !selected && (
+                <div className="absolute right-2 bottom-1">
+                  <Button
+                    size="icon-sm-pill"
+                    variant="ghost-muted"
+                    aria-label={gt`Conversation actions`}
+                    onClick={() => setMenu([t])}
+                  >
+                    <MoreHorizontal />
+                  </Button>
+                </div>
+              )}
+            </div>
           ))}
           {snapshot && filteredRows.length === 0 && (
             <div className="px-6 py-10 text-center text-footnote text-foreground-muted">
@@ -874,6 +1039,14 @@ function Workspace({
             </p>
           )}
         </nav>
+        {project && (
+          <ActivityBar
+            key={project.id}
+            environmentId={id}
+            projectId={project.id}
+            attention={rows.filter((t) => t.source.pendingRuntimeRequest).map((t) => t.id)}
+          />
+        )}
       </aside>
       {threadId ? (
         <Chat
@@ -881,8 +1054,9 @@ function Workspace({
           environmentId={id}
           draftAuthority={draftAuthority}
           threadId={threadId}
-          cwd={project?.workspaceRoot ?? ""}
+          projects={projects}
           mayOperate={mayOperate}
+          onThread={onThread}
           onBack={() => onThread(null)}
           hostSwitcher={<HostSwitcher choose={onChooseHost} compact />}
         />
@@ -906,30 +1080,100 @@ function Workspace({
           </Button>
         </div>
       )}
+      {menu && (
+        <ConversationMenu
+          items={menu}
+          now={`${now}Z`}
+          environmentId={id}
+          close={() => {
+            setMenu(null);
+            setSelected(null);
+          }}
+          removed={(removed) => {
+            if (removed === threadId) onThread(null);
+          }}
+        />
+      )}
+      {showArchive && <ArchiveList environmentId={id} close={() => setShowArchive(false)} />}
       {creating && (
-        <Dialog label={gt`New conversation`} close={() => setCreating(false)}>
+        <Dialog
+          label={gt`New conversation`}
+          close={() => {
+            if (!a.busy) setCreating(false);
+          }}
+        >
           <form
             className="space-y-5"
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              if (event.dataTransfer.files.length) {
+                event.preventDefault();
+                attachFirst(Array.from(event.dataTransfer.files));
+              }
+            }}
             onSubmit={(event) => {
               event.preventDefault();
               void a.act(async () => {
                 if (!project || !selectedModel || !mayOperate) return;
+                const routeAtLaunch = location.hash;
                 const newId = ThreadId.make(crypto.randomUUID());
-                await run(threads.create, {
-                  environmentId: id,
-                  input: {
-                    threadId: newId,
-                    projectId: project.id,
-                    title: gt`New conversation`,
-                    modelSelection: selectedModel,
-                    runtimeMode: chosenRuntimeMode,
-                    interactionMode: "default",
-                    branch: null,
-                    worktreePath: null,
-                  },
-                });
+                const prompt = newPrompt.trim();
+                const start = Boolean(prompt || newAttachments.length);
+                if (baseRef && !start) return;
+                const initial = {
+                  projectId: project.id,
+                  title: prompt.slice(0, 80) || gt`New conversation`,
+                  modelSelection: selectedModel,
+                  runtimeMode: chosenRuntimeMode,
+                  interactionMode: newPlan ? ("plan" as const) : ("default" as const),
+                  branch: null,
+                  worktreePath: null,
+                };
+                if (start) {
+                  await run(threads.startTurn, {
+                    environmentId: id,
+                    input: {
+                      threadId: newId,
+                      message: {
+                        messageId: MessageId.make(crypto.randomUUID()),
+                        role: "user",
+                        text: prompt,
+                        attachments: await prepareAttachments(id, newAttachments),
+                      },
+                      modelSelection: selectedModel,
+                      runtimeMode: chosenRuntimeMode,
+                      interactionMode: initial.interactionMode,
+                      resendAfterSocketLoss: false,
+                      bootstrap: {
+                        createThread: {
+                          ...initial,
+                          createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
+                        },
+                        ...(baseRef
+                          ? {
+                              prepareWorktree: {
+                                projectCwd: project.workspaceRoot,
+                                baseBranch: baseRef,
+                                requireWorktree: true,
+                              },
+                            }
+                          : {}),
+                      },
+                    },
+                  });
+                } else
+                  await run(threads.create, {
+                    environmentId: id,
+                    input: { ...initial, threadId: newId },
+                  });
+                setNewPrompt("");
+                setNewAttachments([]);
+                setNewPlan(false);
+                setBase(null);
                 setCreating(false);
-                onThread(newId);
+                if (location.hash === routeAtLaunch) onThread(newId);
               });
             }}
           >
@@ -938,6 +1182,7 @@ function Workspace({
                 <T>Project</T>
               </p>
               <Select
+                disabled={a.busy}
                 items={projects.map((p) => ({ value: p.id, label: p.title }))}
                 value={project?.id ?? ""}
                 onValueChange={(value) => {
@@ -967,19 +1212,64 @@ function Workspace({
               <Button
                 variant="secondary"
                 size="sm-touch"
-                disabled={!selectedModel}
+                disabled={!selectedModel || a.busy}
                 onClick={() => setChoosingNewModel(true)}
               >
                 {selectedModelLabel ?? <T>No available models</T>}
                 <ChevronRight />
               </Button>
             </div>
+            {project && access && sessionGrantsScope(access, AuthSourceControlWriteScope) && (
+              <WorktreePicker
+                key={project.id}
+                environmentId={id}
+                cwd={project.workspaceRoot}
+                value={baseRef}
+                change={(branch) => setBase({ project: project.id, branch })}
+              />
+            )}
+            <AttachmentStrip
+              attachments={newAttachments}
+              disabled={a.busy}
+              remove={(id) => setNewAttachments((items) => items.filter((item) => item.id !== id))}
+            />
+            <textarea
+              disabled={a.busy}
+              onPaste={(event) => {
+                if (event.clipboardData.files.length) {
+                  event.preventDefault();
+                  attachFirst(Array.from(event.clipboardData.files));
+                }
+              }}
+              rows={3}
+              className="w-full resize-y rounded-xl border border-border bg-composer-surface p-3"
+              value={newPrompt}
+              onChange={(event) => setNewPrompt(event.target.value)}
+              placeholder={gt`Describe your task…`}
+              aria-label={gt`First message`}
+            />
             <ErrorLine>{a.error}</ErrorLine>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center gap-2">
+              <AttachmentPicker disabled={a.busy || !mayOperate} attach={attachFirst} />
+              <label className="mr-auto flex min-h-11 items-center gap-2 text-footnote">
+                <input
+                  type="checkbox"
+                  checked={newPlan}
+                  disabled={a.busy}
+                  onChange={(event) => setNewPlan(event.target.checked)}
+                />
+                <T>Plan mode</T>
+              </label>
               <Button
                 type="submit"
                 size="sm-touch"
-                disabled={!project || !selectedModel || !mayOperate || a.busy}
+                disabled={
+                  !project ||
+                  !selectedModel ||
+                  !mayOperate ||
+                  a.busy ||
+                  (!!baseRef && !newPrompt.trim() && !newAttachments.length)
+                }
               >
                 <SquarePen />
                 <T>New conversation</T>
@@ -993,12 +1283,13 @@ function Workspace({
           models={models}
           selection={selectedModel}
           runtimeMode={chosenRuntimeMode}
-          prompt=""
+          prompt={newPrompt}
           environmentId={id}
           cwd={project?.workspaceRoot ?? ""}
           config={modelConfig ?? null}
           close={() => setChoosingNewModel(false)}
-          apply={(selection, mode) => {
+          apply={(selection, mode, prompt) => {
+            setNewPrompt(prompt);
             setChosenModel(selection);
             setChosenRuntimeMode(mode);
             setChoosingNewModel(false);
@@ -1052,11 +1343,13 @@ function Chat({
   threadId,
   mayOperate,
   onBack,
-  cwd,
+  onThread,
+  projects,
 }: {
   hostSwitcher: ReactNode;
   draftAuthority: string;
-  cwd: string;
+  projects: ReadonlyArray<{ id: string; workspaceRoot: string }>;
+  onThread: (id: ThreadId) => void;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   mayOperate: boolean;
@@ -1080,17 +1373,38 @@ function Chat({
       revision: draft.revision + 1,
     }));
   const [composerFocused, setComposerFocused] = useState(false);
+  const [editing, setEditing] = useState<{ id: QueuedThreadRun["run"]["id"]; text: string } | null>(
+    null,
+  );
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const [file, setFile] = useState<string | null>(null);
-  const images = draft.images;
-  const setImages = (change: (images: typeof draft.images) => typeof draft.images) =>
-    updateDraft(draftAuthority, threadId, (draft) => ({ ...draft, images: change(draft.images) }));
+  const attachments = draft.attachments;
+  const setAttachments = (
+    change: (attachments: typeof draft.attachments) => typeof draft.attachments,
+  ) =>
+    updateDraft(draftAuthority, threadId, (draft) => ({
+      ...draft,
+      attachments: change(draft.attachments),
+    }));
   const action = useAction();
   const gt = useGT();
+  const attach = (files: File[]) =>
+    void action.act(async () => {
+      if (!mayOperate || files.length === 0) return;
+      const additions = await readAttachments(files, attachments);
+      setAttachments((current) => [...current, ...additions]);
+    });
   const scroll = useRef<HTMLDivElement>(null);
   const beforeHistory = useRef<{ height: number; top: number } | null>(null);
   const following = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  function jumpToLatest() {
+    following.current = true;
+    setShowJump(false);
+    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }
+  // Keep the visible message anchored when history arrives or the agent streams a reply.
   useEffect(() => {
     if (!projection || !scroll.current) return;
     if (beforeHistory.current) {
@@ -1100,6 +1414,7 @@ function Chat({
     } else if (following.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [projection]);
   const thread = projection?.thread;
+  const cwd = projects.find((project) => project.id === thread?.projectId)?.workspaceRoot ?? "";
   const modelConfig = serverConfigForCwd(config, thread?.worktreePath ?? cwd);
   const currentSelection = draft.modelSelection ?? thread?.modelSelection;
   const models = buildModelOptions(
@@ -1114,28 +1429,54 @@ function Chat({
       model.selection.model === currentSelection?.model,
   );
 
-  const composerExpanded = composerFocused || modelMenuOpen || text.length > 0 || images.length > 0;
-  const provider = config?.providers.find(
+  const composerExpanded =
+    composerFocused || modelMenuOpen || text.length > 0 || attachments.length > 0;
+  const provider = modelConfig?.providers.find(
     (provider) => provider.instanceId === currentSelection?.instanceId,
   );
   const providerIcon = provider ? providerClients.get(provider.driver)?.icon : undefined;
   const queue = projection ? deriveThreadQueueWorkflowState(projection) : null;
   const running = queue?.activeRun != null;
+  const activeEdit =
+    editing && queue?.queuedRuns.some((q) => q.run.id === editing.id) ? editing : null;
   const [stopPhase, setStopPhase] = useStopPhase({
     runId: queue?.activeRun?.id ?? null,
     canInterrupt: running,
     canOperateThread: mayOperate,
   });
-  const hasSendableContent = Boolean(text.trim() || images.length);
+  const hasSendableContent = Boolean(text.trim() || attachments.length);
   const showStop =
     (running && !hasSendableContent) || stopPhase === "pending" || stopPhase === "timedOut";
   const pending = projection
     ? derivePendingThreadRequests(projection)
     : { approvals: [], userInputs: [] };
-  const submit = () =>
-    action.act(async () => {
+  function pickCommand(choice: string) {
+    if (!thread || !mayOperate || action.busy) return;
+    if (choice === "/model") {
+      setText("");
+      setModelMenuOpen(true);
+    } else if (choice === "/plan")
+      void action.act(async () => {
+        await run(threads.setInteractionMode, {
+          environmentId,
+          input: {
+            threadId,
+            interactionMode: thread.interactionMode === "plan" ? "default" : "plan",
+          },
+        });
+        if (readDraft(draftAuthority, threadId).revision === draft.revision) setText("");
+      });
+    else {
+      setText(choice);
+      editor.current?.focus();
+    }
+  }
+  const submit = (steer = false) => {
+    if (!mayOperate) return;
+    if (text === "/plan" || text === "/model") return pickCommand(text);
+    return action.act(async () => {
       if (stopPhase === "landed") return;
-      if (!thread || (!text.trim() && !images.length)) return;
+      if (!thread || (!text.trim() && !attachments.length)) return;
       const sent = readDraft(draftAuthority, threadId);
       const input = sent.text;
       await run(threads.startTurn, {
@@ -1146,20 +1487,21 @@ function Chat({
             messageId: MessageId.make(crypto.randomUUID()),
             role: "user",
             text: input,
-            attachments: sent.images.map((image) => image.attachment),
+            attachments: await prepareAttachments(environmentId, sent.attachments),
           },
           modelSelection: sent.modelSelection ?? thread.modelSelection,
           runtimeMode: sent.runtimeMode ?? thread.runtimeMode,
           interactionMode: thread.interactionMode,
-          dispatchMode: running ? "queue" : "start",
+          dispatchMode: running ? (steer ? "steer" : "queue") : "start",
           resendAfterSocketLoss: false,
         },
       });
       updateDraft(draftAuthority, threadId, (current) => finishDraftSend(current, sent));
       if (editor.current && readDraft(draftAuthority, threadId).text === "")
         editor.current.style.height = "auto";
-      following.current = true;
+      jumpToLatest();
     });
+  };
   return (
     <section className="flex min-h-0 min-w-0 flex-col">
       <header className="flex min-h-16 shrink-0 items-center gap-2 px-3 pt-[env(safe-area-inset-top)]">
@@ -1186,6 +1528,29 @@ function Chat({
             )}
           </p>
         </div>
+        {thread && (
+          <WorkspaceTools
+            environmentId={environmentId}
+            threadId={threadId}
+            cwd={thread.worktreePath ?? cwd}
+            openFile={setFile}
+            {...(mayOperate
+              ? {
+                  insert: (path: string) => {
+                    const separator = text && !/\s$/.test(text) ? " " : "";
+                    setText(
+                      text +
+                        separator +
+                        "@" +
+                        (/\s/.test(path) ? JSON.stringify(path) : path) +
+                        " ",
+                    );
+                    editor.current?.focus();
+                  },
+                }
+              : {})}
+          />
+        )}
         <span className="md:hidden">{hostSwitcher}</span>
       </header>
       {connection && connection.connection.phase !== "connected" && (
@@ -1205,7 +1570,12 @@ function Chat({
         ref={scroll}
         onScroll={() => {
           const el = scroll.current;
-          if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+          if (!el) return;
+          const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+          if (atEnd !== following.current) {
+            following.current = atEnd;
+            setShowJump(!atEnd);
+          }
         }}
       >
         {state?.history.hasMoreHistory && (
@@ -1217,22 +1587,59 @@ function Chat({
               void action.act(async () => {
                 const el = scroll.current;
                 if (el) beforeHistory.current = { height: el.scrollHeight, top: el.scrollTop };
-                await run(threads.loadEarlierHistory, { environmentId, input: { threadId } });
+                try {
+                  await run(threads.loadEarlierHistory, { environmentId, input: { threadId } });
+                } catch (error) {
+                  beforeHistory.current = null;
+                  throw error;
+                }
               })
             }
           >
             <T>Load earlier messages</T>
           </Button>
         )}
-        {projection?.visibleTurnItems.map(({ item }) => (
-          <TurnItem
-            key={item.id}
-            item={item}
-            threadId={threadId}
-            environmentId={environmentId}
-            openFile={setFile}
-          />
-        ))}
+        {projection?.visibleTurnItems.map((projectedItem) => {
+          const { item } = projectedItem;
+          return (
+            <TurnItem
+              key={item.id}
+              item={item}
+              cwd={thread?.worktreePath ?? cwd}
+              local={projectedItem.visibility === "local"}
+              fork={
+                mayOperate &&
+                item.type === "assistant_message" &&
+                item.runId &&
+                canForkProjectedAssistantItem({
+                  projectedItem,
+                  capabilities: projection.providerSessions.at(-1)?.capabilities,
+                })
+                  ? () => {
+                      const runId = item.runId;
+                      if (!runId) return;
+                      void action.act(async () => {
+                        const routeAtFork = location.hash;
+                        const targetThreadId = ThreadId.make(crypto.randomUUID());
+                        await run(threads.forkFromRun, {
+                          environmentId,
+                          input: {
+                            sourceThreadId: projectedItem.sourceThreadId,
+                            targetThreadId,
+                            runId,
+                          },
+                        });
+                        if (location.hash === routeAtFork) onThread(targetThreadId);
+                      });
+                    }
+                  : undefined
+              }
+              threadId={threadId}
+              environmentId={environmentId}
+              openFile={setFile}
+            />
+          );
+        })}
         {pending.approvals.map((approval) => (
           <ApprovalCard
             key={approval.requestId}
@@ -1271,6 +1678,19 @@ function Chat({
             }
           />
         ))}
+        {mayOperate && queue?.isHeld && queue.queuedRuns.length > 0 && (
+          <Button
+            size="sm-touch"
+            disabled={action.busy}
+            onClick={() =>
+              void action.act(() =>
+                run(threads.resumeThreadQueue, { environmentId, input: { threadId } }),
+              )
+            }
+          >
+            <T>Resume queue</T>
+          </Button>
+        )}
         {queue?.queuedRuns.map((queued) => (
           <article
             key={queued.run.id}
@@ -1279,7 +1699,16 @@ function Chat({
             <small>
               <T>Queued message</T>
             </small>
-            <Markdown text={queued.text} onOpenFile={setFile} />
+            {editing?.id === queued.run.id ? (
+              <textarea
+                className="w-full rounded-lg border border-border p-2"
+                aria-label={gt`Edit queued message`}
+                value={editing.text}
+                onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+              />
+            ) : (
+              <Markdown text={queued.text} onOpenFile={setFile} />
+            )}
             {queued.attachments.map((attachment) => (
               <Attachment
                 key={attachment.id}
@@ -1287,21 +1716,95 @@ function Chat({
                 environmentId={environmentId}
               />
             ))}
-            <Button
-              variant="secondary"
-              size="sm-touch"
-              disabled={!mayOperate || action.busy}
-              onClick={() =>
-                void action.act(() =>
-                  run(threads.cancelQueuedRun, {
-                    environmentId,
-                    input: { threadId, runId: queued.run.id },
-                  }),
-                )
-              }
-            >
-              <T>Cancel queued message</T>
-            </Button>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {editing?.id === queued.run.id ? (
+                <>
+                  <Button
+                    size="sm-touch"
+                    disabled={action.busy || !editing.text.trim() || !mayOperate}
+                    onClick={() =>
+                      void action.act(async () => {
+                        await run(threads.editQueuedRun, {
+                          environmentId,
+                          input: { threadId, runId: queued.run.id, text: editing.text },
+                        });
+                        setEditing(null);
+                      })
+                    }
+                  >
+                    <T>Save</T>
+                  </Button>
+                  <Button
+                    size="sm-touch"
+                    variant="secondary"
+                    disabled={action.busy}
+                    onClick={() => setEditing(null)}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {!queued.context && (
+                    <Button
+                      variant="secondary"
+                      size="sm-touch"
+                      disabled={!mayOperate || action.busy || !!activeEdit}
+                      onClick={() => setEditing({ id: queued.run.id, text: queued.text })}
+                    >
+                      <Pencil />
+                      <T>Edit</T>
+                    </Button>
+                  )}
+                  {(queue.canSendNow ||
+                    (queue.activeRun &&
+                      queue.canPromoteToSteer &&
+                      !queued.stopBlocksPromotion &&
+                      (!queued.startsOwnTurn || queue.promoteSkipsCompaction))) && (
+                    <Button
+                      size="sm-touch"
+                      variant="secondary"
+                      disabled={!mayOperate || action.busy}
+                      onClick={() =>
+                        void action.act(async () => {
+                          if (queue.canSendNow)
+                            await run(threads.resumeThreadQueue, {
+                              environmentId,
+                              input: { threadId, runId: queued.run.id },
+                            });
+                          else if (queue.activeRun)
+                            await run(threads.promoteQueuedRun, {
+                              environmentId,
+                              input: {
+                                threadId,
+                                queuedRunId: queued.run.id,
+                                targetRunId: queue.activeRun.id,
+                              },
+                            });
+                        })
+                      }
+                    >
+                      {queue.canSendNow ? <T>Send now</T> : <T>Steer now</T>}
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    size="sm-touch"
+                    disabled={!mayOperate || action.busy}
+                    onClick={() =>
+                      void action.act(() =>
+                        run(threads.cancelQueuedRun, {
+                          environmentId,
+                          input: { threadId, runId: queued.run.id },
+                        }),
+                      )
+                    }
+                  >
+                    <T>Cancel queued message</T>
+                  </Button>
+                </>
+              )}
+            </div>
           </article>
         ))}
         {!projection && (
@@ -1310,7 +1813,7 @@ function Chat({
           </p>
         )}
       </div>
-      {file && thread && (
+      {file && thread && (thread.worktreePath || cwd) && (
         <FilePreview
           environmentId={environmentId}
           threadId={threadId}
@@ -1341,14 +1844,61 @@ function Chat({
           }}
         />
       )}
-      <footer className="mx-auto w-full max-w-[808px] shrink-0 px-3 pt-2 pb-[max(8px,env(safe-area-inset-bottom))] md:px-6">
+      <footer className="relative mx-auto w-full max-w-[808px] shrink-0 px-3 pt-2 pb-[max(8px,env(safe-area-inset-bottom))] md:px-6">
+        {showJump && (
+          <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-2">
+            <Button
+              size="icon-xl"
+              variant="secondary"
+              aria-label={gt`Jump to latest`}
+              onClick={jumpToLatest}
+            >
+              <ArrowDown />
+            </Button>
+          </div>
+        )}
         <ErrorLine>{action.error || (state ? Option.getOrNull(state.error) : "")}</ErrorLine>
         {draft.saveFailed && (
           <p className="mb-2 text-caption text-warning-foreground">
             <T>Browser storage is unavailable. Keep this tab open to retain your draft.</T>
           </p>
         )}
+        {thread && mayOperate && !action.busy && (
+          <CommandMenu
+            text={text}
+            cwd={thread.worktreePath ?? cwd}
+            provider={provider}
+            plan={thread.interactionMode === "plan"}
+            onPick={pickCommand}
+          />
+        )}
+        {thread?.interactionMode === "plan" && (
+          <Button
+            variant="secondary"
+            size="sm-touch"
+            disabled={!mayOperate || action.busy}
+            onClick={() =>
+              void action.act(() =>
+                run(threads.setInteractionMode, {
+                  environmentId,
+                  input: { threadId, interactionMode: "default" },
+                }),
+              )
+            }
+          >
+            <T>Plan mode</T> <X />
+          </Button>
+        )}
         <form
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (event.dataTransfer.files.length) {
+              event.preventDefault();
+              attach(Array.from(event.dataTransfer.files));
+            }
+          }}
           className="overflow-hidden rounded-[27px] border border-composer-border bg-composer-surface p-1 shadow-[0_6px_28px_var(--mobile-drawer-shadow)]"
           onBlurCapture={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) setComposerFocused(false);
@@ -1358,33 +1908,11 @@ function Chat({
             void submit();
           }}
         >
-          {images.length > 0 && (
-            <div className="flex flex-wrap gap-2 px-3 pt-2 pb-2">
-              {images.map((image) => (
-                <div className="relative" key={image.id}>
-                  <img
-                    src={image.attachment.dataUrl}
-                    alt={image.attachment.name}
-                    className="size-16 rounded-xl object-cover"
-                  />
-                  <div className="absolute -top-1 -right-1">
-                    <Button
-                      variant="secondary"
-                      size="icon-xs-pill"
-                      aria-label={gt`Remove attached image`}
-                      onClick={() =>
-                        setImages((images) =>
-                          images.filter((candidate) => candidate.id !== image.id),
-                        )
-                      }
-                    >
-                      <X />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <AttachmentStrip
+            attachments={attachments}
+            disabled={action.busy}
+            remove={(id) => setAttachments((items) => items.filter((item) => item.id !== id))}
+          />
           <div className="grid grid-cols-[44px_minmax(0,1fr)_auto_auto] items-end gap-1">
             <textarea
               ref={editor}
@@ -1395,6 +1923,12 @@ function Chat({
                   : "col-start-2 row-start-1 block h-11 min-w-0 w-full resize-none bg-transparent py-2 text-base leading-relaxed outline-none placeholder:text-foreground-muted"
               }
               aria-label={gt`Message`}
+              onPaste={(event) => {
+                if (event.clipboardData.files.length) {
+                  event.preventDefault();
+                  attach(Array.from(event.clipboardData.files));
+                }
+              }}
               placeholder={gt`Message your agent…`}
               value={text}
               onChange={(e) => {
@@ -1405,80 +1939,50 @@ function Chat({
               disabled={!mayOperate}
               rows={1}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                if (
+                  e.key === "Enter" &&
+                  (e.metaKey ||
+                    e.ctrlKey ||
+                    (!e.shiftKey && (text === "/plan" || text === "/model"))) &&
+                  !e.nativeEvent.isComposing
+                ) {
                   e.preventDefault();
                   void submit();
                 }
               }}
             />
             <div className="contents">
-              <label
+              <AttachmentPicker
+                expanded={composerExpanded}
+                disabled={action.busy || !mayOperate}
+                attach={attach}
+              />
+              <div
                 className={
                   composerExpanded
-                    ? "relative col-start-1 row-start-2 flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full text-foreground-muted hover:bg-row-hover focus-within:ring-2 focus-within:ring-focus has-disabled:opacity-45"
-                    : "relative col-start-1 row-start-1 flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full text-foreground-muted hover:bg-row-hover focus-within:ring-2 focus-within:ring-focus has-disabled:opacity-45"
+                    ? "col-span-2 col-start-2 row-start-2 min-w-0 self-center"
+                    : "col-start-3 row-start-1 min-w-0 self-center"
                 }
               >
-                <Plus aria-hidden className="size-5" />
-                <span className="sr-only">
-                  <T>Image</T>
-                </span>
-                <input
-                  className="absolute inset-0 size-full cursor-pointer opacity-0"
-                  aria-label={gt`Image`}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  multiple
-                  disabled={action.busy || !mayOperate}
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files ?? []);
-                    e.target.value = "";
-                    void action.act(async () => {
-                      const limit = getProviderAttachmentLimitError([
-                        ...images.map((image) => image.attachment),
-                        ...files.map((file) => ({
-                          type: "image" as const,
-                          mimeType: file.type,
-                          sizeBytes: file.size,
-                        })),
-                      ]);
-                      if (limit) throw new Error(limit);
-                      const next = await Promise.all(files.map(readImage));
-                      const additions = next.map((attachment) => ({
-                        id: crypto.randomUUID(),
-                        attachment,
-                      }));
-                      setImages((current) => [...current, ...additions]);
-                    });
-                  }}
-                />
-              </label>
-              {composerExpanded && (
-                <div
-                  className={
-                    composerExpanded
-                      ? "col-span-2 col-start-2 row-start-2 min-w-0 self-center"
-                      : "col-start-3 row-start-1 min-w-0 self-center"
-                  }
+                <Button
+                  variant="ghost"
+                  size={composerExpanded ? "sm-touch" : "icon-xl"}
+                  aria-label={gt`Model and reasoning settings`}
+                  disabled={!mayOperate || !thread || action.busy || running}
+                  onClick={() => setModelMenuOpen(true)}
                 >
-                  <Button
-                    variant="ghost"
-                    size={composerExpanded ? "sm-touch" : "icon-xl"}
-                    aria-label={gt`Model and reasoning settings`}
-                    disabled={!mayOperate || !thread || action.busy || running}
-                    onClick={() => setModelMenuOpen(true)}
-                  >
-                    {providerIcon ? (
-                      <ProviderPackageIcon icon={providerIcon} aria-hidden className="size-5" />
-                    ) : null}
-                    {composerExpanded && (
-                      <span className="max-w-40 truncate">
-                        {currentModel?.label ?? currentSelection?.model}
-                      </span>
-                    )}
-                  </Button>
-                </div>
-              )}
+                  {providerIcon ? (
+                    <ProviderPackageIcon icon={providerIcon} aria-hidden className="size-5" />
+                  ) : (
+                    <MoreHorizontal />
+                  )}
+                  {composerExpanded && (
+                    <span className="max-w-40 truncate">
+                      {currentModel?.label ?? currentSelection?.model}
+                    </span>
+                  )}
+                </Button>
+              </div>
               <div
                 className={
                   composerExpanded
@@ -1486,6 +1990,28 @@ function Chat({
                     : "col-start-4 row-start-1 flex gap-1"
                 }
               >
+                {mayOperate && !action.busy && !running && !hasSendableContent && (
+                  <Dictation
+                    append={(words) => {
+                      const draft = readDraft(draftAuthority, threadId);
+                      setText(draft.text + words);
+                      editor.current?.focus();
+                    }}
+                  />
+                )}
+                {queue?.canPromoteToSteer && running && hasSendableContent && (
+                  <Button
+                    type="button"
+                    size="icon-xl"
+                    variant="ghost"
+                    title={gt`Steer now`}
+                    aria-label={gt`Steer now`}
+                    disabled={!mayOperate || action.busy || showStop}
+                    onClick={() => void submit(true)}
+                  >
+                    <CornerUpRight />
+                  </Button>
+                )}
                 {(!showStop || hasSendableContent) && (
                   <Button
                     type="submit"
@@ -1541,16 +2067,23 @@ function Chat({
   );
 }
 function TurnItem({
+  cwd,
   item,
+  fork,
+  local,
   environmentId,
   threadId,
   openFile,
 }: {
   threadId: ThreadId;
+  cwd: string;
+  local: boolean;
+  fork: (() => void) | undefined;
   item: OrchestrationV2ThreadProjection["turnItems"][number];
   environmentId: EnvironmentId;
   openFile: (path: string) => void;
 }) {
+  const gt = useGT();
   if (item.type === "user_message" || item.type === "assistant_message")
     return (
       <article
@@ -1567,6 +2100,27 @@ function TurnItem({
           ))}
         <div className="mt-2 flex items-center gap-2 text-caption text-foreground-muted">
           <CopyButton text={item.text} />
+          {item.type === "assistant_message" && typeof navigator.share === "function" && (
+            <Button
+              size="icon-sm-pill"
+              variant="ghost-muted"
+              aria-label={gt`Share response`}
+              onClick={() => void navigator.share({ text: item.text }).catch(() => undefined)}
+            >
+              <Share2 />
+            </Button>
+          )}
+          {fork && (
+            <Button
+              size="icon-sm-pill"
+              variant="ghost-muted"
+              title={gt`Fork from this response`}
+              aria-label={gt`Fork from this response`}
+              onClick={fork}
+            >
+              <GitFork />
+            </Button>
+          )}
           <time dateTime={DateTime.formatIso(item.startedAt ?? item.updatedAt)}>
             {DateTime.toDateUtc(item.startedAt ?? item.updatedAt).toLocaleTimeString(undefined, {
               hour: "numeric",
@@ -1587,9 +2141,12 @@ function TurnItem({
     );
   if (item.type === "proposed_plan")
     return (
-      <article className="mb-6 text-base leading-relaxed wrap-anywhere">
-        <Markdown text={item.markdown} onOpenFile={openFile} />
-      </article>
+      <ProposedPlan
+        environmentId={environmentId}
+        cwd={cwd}
+        markdown={item.markdown}
+        openFile={openFile}
+      />
     );
   if (item.type === "file_change")
     return (
@@ -1644,9 +2201,16 @@ function TurnItem({
     (item.type === "secret_request" && item.secretStatus === "pending") ||
     (item.type === "link_request" && item.linkStatus === "pending") ||
     (item.type === "handoff_request" && item.handoffStatus === "pending") ||
-    (item.type === "feedback_request" && item.feedbackStatus === "pending") ||
     (item.type === "browser_open_request" && item.browserStatus === "pending")
   )
+    return local ? (
+      <RemoteRequest item={item} environmentId={environmentId} />
+    ) : (
+      <p className="text-footnote">
+        <T>Answer this request in the original conversation.</T>
+      </p>
+    );
+  if (item.type === "feedback_request" && item.feedbackStatus === "pending")
     return (
       <article className="my-4 space-y-3 border border-border text-footnote [&_h3]:font-medium [&_pre]:max-h-56 rounded-(--mobile-group-radius) bg-grouped-card p-4">
         <h3>
@@ -1799,23 +2363,6 @@ function ErrorLine({ children }: { children: ReactNode }) {
     </p>
   ) : null;
 }
-async function readImage(file: File): Promise<UploadChatAttachment> {
-  if (!isProviderSendTurnSupportedImageMimeType(file.type))
-    throw new Error(m(msg("Choose a PNG, JPEG, WebP or GIF image.")));
-  if (file.size > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)
-    throw new Error(m(msg("Choose an image smaller than 10 MB.")));
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () =>
-      typeof reader.result === "string"
-        ? resolve(reader.result)
-        : reject(new Error(m(msg("Could not read image."))));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-  return { type: "image", name: file.name, mimeType: file.type, sizeBytes: file.size, dataUrl };
-}
-
 function Attachment({
   attachment,
   environmentId,

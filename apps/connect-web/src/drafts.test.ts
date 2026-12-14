@@ -8,7 +8,7 @@ import {
   type ComposerDraft,
 } from "./drafts";
 
-const sent: ComposerDraft = { text: "first message", revision: 1, images: [] };
+const sent: ComposerDraft = { text: "first message", revision: 1, attachments: [] };
 describe("remote composer drafts", () => {
   it("only clears the text version and attachments that the host acknowledged", () => {
     expect(finishDraftSend(sent, sent).text).toBe("");
@@ -16,6 +16,20 @@ describe("remote composer drafts", () => {
       "next message",
     );
     expect(finishDraftSend({ ...sent, revision: 3 }, sent).text).toBe("first message");
+  });
+  it("keeps a newly attached file when a previous send of the same filename finishes", () => {
+    const file = new File(["draft"], "notes.txt", { type: "text/plain" });
+    const attachment = {
+      type: "file" as const,
+      file,
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+    };
+    const uploaded = { ...sent, attachments: [{ id: "old", attachment }] };
+    const newlyAttached = { id: "new", attachment };
+    const current = { ...sent, attachments: [...uploaded.attachments, newlyAttached] };
+    expect(finishDraftSend(current, uploaded).attachments).toEqual([newlyAttached]);
   });
   it("isolates drafts by account and host, retaining them across directory reloads but clearing sign-out", () => {
     const data = new Map<string, string>();

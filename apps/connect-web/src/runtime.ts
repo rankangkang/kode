@@ -1,4 +1,11 @@
-import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
+import {
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcCommand,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  createEnvironmentProjectAtoms,
+  createProjectEnvironmentAtoms,
+} from "@t3tools/client-runtime/state/projects";
 import { createAssetEnvironmentAtoms } from "@t3tools/client-runtime/state/assets";
 import { WS_METHODS, ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
 import { createBrowserDpop } from "@t3tools/client-browser/dpop";
@@ -23,6 +30,7 @@ import { createOlderSettledThreadAtoms } from "@t3tools/client-runtime/state/thr
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import {
   createEnvironmentShellAtoms,
+  createEnvironmentSnapshotAtom,
   ShellSnapshotLoader,
 } from "@t3tools/client-runtime/state/shell";
 import {
@@ -150,6 +158,14 @@ export const server = createServerEnvironmentAtoms(runtime, {
   ...options,
 });
 export const shell = createEnvironmentShellAtoms(runtime);
+const projects = createEnvironmentProjectAtoms({
+  catalogValueAtom: catalog.catalogValueAtom,
+  snapshotAtom: createEnvironmentSnapshotAtom(shell.stateAtom),
+  serverConfigValueAtom: server.configValueAtom,
+});
+export const { writeFile } = createProjectEnvironmentAtoms(runtime, {
+  projectAtom: projects.projectAtom,
+});
 export const families = createThreadFamilyAtoms(runtime, shell.stateAtom);
 export const threads = createThreadEnvironmentAtoms(
   runtime,
@@ -192,4 +208,47 @@ export const turnItem = createEnvironmentRpcQueryAtomFamily(runtime, {
   label: "connect-web:turn-item",
   tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
   staleTimeMs: 0,
+});
+
+export const archived = createEnvironmentRpcQueryAtomFamily(runtime, {
+  label: "connect-web:archived",
+  tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+  staleTimeMs: 0,
+  idleTtlMs: 0,
+});
+
+export const fileEntries = createEnvironmentRpcQueryAtomFamily(runtime, {
+  label: "connect-web:files",
+  tag: WS_METHODS.projectsListEntries,
+  staleTimeMs: 2000,
+});
+export const fileSearch = createEnvironmentRpcQueryAtomFamily(runtime, {
+  label: "connect-web:file-search",
+  tag: WS_METHODS.projectsSearchEntries,
+  staleTimeMs: 2000,
+});
+export const workspaceDiff = createEnvironmentRpcQueryAtomFamily(runtime, {
+  label: "connect-web:changes",
+  tag: WS_METHODS.reviewGetDiffPreview,
+  staleTimeMs: 0,
+  idleTtlMs: 0,
+});
+export const refs = createEnvironmentRpcQueryAtomFamily(runtime, {
+  label: "connect-web:branches",
+  tag: WS_METHODS.vcsListRefs,
+  staleTimeMs: 0,
+});
+export const pullRequests = createEnvironmentRpcQueryAtomFamily(runtime, {
+  label: "connect-web:pr-list",
+  tag: WS_METHODS.pullRequestsList,
+  staleTimeMs: 15000,
+});
+export const pullRequestDetail = createEnvironmentRpcQueryAtomFamily(runtime, {
+  label: "connect-web:pr-detail",
+  tag: WS_METHODS.pullRequestsDetail,
+  staleTimeMs: 5000,
+});
+export const commentPullRequest = createEnvironmentRpcCommand(runtime, {
+  label: "connect-web:pr-comment",
+  tag: WS_METHODS.pullRequestsComment,
 });

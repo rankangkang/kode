@@ -9,14 +9,19 @@ import * as Schema from "effect/Schema";
 export type ComposerDraft = {
   readonly text: string;
   readonly revision: number;
-  readonly images: ReadonlyArray<{ id: string; attachment: UploadChatAttachment }>;
+  readonly attachments: ReadonlyArray<{
+    id: string;
+    attachment:
+      | UploadChatAttachment
+      | { type: "file"; file: File; name: string; mimeType: string; sizeBytes: number };
+  }>;
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly saveFailed?: boolean;
 };
 const isModelSelection = Schema.is(ModelSelectionSchema);
 const isRuntimeMode = Schema.is(RuntimeModeSchema);
-const EMPTY: ComposerDraft = { text: "", revision: 0, images: [] };
+const EMPTY: ComposerDraft = { text: "", revision: 0, attachments: [] };
 const prefix = "kode-connect-web:draft:";
 const drafts = new Map<string, ComposerDraft>();
 const listeners = new Map<string, Set<() => void>>();
@@ -95,11 +100,11 @@ export function subscribeDraft(scope: string, thread: string, changed: () => voi
   };
 }
 export function finishDraftSend(current: ComposerDraft, sent: ComposerDraft): ComposerDraft {
-  const sentImages = new Set(sent.images.map((image) => image.id));
+  const sentAttachments = new Set(sent.attachments.map((image) => image.id));
   return {
     ...current,
     text: current.revision === sent.revision ? "" : current.text,
-    images: current.images.filter((image) => !sentImages.has(image.id)),
+    attachments: current.attachments.filter((image) => !sentAttachments.has(image.id)),
   };
 }
 export function retainDraftScopes(scopes: ReadonlySet<string>) {

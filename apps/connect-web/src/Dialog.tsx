@@ -41,7 +41,7 @@ export function Dialog({
       className={cn(
         "fixed inset-0 m-auto max-h-[min(90dvh,var(--app-height,90dvh))] w-[calc(100%-32px)] max-w-lg overflow-visible rounded-(--mobile-group-radius) border border-border bg-sheet-solid p-0 text-foreground shadow-xl backdrop:bg-backdrop max-md:top-auto max-md:bottom-[var(--keyboard-inset,0px)] max-md:mb-0 max-md:w-full max-md:max-w-none max-md:rounded-b-none",
         fullScreen &&
-          "h-dvh max-h-dvh w-full max-w-none rounded-none border-0 md:h-[90dvh] md:max-w-5xl md:rounded-2xl",
+          "h-[var(--app-height,100dvh)] max-h-dvh w-full max-w-none rounded-none border-0 md:h-[90dvh] md:max-w-5xl md:rounded-2xl",
         className,
       )}
       onClick={(event) => {
@@ -56,7 +56,7 @@ export function Dialog({
           close();
       }}
     >
-      <div ref={setContainer} className="relative">
+      <div ref={setContainer} className={fullScreen ? "relative flex h-full flex-col" : "relative"}>
         <PortalContainerContext value={container ?? undefined}>
           <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-border md:hidden" />
           <header className="flex min-h-16 items-center gap-3 px-5 pt-[env(safe-area-inset-top)]">
@@ -83,7 +83,7 @@ export function Dialog({
           <div
             className={
               fullScreen
-                ? "h-[calc(100dvh-76px)] overflow-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))] md:h-[calc(90dvh-76px)]"
+                ? "min-h-0 flex-1 overflow-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))]"
                 : "max-h-[calc(min(90dvh,var(--app-height,90dvh))-76px)] overflow-y-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))]"
             }
           >
