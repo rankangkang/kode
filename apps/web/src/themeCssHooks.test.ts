@@ -5,10 +5,16 @@ import * as NodePath from "node:path";
 import { THEME_CSS_HOOKS } from "@t3tools/shared/themeCss";
 import { expect, it } from "vite-plus/test";
 
-const sourceDirectory = import.meta.dirname;
-const source = NodeFS.readdirSync(sourceDirectory, { recursive: true, encoding: "utf8" })
-  .filter((file) => /\.(tsx?|css)$/.test(file) && !file.includes(".test."))
-  .map((file) => NodeFS.readFileSync(NodePath.join(sourceDirectory, file), "utf8"))
+// Match the web and shared component sources used by index.css.
+const source = [
+  import.meta.dirname,
+  NodePath.resolve(import.meta.dirname, "../../../packages/client-ui/src"),
+]
+  .flatMap((directory) =>
+    NodeFS.readdirSync(directory, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.(tsx?|css)$/.test(file) && !file.includes(".test."))
+      .map((file) => NodeFS.readFileSync(NodePath.join(directory, file), "utf8")),
+  )
   .join("\n");
 
 /** How the selector's hook is written in source: an attribute, a slot value, or a class name. */
