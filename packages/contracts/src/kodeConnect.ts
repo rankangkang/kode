@@ -350,7 +350,14 @@ export const KodeConnectLinkState = Schema.Struct({
   state: Schema.Literals(["pending", "active", "revoked"]),
   revocations: Schema.Array(KodeConnectRevocation),
 });
+export const KodeConnectDevicePolicy = Schema.Literals(["strict", "trusted-devices", "account"]);
+export type KodeConnectDevicePolicy = typeof KodeConnectDevicePolicy.Type;
+export const KodeConnectDevicePolicyInput = Schema.Struct({
+  bindingId: Id,
+  policy: KodeConnectDevicePolicy,
+});
 export const KodeConnectHostState = Schema.Struct({
+  devicePolicy: Schema.optionalKey(KodeConnectDevicePolicy),
   environmentId: Text,
   hostIdentity: KodeConnectSigningIdentity,
   link: Schema.NullOr(KodeConnectLinkState),

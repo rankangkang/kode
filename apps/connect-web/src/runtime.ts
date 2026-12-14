@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/platform";
 import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
+import { createAuthEnvironmentAtoms } from "@t3tools/client-runtime/state/auth";
 import { createConnectAtoms } from "@t3tools/client-runtime/state/connect";
 import { createEnvironmentCatalogAtoms } from "@t3tools/client-runtime/state/connections";
 import { createEnvironmentSessionAtoms } from "@t3tools/client-runtime/state/session";
@@ -142,6 +143,7 @@ export const registry = AtomRegistry.make();
 import.meta.hot?.dispose(() => registry.dispose());
 export const connect = createConnectAtoms(runtime);
 export const catalog = createEnvironmentCatalogAtoms(runtime);
+export const deviceAccess = createAuthEnvironmentAtoms(runtime);
 export const session = createEnvironmentSessionAtoms(runtime);
 export const server = createServerEnvironmentAtoms(runtime, {
   initialConfigValueAtom: session.initialConfigValueAtom,

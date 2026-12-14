@@ -23585,5 +23585,13 @@
     ["provider"],
     " pela web ou pelo desktop, ou escolha outro modelo."
   ],
-  "b88b311fbef74019": "Supervisionado"
+  "b88b311fbef74019": "Supervisionado",
+  "1f26046ffa9cc111": "Aprovação no host",
+  "c41ce21f9be2c1ec": "Aprove cada novo dispositivo neste host.",
+  "972500af8e383caa": "Dispositivos confiáveis",
+  "0c1719797f623a89": "Um dispositivo aprovado também pode aprovar novos dispositivos para este host.",
+  "0226057ad55a4fc3": "Confiar na conta",
+  "c98cf631a1f41bef": "Qualquer dispositivo com esta conta conectada pode acessar sem aprovação.",
+  "5224d64f1b077a62": "Esta alteração desconecta todos os dispositivos vinculados. Aprove-os novamente para reconectar.",
+  "d9737428abb801ce": "Acesso de novos dispositivos"
 }

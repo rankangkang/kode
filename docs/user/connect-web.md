@@ -1,10 +1,22 @@
 # Kode Connect Web
 
-Connect Web is a phone-friendly remote client. Open your Connect service’s website and sign in. Its bundled client already knows the service address. When using a separately hosted website, add a trusted Connect service and confirm its identity first. Select your computer and approve the new browser in Kode on that computer. You can then open projects and conversations, send messages and images, answer approvals and questions, stop tasks, and read results and files.
+Connect Web is a phone-friendly remote client. Open your Connect service’s website and sign in. Its bundled client already knows the service address. When using a separately hosted website, add a trusted Connect service and confirm its identity first. Select your computer. If the browser shows a verification code, approve it in Kode on that computer after checking that the codes match. You can then open projects and conversations, send messages and images, answer approvals and questions, stop tasks, and read results and files.
 
 Each visitor signs in to their own Connect account. The website does not run agents or store a shared account for visitors. Tasks continue on the selected computer when the browser is closed. Your phone still needs network access, including a VPN when the service is private.
 
-The browser remembers trusted services, device keys, login credentials and conversation caches in its website storage. Tabs in one browser profile share this state. Sign out on a shared device; use separate browser profiles for separate users. Removing a service also removes its saved connection. Browser storage belongs to the website origin, so another deployment has its own device approval.
+### Connecting from home
+
+Before leaving, open the Kode Connect host binding on the computer you want to reach. Under **New device access**, choose a policy and confirm it. Each computer has its own policy.
+
+- **Host approval** is the default. Approve each new browser or phone on the host once.
+- **Trusted devices** lets an approved phone or browser approve a new device. Connect to the same host from the approved device and check the code before approving.
+- **Trust account** lets any device signed in to the displayed account connect directly. Choose this only if you trust your Connect service to verify the account. Switching away from account trust disconnects all devices on this binding and requires them to be approved again.
+
+If the options are missing, update the host and client. Remote approval also requires a compatible relay. An administrator can lock the policy.
+
+Tabs in one browser profile share sign-in, device keys and conversation caches. Signing out clears login credentials but keeps the device key for your next sign-in. On a shared computer, remove the service to forget the key. A different browser profile or website origin has its own key.
+
+If you lose a device, revoke it on the host. If the account itself may be compromised, switch back to host approval first. Someone with the account could otherwise sign in with a new device key.
 
 Connect Web follows the Mobile App's theme and switches between light and dark with the system. It supports English and Chinese using the browser's language. Add the website to your home screen for a standalone window. It needs an online connection; it does not provide offline execution.
 

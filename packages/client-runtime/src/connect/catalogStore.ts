@@ -35,6 +35,7 @@ export type StoredConnectOAuthProfile = typeof StoredConnectOAuthProfile.Type;
 export const StoredConnectAccount = Schema.Struct({
   ...KodeConnectOwner.fields,
   keyId: ConnectProofKeyId,
+  loginId: Schema.optionalKey(ConnectProofKeyId),
   proofKeyThumbprint: Schema.String,
   oauth: StoredConnectOAuthProfile,
   refreshToken: Schema.String.check(Schema.isMinLength(1)),
@@ -49,6 +50,7 @@ export const StoredConnectInstance = Schema.Struct({
   platform: ConnectPlatform,
   enabled: Schema.Boolean,
   account: Schema.optionalKey(StoredConnectAccount),
+  rememberedKeyId: Schema.optionalKey(ConnectProofKeyId),
 });
 export type StoredConnectInstance = typeof StoredConnectInstance.Type;
 
@@ -118,6 +120,22 @@ function validDocument(document: ConnectCatalogDocument): boolean {
     unique(instances.map((value) => value.instanceId)) &&
     unique(pending.map((value) => value.instanceId)) &&
     unique(pending.map((value) => value.state)) &&
+    instances.every(
+      (instance) =>
+        !instance.rememberedKeyId ||
+        (!instance.account &&
+          instance.enabled &&
+          !pending.some(
+            (login) =>
+              login.keyId === instance.rememberedKeyId && login.instanceId !== instance.instanceId,
+          ) &&
+          !instances.some(
+            (other) =>
+              other.account?.keyId === instance.rememberedKeyId ||
+              (other.instanceId !== instance.instanceId &&
+                other.rememberedKeyId === instance.rememberedKeyId),
+          )),
+    ) &&
     unique([
       ...pending.map((value) => value.keyId),
       ...instances.flatMap((value) => (value.account ? [value.account.keyId] : [])),

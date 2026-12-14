@@ -23410,5 +23410,13 @@
     ["provider"],
     " på webben eller skrivbordet, eller välj en annan modell."
   ],
-  "b88b311fbef74019": "Övervakat"
+  "b88b311fbef74019": "Övervakat",
+  "1f26046ffa9cc111": "Godkänn på värden",
+  "c41ce21f9be2c1ec": "Godkänn varje ny enhet på den här värden.",
+  "972500af8e383caa": "Betrodda enheter",
+  "0c1719797f623a89": "En godkänd enhet kan också godkänna nya enheter för den här värden.",
+  "0226057ad55a4fc3": "Lita på kontot",
+  "c98cf631a1f41bef": "Alla enheter inloggade på det här kontot kan ansluta utan godkännande.",
+  "5224d64f1b077a62": "Ändringen kopplar från alla länkade enheter. Godkänn dem igen för att återansluta.",
+  "d9737428abb801ce": "Åtkomst för nya enheter"
 }

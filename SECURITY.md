@@ -42,7 +42,11 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | Managed policy                                                                                   | Admin-deployed file, read at startup                                     | Ceilings and locks the server enforces for every client.                                                                                                                                                                                          |
 | Preview pages, HTML renders, file previews, agent output                                         | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                                                    |
 
-A relayed Kode Connect V1 binding always requires host-local device approval. Its service carries
+Relayed Kode Connect V1 bindings default to host approval. Host administrators can opt into
+approval by existing trusted devices on that binding or automatic access for the bound account.
+Account trust relies on the service to authenticate the owner and allows a compromised service
+to admit a new device. Revoking a key does not protect against a new login with a different key.
+Switch back to host approval to disconnect all devices on the binding. The service carries
 environment traffic, including DPoP-bound credentials, and must be trusted with that traffic's
 confidentiality; the proof key remains with the client.
 

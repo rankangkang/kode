@@ -1,4 +1,5 @@
 import {
+  AuthAccessWriteScope,
   AuthRelayConfigureScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
@@ -7,6 +8,7 @@ import {
 import {
   KODE_CONNECT_HOST_PATH,
   KodeConnectLinkChallenge,
+  KodeConnectDevicePolicyInput,
   KodeConnectProblem,
   KodeConnectProofEnvelope,
   KodeConnectRequest,
@@ -112,6 +114,17 @@ const origin = Effect.fn("KodeConnectHost.requestOrigin")(function* () {
 });
 
 export const layer = Layer.mergeAll(
+  HttpRouter.add(
+    "POST",
+    `${KODE_CONNECT_HOST_PATH}/device-policy`,
+    respond(
+      Effect.gen(function* () {
+        yield* requireScopes([AuthRelayConfigureScope, AuthRelayWriteScope, AuthAccessWriteScope]);
+        const input = yield* readJson(KodeConnectDevicePolicyInput);
+        return yield* (yield* Host.KodeConnectHost).setDevicePolicy(input);
+      }),
+    ),
+  ),
   HttpRouter.add(
     "GET",
     `${KODE_CONNECT_HOST_PATH}/link`,

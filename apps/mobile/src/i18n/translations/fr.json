@@ -14050,5 +14050,13 @@
   "88cb9c4e5393d2d0": "Kode lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
   "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree.",
   "146cba651c0269c8": ["Connect · ", ["status"]],
-  "c9dac0869a3a16d3": ["Connexion enregistrée sur cet appareil : ", ["connection"]]
+  "c9dac0869a3a16d3": ["Connexion enregistrée sur cet appareil : ", ["connection"]],
+  "1f26046ffa9cc111": "Approbation sur l’hôte",
+  "c41ce21f9be2c1ec": "Approuvez chaque nouvel appareil sur cet hôte.",
+  "972500af8e383caa": "Appareils de confiance",
+  "0c1719797f623a89": "Un appareil approuvé peut aussi autoriser de nouveaux appareils pour cet hôte.",
+  "0226057ad55a4fc3": "Faire confiance au compte",
+  "c98cf631a1f41bef": "Tout appareil connecté à ce compte peut se connecter sans approbation.",
+  "5224d64f1b077a62": "Ce changement déconnecte tous les appareils associés. Approuvez-les à nouveau pour les reconnecter.",
+  "d9737428abb801ce": "Accès des nouveaux appareils"
 }

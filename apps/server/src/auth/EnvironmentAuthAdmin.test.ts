@@ -1,7 +1,9 @@
 import { type ManagedPolicyDocument } from "@t3tools/contracts";
+import { kodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -124,6 +126,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const remaining = (yield* sessions.listActive()).map((session) => session.sessionId);
         assert.include(remaining, phone.sessionId);
         assert.notInclude(remaining, connect.sessionId);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("retires account trust when device approval becomes managed", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const bindingId = "binding-a";
+        const subject = kodeConnectBindingSubject(bindingId);
+        const phone = yield* sessions.issue({ subject: "one-time-token" });
+        yield* auth.setConnectDevicePolicy({ bindingId, policy: "account" });
+        const grantNotAfter = DateTime.add(yield* DateTime.now, { minutes: 1 });
+        const mint = (proofKeyThumbprint: string) =>
+          auth.issueConnectCredential({
+            proofKeyThumbprint,
+            requireApproval: true,
+            binding: { id: bindingId, relayed: true, grantNotAfter },
+          });
+        const exchange = (credential: string, proofKeyThumbprint: string) =>
+          auth.exchangeBootstrapCredentialForAccessToken(
+            credential,
+            undefined,
+            { deviceType: "desktop" },
+            { proofKeyThumbprint },
+          );
+        yield* exchange((yield* mint("laptop")).credential, "laptop");
+        const unused = yield* mint("tablet");
+        assert.isTrue(
+          (yield* sessions.listActive()).some((session) => session.subject === subject),
+        );
+
+        yield* EnvironmentAuth.make.pipe(
+          Effect.provide(
+            Layer.merge(
+              ManagedPolicy.layerTest({
+                schemaVersion: 1,
+                organization: "Example Corp",
+                settings: { requireConnectDeviceApproval: { value: true, locked: true } },
+              }),
+              layerServerConfig(),
+            ),
+          ),
+        );
+
+        assert.equal(yield* auth.connectDevicePolicy(bindingId), "strict");
+        assert.deepEqual(
+          (yield* sessions.listActive()).map((session) => session.sessionId),
+          [phone.sessionId],
+        );
+        assert.isTrue(yield* Effect.isFailure(exchange(unused.credential, "tablet")));
+        assert.equal(
+          (yield* Effect.flip(exchange((yield* mint("laptop")).credential, "laptop")))._tag,
+          "ServerAuthConnectApprovalPendingError",
+        );
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 

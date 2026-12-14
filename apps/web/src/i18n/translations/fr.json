@@ -23684,5 +23684,13 @@
     ["provider"],
     " sur le web ou le bureau, ou choisissez un autre modèle."
   ],
-  "b88b311fbef74019": "Supervisé"
+  "b88b311fbef74019": "Supervisé",
+  "1f26046ffa9cc111": "Approbation sur l’hôte",
+  "c41ce21f9be2c1ec": "Approuvez chaque nouvel appareil sur cet hôte.",
+  "972500af8e383caa": "Appareils de confiance",
+  "0c1719797f623a89": "Un appareil approuvé peut aussi autoriser de nouveaux appareils pour cet hôte.",
+  "0226057ad55a4fc3": "Faire confiance au compte",
+  "c98cf631a1f41bef": "Tout appareil connecté à ce compte peut se connecter sans approbation.",
+  "5224d64f1b077a62": "Ce changement déconnecte tous les appareils associés. Approuvez-les à nouveau pour les reconnecter.",
+  "d9737428abb801ce": "Accès des nouveaux appareils"
 }

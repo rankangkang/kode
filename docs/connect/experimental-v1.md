@@ -222,8 +222,7 @@ reachability may advertise `capabilities: ["host-tunnel-v1"]` and a same-origin
 - The host forwards tunneled streams strictly to its own loopback listener and
   reconstructs the signed external `endpoint` for identity and DPoP `htu`
   verification. End-to-end host Ed25519 proofs and client DPoP key binding
-  remain unchanged. Relayed bindings always require local device approval,
-  even when the host allows automatic approval for direct connections. Close codes `4401`/`4403` stop
+  remain unchanged. Relayed bindings default to host approval independently of the direct profile. Close codes `4401`/`4403` stop
   automatic reconnect; transient disconnects use jittered exponential backoff.
 
 Check iat ≤ verifier's current seconds + 5, exp > current seconds,
@@ -312,8 +311,23 @@ AuthAdministrativeClientScopes; no relay:configure). Unknown/ungranted
 requested scopes cannot widen that grant. Environment session expires no later
 than grantNotAfter; the host does not allow self-renewal of a managed token.
 
-When a new device has not been approved and local approval is required (always
-for a relayed binding), exchange returns HTTP 403 with code
+Each active relayed binding starts in strict mode. A host administrator with
+relay:configure, relay:write and access:write can explicitly choose a policy
+via POST /api/kode-connect/v1/device-policy with { bindingId, policy }.
+A managed device approval setting locks the binding to strict mode.
+
+- `strict` requires host approval for each new proof key.
+- `trusted-devices` also accepts decisions from an already approved key on
+  this binding. Only POST /api/auth/connect-devices/{approve|deny}/{pairingLinkId}
+  is forwarded for decisions. DPoP covers the action and request ID. The host
+  checks the current binding, approver, access:write and pending request.
+- `account` accepts new keys for the bound owner. This trusts the service
+  to authenticate that owner. Revoked keys require approval. Leaving this mode
+  revokes this binding's devices, outstanding grants and sessions.
+
+Sign-out clears OAuth credentials and keeps the device key for the same
+service instance. Removing or disabling the instance discards its local key.
+When approval is required for a new key, exchange returns HTTP 403 with code
 connect_approval_pending. The host waits for its existing authenticated
 access:write approval: POST /api/auth/connect-devices/approve with pairingLinkId
 from the host's existing access snapshot (verification code is derived from

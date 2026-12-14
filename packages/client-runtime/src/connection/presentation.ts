@@ -29,6 +29,7 @@ export interface EnvironmentConnectionPresentation {
    * says where to approve it and shows the code, and is not a failure.
    */
   readonly awaitingApproval?: true;
+  readonly verificationCode?: string;
 }
 
 /**
@@ -67,6 +68,9 @@ export function presentConnectionState(
       phase: "reconnecting",
       ...failureError(state.lastFailure),
       awaitingApproval: true,
+      ...(state.lastFailure.verificationCode
+        ? { verificationCode: state.lastFailure.verificationCode }
+        : {}),
     };
   }
   switch (state.phase) {

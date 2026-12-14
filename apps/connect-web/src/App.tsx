@@ -59,6 +59,7 @@ import {
   type ModelSelection,
   type RuntimeMode,
   sessionGrantsScope,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthFilesystemReadScope,
   type ChatAttachment,
@@ -73,6 +74,7 @@ import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/th
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import {
   connect,
+  deviceAccess,
   catalog,
   session,
   server,
@@ -764,6 +766,16 @@ function Workspace({
               (!presentation?.connection.awaitingApproval &&
                 (presentation?.connection.error || Option.getOrNull(state.error)))}
           </ErrorLine>
+          {presentation?.connection.verificationCode && (
+            <div className="space-y-1 text-sm">
+              <p>
+                <T>Match this code on the host or an approved device.</T>
+              </p>
+              <strong className="font-mono tracking-widest">
+                {presentation.connection.verificationCode}
+              </strong>
+            </div>
+          )}
           {presentation?.connection.phase !== "connected" && (
             <Button
               variant="secondary"
@@ -774,6 +786,9 @@ function Workspace({
               <T>Retry connection</T>
             </Button>
           )}
+          {access &&
+            sessionGrantsScope(access, AuthAccessWriteScope) &&
+            presentation?.connection.phase === "connected" && <DeviceRequests environmentId={id} />}
           {access && !mayOperate && (
             <p className="text-caption text-foreground-muted">
               <T>This session is read only.</T>
@@ -1724,6 +1739,56 @@ function FullToolOutput({
     </pre>
   );
 }
+function DeviceRequests({ environmentId }: { environmentId: EnvironmentId }) {
+  const action = useAction();
+  const result = useAtomValue(deviceAccess.accessChanges({ environmentId, input: null }));
+  const event = AsyncResult.getOrElse(result, () => null);
+  const request =
+    event?.type === "snapshot"
+      ? event.payload.pairingLinks.find((link) => link.connectDeviceRequest)
+      : undefined;
+  if (!request?.connectDeviceRequest) return null;
+  return (
+    <div className="space-y-2 rounded-lg border p-3 text-sm">
+      <p>
+        <T>Only approve if this code matches your new device.</T>
+      </p>
+      <strong className="font-mono tracking-widest">
+        {request.connectDeviceRequest.verificationCode}
+      </strong>
+      <div className="flex gap-2">
+        <Button
+          size="sm-touch"
+          variant="secondary"
+          disabled={action.busy}
+          onClick={() =>
+            void action.act(() =>
+              run(deviceAccess.revokePairingLink, { environmentId, input: { id: request.id } }),
+            )
+          }
+        >
+          <T>Deny</T>
+        </Button>
+        <Button
+          size="sm-touch"
+          disabled={action.busy}
+          onClick={() =>
+            void action.act(() =>
+              run(deviceAccess.approveConnectDevice, {
+                environmentId,
+                input: { pairingLinkId: request.id },
+              }),
+            )
+          }
+        >
+          <T>Approve</T>
+        </Button>
+      </div>
+      <ErrorLine>{action.error}</ErrorLine>
+    </div>
+  );
+}
+
 function ErrorLine({ children }: { children: ReactNode }) {
   return children ? (
     <p

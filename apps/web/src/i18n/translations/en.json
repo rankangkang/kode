@@ -23265,5 +23265,13 @@
   "daa3a3fe99993cdb": "Turn it back on from web or desktop, or choose another model.",
   "95893f3af79e8bf9": [["provider"], " model unavailable"],
   "26192bf14d0bf04d": ["Set up ", ["provider"], " on web or desktop, or choose another model."],
-  "b88b311fbef74019": "Supervised"
+  "b88b311fbef74019": "Supervised",
+  "1f26046ffa9cc111": "Host approval",
+  "c41ce21f9be2c1ec": "Approve each new device on this host.",
+  "972500af8e383caa": "Trusted devices",
+  "0c1719797f623a89": "An approved device can also approve new devices for this host.",
+  "0226057ad55a4fc3": "Trust account",
+  "c98cf631a1f41bef": "Any device signed in to this account can connect without approval.",
+  "5224d64f1b077a62": "Changing this setting disconnects all devices on this binding. Approve them again to reconnect.",
+  "d9737428abb801ce": "New device access"
 }

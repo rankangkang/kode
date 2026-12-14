@@ -60,15 +60,13 @@ export function ConnectDeviceApprovalCoordinator() {
   const hosts = connected.filter((host) => managed.has(host.environmentId));
   return (
     <>
-      {hosts.map((host) =>
-        host.approvalRequired ? (
-          <ConnectDeviceRequestToasts
-            key={host.environmentId}
-            environmentId={host.environmentId}
-            environmentLabel={host.label}
-          />
-        ) : null,
-      )}
+      {hosts.map((host) => (
+        <ConnectDeviceRequestToasts
+          key={host.environmentId}
+          environmentId={host.environmentId}
+          environmentLabel={host.label}
+        />
+      ))}
       <NewConnectDeviceToast hosts={hosts} />
     </>
   );
@@ -95,9 +93,17 @@ function NewConnectDeviceToast({ hosts }: { readonly hosts: ReadonlyArray<Manage
       const event = AsyncResult.getOrElse(access[index]!, () => null);
       // Older servers omit the list.
       const devices = event?.type === "snapshot" ? event.payload.connectDevices : undefined;
+      const policy = event?.type === "snapshot" ? event.payload.kodeConnectPolicy : undefined;
       return devices === undefined
         ? []
-        : [{ ...host, ...unseenConnectDevices(devices, seen[host.environmentId]) }];
+        : [
+            {
+              ...host,
+              product: policy ? "Kode Connect" : "T3 Connect",
+              approvalRequired: policy ? policy !== "account" : host.approvalRequired,
+              ...unseenConnectDevices(devices, seen[host.environmentId]),
+            },
+          ];
     });
     const markSeen = (targets: Readonly<typeof watched>) =>
       writeLocalStorageValue(
@@ -152,7 +158,7 @@ function NewConnectDeviceToast({ hosts }: { readonly hosts: ReadonlyArray<Manage
       description:
         notice.devices.length === 1
           ? m(
-              msg`${{ device }} connected through ${{ product: "T3 Connect" }}. Not you? Review it.`,
+              msg`${{ device }} connected through ${{ product: firstHost.product }}. Not you? Review it.`,
             )
           : m(
               msg`${plural(
@@ -161,7 +167,7 @@ function NewConnectDeviceToast({ hosts }: { readonly hosts: ReadonlyArray<Manage
                   one: part`${{ count: notice.devices.length }} device`,
                   other: part`${{ count: notice.devices.length }} devices`,
                 },
-              )} connected through ${{ product: "T3 Connect" }}. Not you? Review them.`,
+              )} connected through ${{ product: firstHost.product }}. Not you? Review them.`,
             ),
       timeout: 0,
       actionProps: {

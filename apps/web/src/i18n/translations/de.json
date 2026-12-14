@@ -23642,5 +23642,13 @@
     ["provider"],
     " im Web oder auf dem Desktop ein oder wähle ein anderes Modell."
   ],
-  "b88b311fbef74019": "Beaufsichtigt"
+  "b88b311fbef74019": "Beaufsichtigt",
+  "1f26046ffa9cc111": "Am Host bestätigen",
+  "c41ce21f9be2c1ec": "Jedes neue Gerät an diesem Host bestätigen.",
+  "972500af8e383caa": "Vertrauenswürdige Geräte",
+  "0c1719797f623a89": "Bereits bestätigte Geräte können neue Geräte für diesen Host zulassen.",
+  "0226057ad55a4fc3": "Konto vertrauen",
+  "c98cf631a1f41bef": "Jedes mit diesem Konto angemeldete Gerät kann sich ohne Bestätigung verbinden.",
+  "5224d64f1b077a62": "Diese Änderung trennt alle verknüpften Geräte. Zum erneuten Verbinden ist eine neue Bestätigung nötig.",
+  "d9737428abb801ce": "Zugriff für neue Geräte"
 }

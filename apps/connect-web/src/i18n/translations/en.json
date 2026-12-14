@@ -6010,5 +6010,9 @@
   "c5d0d5f1f2266b17": "Find a model",
   "2839caaf91c11d1a": "No matching models",
   "7e1628e78b2e4870": "Options",
-  "a20d3f02eb857f6d": "Runtime"
+  "a20d3f02eb857f6d": "Runtime",
+  "3d147f5070e1de3c": "Match this code on the host or an approved device.",
+  "593a88088fb54d1d": "Only approve if this code matches your new device.",
+  "7c5eb60743d53f71": "Deny",
+  "f1e5c1be1ac92361": "Approve"
 }

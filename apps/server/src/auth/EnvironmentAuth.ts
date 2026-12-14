@@ -1,4 +1,5 @@
 import {
+  isManagedSettingPath,
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthMcpClientAccess,
@@ -26,6 +27,8 @@ import {
   mcpClientScopes,
 } from "@t3tools/contracts";
 import {
+  KodeConnectDevicePolicy,
+  type KodeConnectDevicePolicyInput,
   isKodeConnectBindingSubject,
   kodeConnectBindingSubject,
 } from "@t3tools/contracts/kode-connect";
@@ -568,7 +571,11 @@ export class EnvironmentAuth extends Context.Service<
     readonly issueConnectCredential: (input: {
       readonly proofKeyThumbprint: string;
       readonly requireApproval: boolean;
-      readonly binding?: { readonly id: string; readonly grantNotAfter: DateTime.Utc };
+      readonly binding?: {
+        readonly id: string;
+        readonly relayed?: boolean;
+        readonly grantNotAfter: DateTime.Utc;
+      };
     }) => Effect.Effect<
       {
         readonly credential: string;
@@ -577,6 +584,21 @@ export class EnvironmentAuth extends Context.Service<
       },
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
     >;
+    readonly activeDevicePolicy: () => Effect.Effect<
+      KodeConnectDevicePolicy | undefined,
+      ServerAuthInternalError
+    >;
+    readonly connectDevicePolicy: (
+      bindingId: string,
+    ) => Effect.Effect<KodeConnectDevicePolicy, ServerAuthInternalError>;
+    readonly setConnectDevicePolicy: (
+      input: typeof KodeConnectDevicePolicyInput.Type,
+    ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    readonly decideConnectDevice: (
+      session: Pick<AuthenticatedSession, "subject" | "proofKeyThumbprint">,
+      decision: "approve" | "deny",
+      id: string,
+    ) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly approveConnectDevice: (
       pairingLinkId: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
@@ -1328,6 +1350,36 @@ export const make = Effect.gen(function* () {
           .recordConnectRequestClient(pairingLinkId, client)
           .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
 
+  const policyKey = "kode-connect-device-policy-v1";
+  const policyJson = Schema.fromJsonString(
+    Schema.Struct({
+      subject: Schema.String,
+      policy: KodeConnectDevicePolicy,
+      blocked: Schema.Array(Schema.String),
+    }),
+  );
+  const deviceError = (cause: unknown) => new ServerAuthConnectDevicesError({ cause });
+  const policyManaged = isManagedSettingPath(managedPolicy.summary, "requireConnectDeviceApproval");
+  const readPolicy = Effect.fn("EnvironmentAuth.readPolicy")(function* () {
+    const bytes = yield* secretStore.get(policyKey);
+    if (Option.isNone(bytes)) return undefined;
+    return yield* Schema.decodeEffect(policyJson)(new TextDecoder().decode(bytes.value));
+  }, Effect.mapError(deviceError));
+  const writePolicy = Effect.fn("EnvironmentAuth.writePolicy")(function* (
+    record: typeof policyJson.Type,
+  ) {
+    const json = yield* Schema.encodeEffect(policyJson)(record);
+    yield* secretStore.set(policyKey, new TextEncoder().encode(json));
+  }, Effect.mapError(deviceError));
+  const policyFor = Effect.fn("EnvironmentAuth.policyFor")(function* (subject: string) {
+    const record = yield* readPolicy();
+    if (record?.subject !== subject)
+      return { subject, policy: "strict" as const, blocked: [] as readonly string[] };
+    return policyManaged ? { ...record, policy: "strict" as const } : record;
+  });
+  const connectDevicePolicy = (id: string) =>
+    policyFor(kodeConnectBindingSubject(id)).pipe(Effect.map((record) => record.policy));
+
   const issueConnectCredential: EnvironmentAuth["Service"]["issueConnectCredential"] = Effect.fn(
     "EnvironmentAuth.issueConnectCredential",
   )(function* (input) {
@@ -1340,8 +1392,10 @@ export const make = Effect.gen(function* () {
     binding,
   }: Parameters<EnvironmentAuth["Service"]["issueConnectCredential"]>[0]) {
     const subject = binding ? kodeConnectBindingSubject(binding.id) : CLOUD_CONNECT_SUBJECT;
+    const policy = binding?.relayed ? yield* policyFor(subject) : undefined;
     const mustWait =
       requireApproval &&
+      (policy?.policy !== "account" || policy.blocked.includes(proofKeyThumbprint)) &&
       !(yield* bootstrapCredentials
         .isConnectDeviceTrusted(proofKeyThumbprint, subject)
         .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause }))));
@@ -1412,22 +1466,46 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.listConnectDevices"),
     );
 
+  const activeBinding = Effect.fn("EnvironmentAuth.activeBinding")(function* () {
+    const bindings = yield* readKodeConnectBindings(secretStore).pipe(
+      Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
+    );
+    return bindings.at(-1);
+  });
   const activeKodeConnectSubject = Effect.fn("EnvironmentAuth.activeKodeConnectSubject")(
     function* () {
-      const bindings = yield* readKodeConnectBindings(secretStore).pipe(
-        Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
-      );
-      const current = bindings.at(-1);
+      const current = yield* activeBinding();
       return current && current.state !== "revoked"
         ? kodeConnectBindingSubject(current.binding.bindingId)
         : undefined;
     },
   );
+  const activeDevicePolicy = Effect.fn("EnvironmentAuth.activeDevicePolicy")(function* () {
+    const current = yield* activeBinding();
+    if (current?.state === "active" && current.binding.hostTunnelUrl)
+      return yield* connectDevicePolicy(current.binding.bindingId);
+    return undefined;
+  });
 
   // Finish invalidating credentials even if the requesting HTTP connection disappears.
   // The socket-close acknowledgment can still time out, leaving the binding's revocation pending.
   const revokeConnectSourceLocked = Effect.fn("EnvironmentAuth.revokeConnectSourceLocked")(
     function* (input: Parameters<EnvironmentAuth["Service"]["revokeConnectSource"]>[0]) {
+      if (input.proofKeyThumbprint && isKodeConnectBindingSubject(input.subject)) {
+        const current = yield* activeBinding();
+        if (
+          current?.state === "active" &&
+          current.binding.hostTunnelUrl &&
+          kodeConnectBindingSubject(current.binding.bindingId) === input.subject
+        ) {
+          const record = yield* policyFor(input.subject);
+          if (!record.blocked.includes(input.proofKeyThumbprint))
+            yield* writePolicy({
+              ...record,
+              blocked: [...record.blocked, input.proofKeyThumbprint],
+            });
+        }
+      }
       const removed = yield* bootstrapCredentials
         .revokeConnectSource(input)
         .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
@@ -1437,6 +1515,58 @@ export const make = Effect.gen(function* () {
       return { removed, revoked };
     },
     Effect.uninterruptible,
+  );
+
+  const applyDevicePolicy = Effect.fn("EnvironmentAuth.applyDevicePolicy")(function* (
+    previous: typeof policyJson.Type,
+    policy: KodeConnectDevicePolicy,
+  ) {
+    // A key admitted through account trust is indistinguishable from one approved manually.
+    if (previous.policy === "account" && policy !== "account")
+      yield* revokeConnectSourceLocked({ subject: previous.subject });
+    yield* writePolicy({ ...previous, policy });
+    yield* bootstrapCredentials.emitConnectDevicesChanged;
+  });
+
+  const setConnectDevicePolicy: EnvironmentAuth["Service"]["setConnectDevicePolicy"] = Effect.fn(
+    "EnvironmentAuth.setConnectDevicePolicy",
+  )(
+    function* ({ bindingId, policy }) {
+      if (policyManaged) return false;
+      const previous = yield* policyFor(kodeConnectBindingSubject(bindingId));
+      yield* applyDevicePolicy(previous, policy);
+      return true;
+    },
+    connectTrustLock.withPermits(1),
+    Effect.uninterruptible,
+  );
+
+  const decideConnectDevice: EnvironmentAuth["Service"]["decideConnectDevice"] = Effect.fn(
+    "EnvironmentAuth.decideConnectDevice",
+  )(
+    function* (session, decision, id) {
+      const { subject, proofKeyThumbprint } = session;
+      if (
+        !proofKeyThumbprint ||
+        !isKodeConnectBindingSubject(subject) ||
+        (yield* activeKodeConnectSubject()) !== subject ||
+        (yield* policyFor(subject)).policy !== "trusted-devices" ||
+        !(yield* bootstrapCredentials.isConnectDeviceTrusted(proofKeyThumbprint, subject))
+      )
+        return false;
+      const links = yield* bootstrapCredentials.listActive();
+      if (
+        !links.some(
+          (link) => link.id === id && link.subject === subject && link.connectDeviceRequest,
+        )
+      )
+        return false;
+      return decision === "approve"
+        ? yield* bootstrapCredentials.approveConnectRequest(id)
+        : yield* bootstrapCredentials.revoke(id);
+    },
+    Effect.mapError(deviceError),
+    connectTrustLock.withPermits(1),
   );
 
   const revokeLegacyConnectDeviceLocked = Effect.fn(
@@ -1654,6 +1784,8 @@ export const make = Effect.gen(function* () {
           : null;
       const keepConnectKey = keepConnectSubject !== null ? Option.getOrNull(currentProofKey) : null;
       return yield* Effect.gen(function* () {
+        const record = yield* readPolicy();
+        if (record?.policy === "account") yield* writePolicy({ ...record, policy: "strict" });
         yield* bootstrapCredentials
           .revokeConnectDevicesExcept(keepConnectKey, keepConnectSubject)
           .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
@@ -1890,6 +2022,11 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.consumeMcpApprovalCode"),
     );
 
+  if (policyManaged) {
+    const previous = yield* readPolicy();
+    if (previous && previous.policy !== "strict" && isKodeConnectBindingSubject(previous.subject))
+      yield* applyDevicePolicy(previous, "strict");
+  }
   yield* revokePairedClientsThePolicyDisallows(managedPolicy, {
     sessions,
     pairingLinks: bootstrapCredentials,
@@ -1904,6 +2041,10 @@ export const make = Effect.gen(function* () {
     exchangeBootstrapCredentialForAccessToken,
     renewAccessToken,
     createPairingLink,
+    activeDevicePolicy,
+    connectDevicePolicy,
+    setConnectDevicePolicy,
+    decideConnectDevice,
     issueConnectCredential,
     approveConnectDevice,
     connectRequestsShowingCode,

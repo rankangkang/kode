@@ -11,7 +11,11 @@ import {
 } from "@t3tools/contracts";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { KodeConnectEndpoint, kodeConnectHostReference } from "@t3tools/contracts/kode-connect";
+import {
+  type KodeConnectDevicePolicy,
+  KodeConnectEndpoint,
+  kodeConnectHostReference,
+} from "@t3tools/contracts/kode-connect";
 import { useGT, useMessages, T } from "gt-react";
 import { useState } from "react";
 import { CopyIcon, QrCodeIcon } from "lucide-react";
@@ -177,6 +181,49 @@ export function ConnectHostSettings({
   const usesServiceEndpoint = selected?.hostTunnelUrl !== undefined;
   const normalizedEndpoint = usesServiceEndpoint ? null : normalizeHostEndpoint(endpoint);
   const link = state?.link;
+  const [choice, setChoice] = useState<{
+    bindingId: string;
+    policy: KodeConnectDevicePolicy;
+  } | null>(null);
+  const policyOptions = [
+    {
+      value: "strict",
+      label: gt`Host approval`,
+      description: gt`Approve each new device on this host.`,
+    },
+    {
+      value: "trusted-devices",
+      label: gt`Trusted devices`,
+      description: gt`An approved device can also approve new devices for this host.`,
+    },
+    {
+      value: "account",
+      label: gt`Trust account`,
+      description: gt`Any device signed in to this account can connect without approval.`,
+    },
+  ] as const;
+  const policyLocked =
+    busy ||
+    !canConfigure ||
+    !canWrite ||
+    !canWriteAccess ||
+    isManagedSettingPath(config.managedPolicy, "requireConnectDeviceApproval");
+  const pendingPolicy =
+    choice && link && choice.bindingId === link.binding.bindingId ? choice.policy : undefined;
+  const selectedPolicy = pendingPolicy ?? state?.devicePolicy;
+  const description = policyOptions.find((option) => option.value === selectedPolicy)?.description;
+  const warning =
+    state?.devicePolicy === "account" && pendingPolicy && pendingPolicy !== "account"
+      ? gt`Changing this setting disconnects all devices on this binding. Approve them again to reconnect.`
+      : null;
+  const savePolicy = () => {
+    if (!choice || policyLocked || !pendingPolicy) return;
+    void run(async () => {
+      await runConnectCommand(connectHost.setDevicePolicy, { environmentId, input: choice });
+      setChoice(null);
+    });
+  };
+
   const reference =
     link?.state === "active" && state?.connectAllowed !== false && canWriteAccess
       ? kodeConnectHostReference(link.binding.serviceId, link.binding.environmentId)
@@ -436,7 +483,44 @@ export function ConnectHostSettings({
           </div>
         )}
       </SettingsRow>
-      {link?.state === "active" && config.settings.requireConnectDeviceApproval !== undefined ? (
+      {link?.state === "active" && state?.devicePolicy ? (
+        <SettingsRow title={gt`New device access`} description={description}>
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              {policyOptions.map((option) => (
+                <Button
+                  key={option.value}
+                  size="sm"
+                  variant={selectedPolicy === option.value ? "default" : "outline"}
+                  aria-pressed={selectedPolicy === option.value}
+                  disabled={policyLocked}
+                  onClick={() =>
+                    setChoice({ bindingId: link.binding.bindingId, policy: option.value })
+                  }
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+            {selectedPolicy === "account" ? (
+              <p className="break-all text-sm">
+                {link.binding.owner.issuer} · {link.binding.owner.subject}
+              </p>
+            ) : null}
+            {warning ? <p className="text-sm text-destructive">{warning}</p> : null}
+            {selectedPolicy !== state.devicePolicy ? (
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => setChoice(null)}>
+                  <T>Cancel</T>
+                </Button>
+                <Button size="sm" disabled={policyLocked} onClick={savePolicy}>
+                  <T>Confirm</T>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </SettingsRow>
+      ) : link?.state === "active" && config.settings.requireConnectDeviceApproval !== undefined ? (
         <SettingsRow
           title={gt`Require approval for new devices`}
           description={

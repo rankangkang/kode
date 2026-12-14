@@ -1,3 +1,4 @@
+import { isKodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 import type { AuthClientMetadata, AuthPairingLink } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
@@ -36,7 +37,7 @@ export function connectDeviceApprovalPrompts(input: {
       pairingLinkId: link.id,
       title: m(msg("Approve this device?")),
       message: m(
-        msg`${{ device: describeConnectDevice(device) }} wants to connect to ${{ environment: input.environmentLabel }} through ${{ product: "T3 Connect" }}. It shows code ${{ code: verificationCode }}. Approve it only if that code matches.`,
+        msg`${{ device: describeConnectDevice(device) }} wants to connect to ${{ environment: input.environmentLabel }} through ${{ product: isKodeConnectBindingSubject(link.subject) ? "Kode Connect" : "T3 Connect" }}. It shows code ${{ code: verificationCode }}. Approve it only if that code matches.`,
       ),
     }));
 }

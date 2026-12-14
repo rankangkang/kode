@@ -138,6 +138,8 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     instance.instanceId === expected.instanceId &&
     same(instance.discovery, expected.discovery) &&
     instance.platform === expected.platform &&
+    instance.rememberedKeyId === expected.rememberedKeyId &&
+    instance.account?.loginId === expected.account?.loginId &&
     instance.account?.keyId === expected.account?.keyId &&
     instance.account?.issuer === expected.account?.issuer &&
     instance.account?.subject === expected.account?.subject &&
@@ -158,7 +160,10 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       if (!instance || (claimId !== undefined && instance.account?.refreshClaim?.id !== claimId))
         return document;
       const { account: _account, ...configuration } = instance;
-      return replaceConnectInstance(document, instance.instanceId, configuration);
+      return replaceConnectInstance(document, instance.instanceId, {
+        ...configuration,
+        ...(instance.account ? { rememberedKeyId: instance.account.keyId } : {}),
+      });
     });
     return !saved.instances.some((value) => value.account?.keyId === expected.account?.keyId);
   });
@@ -200,8 +205,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     accessToken?: string,
   ) {
     if (!(yield* clearAccount(instance))) return;
-    // Delete the key only after the catalog no longer references this login.
-    yield* keys.remove(currentAccount.keyId);
+    yield* discardUnusedKey(currentAccount.keyId);
     yield* revokeSavedTokens(instance, currentAccount, accessToken);
   });
 
@@ -333,10 +337,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       }).pipe(
         Effect.tapError((error) =>
           error._tag === "ConnectionBlockedError" && error.reason === "authentication"
-            ? clearAccount(instance, claim.id).pipe(
-                Effect.flatMap((cleared) => (cleared ? keys.remove(account.keyId) : Effect.void)),
-                Effect.ignore,
-              )
+            ? clearAccount(instance, claim.id).pipe(Effect.ignore)
             : Effect.void,
         ),
         Effect.ensuring(releaseClaim),
@@ -348,7 +349,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       service,
       platform: instance.platform,
       key,
-      persistedKeyId: account.keyId,
+      persistedLoginId: account.loginId ?? account.keyId,
       expectedAccount: {
         issuer: account.issuer,
         subject: account.subject,
@@ -413,12 +414,13 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
         issuer: session.issuer,
         subject: session.subject,
         keyId: input.keyId,
+        loginId: yield* random.uuidV4(),
         proofKeyThumbprint: session.clientKeyThumbprint,
         oauth: profile,
         refreshToken: input.refreshToken,
       },
     };
-    // Each login uses its own key; a refresh result from a previous login cannot write this one.
+    // A login generation isolates refresh results even when this device reuses its proof key.
     const saved = yield* catalog.update((document) => {
       if (
         document.instances.some(
@@ -485,6 +487,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
         discovery: service.discovery,
         platform: input.platform,
         enabled: existing?.enabled ?? true,
+        ...(existing?.rememberedKeyId ? { rememberedKeyId: existing.rememberedKeyId } : {}),
         ...(existing?.account ? { account: existing.account } : {}),
       });
     });
@@ -518,7 +521,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       existing.platform === expected.platform
     ) {
       // If sign-out was interrupted after clearAccount committed, still best-effort revoke the captured refresh token.
-      yield* keys.remove(expected.account.keyId).pipe(Effect.ignore);
+      yield* discardUnusedKey(expected.account.keyId).pipe(Effect.ignore);
       yield* revokeSavedTokens(expected, expected.account);
     }
     yield* catalog.update((document) => {
@@ -530,17 +533,20 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
         (latest.account && (action !== "enable" || !matching(latest, expected)))
       )
         return document;
+      const { rememberedKeyId: _remembered, ...disabled } = latest;
       return replaceConnectInstance(
         document,
         id,
         action === "remove"
           ? undefined
           : {
-              ...latest,
+              ...(action === "disable" ? disabled : latest),
               enabled: action === "disable" ? false : action === "enable" ? true : latest.enabled,
             },
       );
     });
+    const keyId = expected.account?.keyId ?? expected.rememberedKeyId;
+    if (keyId && (action === "remove" || action === "disable")) yield* discardUnusedKey(keyId);
   });
 
   const discover = (origin: string, platform: ConnectPlatform) =>
@@ -560,7 +566,9 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
   ) {
     const saved = yield* catalog.read;
     if (
-      !saved.instances.some((value) => value.account?.keyId === keyId) &&
+      !saved.instances.some(
+        (value) => value.account?.keyId === keyId || value.rememberedKeyId === keyId,
+      ) &&
       !(saved.pendingLogins ?? []).some((value) => value.keyId === keyId)
     )
       yield* keys.remove(keyId);
@@ -596,7 +604,13 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     yield* cancelPending(
       (login) => login.expiresAt <= now || login.instanceId === input.instanceId,
     );
-    const { keyId, key } = yield* keys.create;
+    const remembered = instance.rememberedKeyId
+      ? yield* keys.load(instance.rememberedKeyId)
+      : Option.none();
+    const { keyId, key } =
+      instance.rememberedKeyId && Option.isSome(remembered)
+        ? { keyId: instance.rememberedKeyId, key: remembered.value }
+        : yield* keys.create;
     return yield* Effect.gen(function* () {
       const authorization = yield* provide(
         prepareConnectAuthorization({
@@ -627,7 +641,9 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
           return document;
         return { ...document, pendingLogins: [...(document.pendingLogins ?? []), login] };
       });
-      if (!saved.pendingLogins?.some((value) => value.keyId === keyId))
+      if (
+        !saved.pendingLogins?.some((value) => value.state === login.state && value.keyId === keyId)
+      )
         return yield* identityConflict();
       return { authorizationUrl: authorization.authorizationUrl, state: login.state };
     }).pipe(

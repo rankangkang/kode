@@ -63,7 +63,7 @@ export interface KodeConnectLogin {
   readonly readAccessToken: Effect.Effect<string, ConnectionAttemptError>;
   readonly invalidateAccessToken?: (token: string) => Effect.Effect<void>;
   readonly endSession: Effect.Effect<void, ConnectionAttemptError>;
-  readonly persistedKeyId?: string;
+  readonly persistedLoginId?: string;
   readonly expectedAccount?: {
     readonly issuer: string;
     readonly subject: string;
@@ -1013,7 +1013,7 @@ export const make = Effect.gen(function* () {
     linkHost,
     unlinkHost,
     authorities,
-    persistedKeyId: (id: string) => Effect.sync(() => instances.get(id)?.login.persistedKeyId),
+    persistedLoginId: (id: string) => Effect.sync(() => instances.get(id)?.login.persistedLoginId),
     signIn,
     signOut,
     setEnabled,
