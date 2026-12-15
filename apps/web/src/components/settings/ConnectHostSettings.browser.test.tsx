@@ -134,6 +134,9 @@ it("only offers services with host-link scope; review a relay binding without a 
       config={{ settings: DEFAULT_SERVER_SETTINGS }}
     />,
   );
+  await expect
+    .element(page.getByRole("link", { name: "Manage Connect services" }))
+    .toHaveAttribute("href", "/settings/connect");
   expect(page.getByRole("button", { name: "Sign-in only" }).query()).toBeNull();
   await userEvent.click(page.getByRole("button", { name: "Direct Connect" }));
   await expect.element(page.getByText("Kode Connect · Direct")).toBeVisible();

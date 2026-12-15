@@ -123,7 +123,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
-  "/settings/connect": msg("Connect services"),
+  "/settings/connect": msg("Kode Connect"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
@@ -183,7 +183,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Connections"),
-    paths: ["/settings/connect", "/settings/connections", "/settings/access", "/settings/secrets"],
+    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
   },
   {
     heading: msg("More"),
@@ -1699,9 +1699,10 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "connect-services",
-    title: msg("Connect services"),
+    title: msg("Kode Connect"),
     to: "/settings/connect",
     searchTerms: [
+      msg("Connect services"),
       msg("add Connect service company OAuth sign in relay server QR code paste environments"),
     ],
   },

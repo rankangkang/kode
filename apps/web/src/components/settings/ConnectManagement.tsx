@@ -128,7 +128,7 @@ export function ConnectManagement({
     <>
       <SettingsSection
         {...searchable("connect-services")}
-        title={standalone ? gt`Services` : gt`Connect services`}
+        title={standalone ? gt`Services` : gt`Kode Connect`}
         hideTitle={standalone && !hasPrivateService}
         headerAction={available && hasPrivateService && !hostReference ? addService : null}
       >

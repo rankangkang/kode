@@ -287,6 +287,14 @@ function connectHostErrorMessage(error: unknown, fallback: string, resolve: Mess
   return fallback;
 }
 
+export function ManageConnectServicesButton() {
+  return (
+    <Button render={<Link to="/settings/connect" />} size="xs" variant="outline">
+      <T>Manage Connect services</T>
+    </Button>
+  );
+}
+
 export function ConnectHostSettings({
   environmentId,
   label,
@@ -347,11 +355,6 @@ export function ConnectHostSettings({
     signedIn.length > 0
       ? gt`None of your signed-in services can share hosts.`
       : gt`Sign in to a private service to share this host.`;
-  const openServices = (
-    <Button render={<Link to="/settings/connect" />} size="xs" variant="outline">
-      <T>Open Connect settings</T>
-    </Button>
-  );
   const managedApproval = isManagedSettingPath(
     config.managedPolicy,
     "requireConnectDeviceApproval",
@@ -402,7 +405,13 @@ export function ConnectHostSettings({
     resolveMessage,
   );
   if (canBind && !link && instances.length === 0) {
-    return <SettingsRow title={title} description={servicePrompt} control={openServices} />;
+    return (
+      <SettingsRow
+        title={title}
+        description={servicePrompt}
+        control={<ManageConnectServicesButton />}
+      />
+    );
   }
   return (
     <>
@@ -452,39 +461,42 @@ export function ConnectHostSettings({
           )
         }
         control={
-          link ? (
-            <>
-              {reference ? <HostReference key={reference} reference={reference} /> : null}
-              <BindingActions
-                key={link.binding.bindingId}
-                label={label}
-                binding={link.binding}
-                revoked={link.state === "revoked"}
-                busy={busy}
-                refresh={() => refresh()}
-                unlink={
-                  canWrite
-                    ? () =>
-                        void run(async () => {
-                          const result = await runConnectCommand(connectHost.unlink, {
-                            environmentId,
-                            input: link.binding,
-                          });
-                          setRemoteResult({
-                            bindingId: link.binding.bindingId,
-                            confirmed: result.remoteConfirmed,
-                          });
-                        })
-                    : null
-                }
-              />
-            </>
-          ) : (
-            <Button size="xs" variant="outline" disabled={busy} onClick={() => refresh()}>
-              <RefreshCwIcon aria-hidden />
-              <T>Refresh</T>
-            </Button>
-          )
+          <>
+            <ManageConnectServicesButton />
+            {link ? (
+              <>
+                {reference ? <HostReference key={reference} reference={reference} /> : null}
+                <BindingActions
+                  key={link.binding.bindingId}
+                  label={label}
+                  binding={link.binding}
+                  revoked={link.state === "revoked"}
+                  busy={busy}
+                  refresh={() => refresh()}
+                  unlink={
+                    canWrite
+                      ? () =>
+                          void run(async () => {
+                            const result = await runConnectCommand(connectHost.unlink, {
+                              environmentId,
+                              input: link.binding,
+                            });
+                            setRemoteResult({
+                              bindingId: link.binding.bindingId,
+                              confirmed: result.remoteConfirmed,
+                            });
+                          })
+                      : null
+                  }
+                />
+              </>
+            ) : (
+              <Button size="xs" variant="outline" disabled={busy} onClick={() => refresh()}>
+                <RefreshCwIcon aria-hidden />
+                <T>Refresh</T>
+              </Button>
+            )}
+          </>
         }
       >
         {state && (canBind || link?.state === "revoked" || needsAuthorization) ? (
@@ -538,10 +550,7 @@ export function ConnectHostSettings({
             {canBind ? (
               <>
                 {instances.length === 0 ? (
-                  <div className="space-y-2">
-                    <p className="text-xs text-muted-foreground">{servicePrompt}</p>
-                    {openServices}
-                  </div>
+                  <p className="text-xs text-muted-foreground">{servicePrompt}</p>
                 ) : (
                   <>
                     <div className="flex flex-wrap gap-1">
