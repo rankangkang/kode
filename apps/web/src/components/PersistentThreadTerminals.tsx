@@ -8,7 +8,9 @@ import {
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
-import { useMessages } from "gt-react";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { MobilePanel } from "./chat/MobilePanel";
+import { useGT, useMessages } from "gt-react";
 import { lazy, memo, Suspense, useEffect } from "react";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -76,6 +78,8 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   onAddTerminalContext,
 }: PersistentThreadTerminalDrawerProps) {
   const messages = useMessages();
+  const gt = useGT();
+  const mobile = useMediaQuery("max-md");
   const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
   const terminalActions = useThreadTerminalActions(threadRef);
   const serverThread = useQuietThreadShell(threadRef);
@@ -202,6 +206,50 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     return null;
   }
 
+  const drawer = (
+    <ThreadTerminalDrawer
+      fullscreen={mobile}
+      threadRef={threadRef}
+      threadId={threadId}
+      cwd={cwd}
+      worktreePath={effectiveWorktreePath}
+      runtimeEnv={runtimeEnv}
+      visible={visible}
+      height={terminalUiState.terminalHeight}
+      composerHeight={composerHeight}
+      // Known-session order is MRU and changes on focus; persisted store order keeps sidebar labels stable.
+      terminalIds={canOperateTerminal ? terminalUiState.terminalIds : serverOrderedTerminalIds}
+      activeTerminalId={terminalUiState.activeTerminalId}
+      terminalGroups={terminalUiState.terminalGroups}
+      activeTerminalGroupId={terminalUiState.activeTerminalGroupId}
+      onSplitTerminal={splitTerminal}
+      onSplitTerminalVertical={splitTerminalVertical}
+      onNewTerminal={createNewTerminal}
+      splitShortcutLabel={visible ? splitShortcutLabel : undefined}
+      splitVerticalShortcutLabel={visible ? splitVerticalShortcutLabel : undefined}
+      newShortcutLabel={visible ? newShortcutLabel : undefined}
+      closeShortcutLabel={visible ? closeShortcutLabel : undefined}
+      keybindings={keybindings}
+      onActiveTerminalChange={activateTerminal}
+      onCloseTerminal={closeTerminal}
+      onHeightChange={setTerminalHeight}
+      onAddTerminalContext={handleAddTerminalContext}
+      terminalLabelsById={terminalLabelsById}
+      terminalLaunchLocationsById={terminalLaunchLocationsById}
+    />
+  );
+  if (mobile) {
+    return (
+      <MobilePanel
+        open={visible}
+        title={gt`Terminal`}
+        onBack={() => useTerminalUiStateStore.getState().setTerminalOpen(threadRef, false)}
+      >
+        <Suspense fallback={null}>{drawer}</Suspense>
+      </MobilePanel>
+    );
+  }
+
   return (
     <Suspense fallback={null}>
       <div
@@ -213,39 +261,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
           active && visible && "[[data-panel-animations=true]_&]:starting:grid-rows-[0fr]!",
         )}
       >
-        <div className="min-h-0 overflow-clip">
-          <ThreadTerminalDrawer
-            threadRef={threadRef}
-            threadId={threadId}
-            cwd={cwd}
-            worktreePath={effectiveWorktreePath}
-            runtimeEnv={runtimeEnv}
-            visible={visible}
-            height={terminalUiState.terminalHeight}
-            composerHeight={composerHeight}
-            // Known-session order is MRU and changes on focus; persisted store order keeps sidebar labels stable.
-            terminalIds={
-              canOperateTerminal ? terminalUiState.terminalIds : serverOrderedTerminalIds
-            }
-            activeTerminalId={terminalUiState.activeTerminalId}
-            terminalGroups={terminalUiState.terminalGroups}
-            activeTerminalGroupId={terminalUiState.activeTerminalGroupId}
-            onSplitTerminal={splitTerminal}
-            onSplitTerminalVertical={splitTerminalVertical}
-            onNewTerminal={createNewTerminal}
-            splitShortcutLabel={visible ? splitShortcutLabel : undefined}
-            splitVerticalShortcutLabel={visible ? splitVerticalShortcutLabel : undefined}
-            newShortcutLabel={visible ? newShortcutLabel : undefined}
-            closeShortcutLabel={visible ? closeShortcutLabel : undefined}
-            keybindings={keybindings}
-            onActiveTerminalChange={activateTerminal}
-            onCloseTerminal={closeTerminal}
-            onHeightChange={setTerminalHeight}
-            onAddTerminalContext={handleAddTerminalContext}
-            terminalLabelsById={terminalLabelsById}
-            terminalLaunchLocationsById={terminalLaunchLocationsById}
-          />
-        </div>
+        <div className="min-h-0 overflow-clip">{drawer}</div>
       </div>
     </Suspense>
   );

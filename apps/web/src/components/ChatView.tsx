@@ -221,6 +221,7 @@ import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
+import { useMobilePanelBack } from "../hooks/useMobilePanelBack";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { chatPanelSheetMediaQuery } from "./chat/kodeChatPanelLayout";
@@ -460,6 +461,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { observeResize } from "~/lib/observeResize";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
+import { PanelBackButton } from "./chat/MobilePanel";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
@@ -1352,7 +1354,9 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelState = poppedOut
     ? withoutConversationSurfaces(storedRightPanelState)
     : storedRightPanelState;
-  const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
+  const narrowWorkspace = !hasPinnedSidebar && !embedded;
+  const shouldUsePlanSidebarSheet =
+    narrowWorkspace || (prefersPlanSidebarSheet && rightPanelState.maximized !== true);
   const stackedRightPanel =
     !embedded && !shouldUsePlanSidebarSheet && chatPanelPosition !== "right";
   const activeRightPanelSurface = rightPanelState.isOpen
@@ -1405,7 +1409,7 @@ export default function ChatView(props: ChatViewProps) {
     activePreviewMiniPlayer?.source ?? null,
     renderedRightPanelSurface,
   );
-  const canMaximizeRightPanel = rightPanelOpen;
+  const canMaximizeRightPanel = rightPanelOpen && !narrowWorkspace;
   // An embedded side chat has no panel; a stale maximized flag would hide its own column.
   const rightPanelMaximized =
     !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
@@ -2970,6 +2974,19 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectCwd,
     onDiffPanelOpen,
   });
+  const trackMobilePanels = narrowWorkspace && !backgroundThread && !poppedOut && !!activeThreadRef;
+  useMobilePanelBack(trackMobilePanels, "terminal", terminalUiState.terminalOpen, (open) => {
+    if (!activeThreadRef || (open && terminalUiState.terminalIds.length === 0)) return;
+    useTerminalUiStateStore.getState().setTerminalOpen(activeThreadRef, open);
+  });
+  useMobilePanelBack(trackMobilePanels, "details", threadPanelOpen, (open) => {
+    if (activeThreadRef)
+      useRightPanelStore.getState().setThreadPanelOpen(activeThreadRef, "popover", open);
+  });
+  useMobilePanelBack(trackMobilePanels, "workspace", rightPanelOpen, (open) => {
+    if (open && activeThreadRef) useRightPanelStore.getState().show(activeThreadRef);
+    else closePreviewPanelStable();
+  });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
     acknowledgeActiveThreadWoke,
@@ -4115,6 +4132,7 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
+      compact={narrowWorkspace}
       showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
     />
   );
@@ -4898,7 +4916,11 @@ export default function ChatView(props: ChatViewProps) {
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
           layoutControls={
-            rightPanelOpen ? (
+            narrowWorkspace ? (
+              <div className="order-first shrink-0">
+                <PanelBackButton onBack={closePreviewPanelStable} />
+              </div>
+            ) : rightPanelOpen ? (
               <div className="mr-px flex items-center gap-1">
                 <RightPanelMaximizeControl
                   maximized={rightPanelMaximized}

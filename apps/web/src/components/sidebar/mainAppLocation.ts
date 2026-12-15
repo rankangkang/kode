@@ -69,6 +69,7 @@ function dismissAppModalEntries(keys: readonly string[]) {
 export function startMainAppLocationTracking(router: AnyRouter): () => void {
   initialHistoryIndex = router.state.location.state.__TSR_index;
   const record = () => {
+    if (router.state.location.state.mobilePanels?.length) return;
     const { pathname } = router.state.location;
     if (isAppModalPage(pathname)) {
       const key = router.state.location.state.__TSR_key;
@@ -109,7 +110,7 @@ export function getAppModalReturnThreadTarget() {
 
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
-  return () => navigate({ href: mainAppHref ?? "/" });
+  return (options?: { replace: boolean }) => navigate({ href: mainAppHref ?? "/", ...options });
 }
 
 /** Leaves Settings or Usage for the page that opened it. */

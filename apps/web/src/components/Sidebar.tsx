@@ -257,6 +257,7 @@ import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
+import { replaceMobileSidebar } from "../hooks/useMobilePanelBack";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import {
   joinableGroups,
@@ -1072,7 +1073,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
-  const { handleNewThread } = newThreadContext;
+  const { handleNewThread: startThread } = newThreadContext;
+  const handleNewThread: typeof startThread = (...args) =>
+    replaceMobileSidebar(router.history)
+      ? startThread(args[0], { replace: true, ...args[1] })
+      : startThread(...args);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
@@ -1292,6 +1297,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       void router.navigate({
         to: "/projects/$projectKey",
+        replace: replaceMobileSidebar(router.history),
         params: {
           projectKey: getSidebarProjectSettingsKey(
             projectGroup,
@@ -1598,6 +1604,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return router.navigate({
       to: "/$environmentId/$threadId",
+      replace: replaceMobileSidebar(router.history),
       params: buildThreadRouteParams(threadRef),
       ...(state ? { state } : {}),
     });
@@ -1642,7 +1649,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) {
       setOpenMobile(false);
     }
-    void router.navigate({ to: "/draft/$draftId", params: { draftId } });
+    void router.navigate({
+      to: "/draft/$draftId",
+      params: { draftId },
+      replace: replaceMobileSidebar(router.history),
+    });
   };
 
   const clearThreadSearch = () => {

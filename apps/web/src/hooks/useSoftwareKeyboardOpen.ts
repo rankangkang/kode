@@ -18,12 +18,24 @@ export function useSoftwareKeyboardOpen() {
 
 // Safari pans the layout viewport to the editor while the keyboard covers the bottom of 100svh.
 export function fitThreadToKeyboard(element: HTMLElement) {
+  return fitToKeyboard(element, false);
+}
+
+export function fitSheetToKeyboard(element: HTMLElement | null) {
+  if (element) return fitToKeyboard(element, true);
+}
+
+function fitToKeyboard(element: HTMLElement, fixed: boolean) {
   const viewport = window.visualViewport;
   if (!viewport) return;
   const update = () => {
     const fit = store.getSnapshot() && viewport.scale === 1 && viewport.height < window.innerHeight;
-    element.style.top = fit ? `${viewport.pageTop}px` : "";
-    element.style.height = fit ? `calc(${viewport.height}px - env(safe-area-inset-top))` : "";
+    element.style.top = fit ? `${fixed ? viewport.offsetTop : viewport.pageTop}px` : "";
+    element.style.height = fit
+      ? fixed
+        ? `${viewport.height}px`
+        : `calc(${viewport.height}px - env(safe-area-inset-top))`
+      : "";
   };
   const unsubscribe = store.subscribe(update);
   viewport.addEventListener("scroll", update);
