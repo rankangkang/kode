@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   connectionCatalogDisplayUrl,
+  connectionTransportLabel,
   connectionDiagnosisText,
   type ConnectionDiagnosis,
   type EnvironmentConnectionPhase,
@@ -36,6 +37,7 @@ import {
   environmentPresentations,
   updateBearerConnection,
 } from "../../state/environments.ts";
+import { environmentSession } from "../../state/server.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -295,6 +297,7 @@ function useConnectionStatus(presentation: EnvironmentPresentation) {
   const environmentId = presentation.entry.target.environmentId;
   const m = useMessages();
   const state = connectionState(useAtomValue(environmentCatalog.stateAtom(environmentId)));
+  const prepared = useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId));
   const phase = presentation.connection.phase;
   const unsupported = phase === "unsupported";
   const enabled = presentation.entry.enabled && !unsupported;
@@ -302,6 +305,11 @@ function useConnectionStatus(presentation: EnvironmentPresentation) {
     state,
     unsupported,
     enabled,
+    transport: connectionTransportLabel(
+      presentation.entry,
+      enabled && phase === "connected" && prepared._tag === "Some" ? prepared.value : null,
+      m,
+    ),
     diagnosis: connectionDiagnosis(presentation, state, m),
     canRetry: hasSavedBearerRoute(presentation.entry),
     dotPhase: enabled || unsupported ? phase : ("available" as const),
@@ -388,11 +396,11 @@ export function ConnectionEnvironmentRow(props: {
               {label}
             </Text>
           </View>
-          {!relay && displayUrl.trim() !== "" ? (
-            <Text fontSize={12} color={theme.secondary} numberOfLines={1} iosRenderer="core-text">
-              {displayUrl}
-            </Text>
-          ) : null}
+          <Text fontSize={12} color={theme.secondary} numberOfLines={1} iosRenderer="core-text">
+            {!relay && displayUrl.trim() !== ""
+              ? `${status.transport} · ${displayUrl}`
+              : status.transport}
+          </Text>
           {status.diagnosis !== null ? (
             <>
               <Text fontSize={12} color={theme.danger} numberOfLines={0}>
@@ -638,7 +646,11 @@ function ConnectedCloudRow(props: {
       label={presentation.entry.target.label}
       machine={resolveEnvironmentMachineKind(presentation.serverConfig)}
       phase={live ? connection.phase : "available"}
-      statusText={statusText}
+      statusText={
+        status.enabled && connection.phase === "connected"
+          ? `${status.transport} · ${statusText}`
+          : statusText
+      }
       failed={
         live && connection.error !== null && connection.phase !== "unsupported" && !awaitingApproval
       }

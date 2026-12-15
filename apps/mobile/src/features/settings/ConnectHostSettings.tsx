@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { kodeConnectTransportLabel } from "@t3tools/client-runtime/connection";
 import {
   AuthRelayConfigureScope,
   AuthAccessWriteScope,
@@ -11,7 +12,7 @@ import { type KodeConnectDevicePolicy, KodeConnectEndpoint } from "@t3tools/cont
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Alert, View } from "react-native";
 import { connectHost, connectManagement } from "../../connection/connect";
@@ -23,7 +24,6 @@ import { SettingsSection } from "./components/SettingsSection";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 
-const KODE_CONNECT_NAME = "Kode Connect";
 const isKodeConnectEndpoint = Schema.is(KodeConnectEndpoint);
 
 function normalizeHostEndpoint(raw: string) {
@@ -77,6 +77,7 @@ export function ConnectHostSettings({
   config: Pick<ServerConfig, "settings" | "managedPolicy">;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const navigation = useNavigation();
   const atom = connectHost.status({ environmentId, input: undefined });
   const status = useAtomValue(atom);
@@ -183,9 +184,14 @@ export function ConnectHostSettings({
       onPress={() => navigation.dispatch(StackActions.push("SettingsConnectServices"))}
     />
   );
+  const binding = link && link.state !== "revoked" ? link.binding : canBind ? selected : undefined;
+  const title = kodeConnectTransportLabel(
+    binding ? (binding.hostTunnelUrl === undefined ? "direct" : "relay") : undefined,
+    resolveMessage,
+  );
   if (canBind && !link && instances.length === 0) {
     return (
-      <SettingsSection title={KODE_CONNECT_NAME}>
+      <SettingsSection title={title}>
         <View className="gap-3 px-4 py-3">
           <Text className="text-sm text-foreground-muted">{servicePrompt}</Text>
           {openServices}
@@ -194,7 +200,7 @@ export function ConnectHostSettings({
     );
   }
   return (
-    <SettingsSection title={KODE_CONNECT_NAME}>
+    <SettingsSection title={title}>
       <View className="gap-3 px-4 py-3">
         <Text className="text-sm text-foreground-muted">
           {state?.officialBound

@@ -311,6 +311,12 @@ it("opens the dedicated add-service page from the service list", async () => {
     expect(harness.navigate).toHaveBeenCalledWith("SettingsEnvironmentDetail", {
       environmentId: "host-1",
     });
+    await act(async () =>
+      screen.registry.set(instances, [
+        { ...instance, environments: [{ ...host, selected: true, transport: "relay" }] },
+      ]),
+    );
+    expect(screen.container.textContent).toContain("Selected connection · Relay · Online");
     await screen.click("Add private service");
     expect(harness.dispatch).toHaveBeenCalledWith({
       name: "SettingsConnectServiceNew",

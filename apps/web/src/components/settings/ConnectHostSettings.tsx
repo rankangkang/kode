@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { kodeConnectTransportLabel } from "@t3tools/client-runtime/connection";
 import { errorI18nMessage, resolveMarkedText } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
@@ -395,17 +396,20 @@ export function ConnectHostSettings({
     setReviewed(null);
     refresh();
   };
+  const binding = link && link.state !== "revoked" ? link.binding : canBind ? selected : undefined;
+  const title = kodeConnectTransportLabel(
+    binding ? (binding.hostTunnelUrl === undefined ? "direct" : "relay") : undefined,
+    resolveMessage,
+  );
   if (canBind && !link && instances.length === 0) {
-    return (
-      <SettingsRow title={<T>Kode Connect</T>} description={servicePrompt} control={openServices} />
-    );
+    return <SettingsRow title={title} description={servicePrompt} control={openServices} />;
   }
   return (
     <>
       <SettingsRow
         title={
           <span className="inline-flex flex-wrap items-center gap-2">
-            <T>Kode Connect</T>
+            {title}
             {link && (
               <Badge
                 variant={

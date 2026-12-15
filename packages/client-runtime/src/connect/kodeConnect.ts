@@ -394,7 +394,12 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
         }).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })),
       );
     });
-    return { result, exchange, socketUrl };
+    return {
+      result,
+      exchange,
+      socketUrl,
+      transport: proof.binding.hostTunnelUrl === undefined ? "direct" : "relay",
+    } as const;
   });
 
   const ownsBinding = (binding: KodeConnectBinding) =>

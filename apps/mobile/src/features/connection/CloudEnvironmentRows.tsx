@@ -5,6 +5,7 @@ import { ConnectionTraceId } from "./ConnectionTraceId";
 import { useAuth } from "@clerk/expo";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import {
+  connectionTransportLabel,
   hasSavedBearerRoute,
   type EnvironmentConnectionPhase,
 } from "@t3tools/client-runtime/connection";
@@ -26,6 +27,7 @@ import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import type { MarkedText } from "@t3tools/client-runtime/errors";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
 import { environmentPresentations } from "../../state/presentation";
 import { availableCloudEnvironmentPresentation } from "../cloud/cloudEnvironmentPresentation";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
@@ -198,6 +200,10 @@ function ConnectedCloudEnvironmentRow(props: {
   const presentation = useAtomValue(
     environmentPresentations.presentationAtom(props.environment.environmentId),
   );
+  const m = useMessages();
+  const prepared = useAtomValue(
+    environmentSession.preparedConnectionValueAtom(props.environment.environmentId),
+  );
   const canRetry = presentation !== null && hasSavedBearerRoute(presentation.entry);
   const enabled = props.environment.isEnabled && !unsupported;
   const { diagnosis } = useConnectionDiagnosis(props.environment.environmentId, presentation);
@@ -207,6 +213,14 @@ function ConnectedCloudEnvironmentRow(props: {
   }
   return (
     <CloudEnvironmentRowShell
+      transport={
+        enabled &&
+        props.environment.connectionState === "connected" &&
+        presentation &&
+        prepared._tag === "Some"
+          ? connectionTransportLabel(presentation.entry, prepared.value, m)
+          : null
+      }
       opensDetails={props.onOpen !== undefined}
       onOpen={props.onOpen}
       onRemove={props.onRemove}
@@ -299,6 +313,7 @@ function CloudEnvironmentRowShell(props: {
   readonly onValueChange: (enabled: boolean) => void;
   readonly pinned?: boolean;
   readonly onTogglePinned?: (() => void) | undefined;
+  readonly transport?: string | null;
   readonly statusText?: string;
   readonly value: boolean;
 }) {
@@ -307,7 +322,7 @@ function CloudEnvironmentRowShell(props: {
   const isRetrying =
     props.connectionState === "connecting" || props.connectionState === "reconnecting";
   const shouldPulse = isRetrying;
-  const statusText =
+  const status =
     props.statusText ??
     environmentStatusText(
       {
@@ -321,6 +336,7 @@ function CloudEnvironmentRowShell(props: {
       },
       m,
     );
+  const statusText = props.transport ? `${props.transport} · ${status}` : status;
   const statusClassName =
     props.connectionError && props.connectionState !== "unsupported" && !props.awaitingApproval
       ? "text-danger-foreground"

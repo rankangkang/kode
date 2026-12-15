@@ -7,7 +7,10 @@ import {
   EnvironmentId,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
-import { RelayEnvironmentConnectScope } from "@t3tools/contracts/relay";
+import {
+  RelayEnvironmentConnectScope,
+  type RelayManagedEndpointProviderKind,
+} from "@t3tools/contracts/relay";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import {
@@ -58,6 +61,7 @@ import {
 } from "../connection/model.ts";
 
 export interface AuthorizedRemoteEnvironment {
+  readonly relayProviderKind?: RelayManagedEndpointProviderKind;
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly httpBaseUrl: string;
@@ -769,7 +773,12 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       socketUrl: string,
       descriptor: ExecutionEnvironmentDescriptor,
       identity: ClientCapabilities.CloudSessionIdentity,
-    ) => ({ ...httpAuthorization(token, identity, endpoint?.httpBaseUrl), socketUrl, descriptor });
+    ) => ({
+      ...httpAuthorization(token, identity, endpoint?.httpBaseUrl),
+      ...(endpoint === undefined ? { relayProviderKind: token.endpoint.providerKind } : {}),
+      socketUrl,
+      descriptor,
+    });
     // A cached token comes without a descriptor. That read needs no ticket, so
     // it runs beside the ticket request, and a failed ticket abandons it.
     type OpenSocketResult = Result.Result<

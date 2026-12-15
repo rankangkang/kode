@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ConnectInstanceView, ConnectDirectoryView } from "@t3tools/client-runtime/connect";
 import type { KodeConnectService } from "@t3tools/client-runtime/connect/v1";
-import { connectionRouteLabelText } from "@t3tools/client-runtime/connection";
+import { connectionRouteLabelText, kodeConnectModeLabel } from "@t3tools/client-runtime/connection";
 import {
   parseKodeConnectReference,
   type KodeConnectReference,
@@ -608,7 +608,13 @@ function ConnectInstanceRow({
                   : record.local
                     ? `${gt`This device`} · ${availability}`
                     : record.selected
-                      ? `${gt`Selected connection`} · ${availability}`
+                      ? [
+                          gt`Selected connection`,
+                          record.transport && kodeConnectModeLabel(record.transport, resolve),
+                          availability,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
                       : availability;
             return (
               <EnvironmentRow

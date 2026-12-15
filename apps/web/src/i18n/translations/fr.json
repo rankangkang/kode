@@ -2977,6 +2977,10 @@
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
+  "6b268e06ed44479c": "Relais",
+  "275d1ff1301770bf": "Plusieurs routes",
+  "14cd60e1b4a2a1d7": "Connexion LAN directe",
+  "c7931b9f43618117": "Connexion directe",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
@@ -17783,7 +17787,6 @@
   "7fb949a3145125c8": "Association…",
   "621b9cb6cfa5b290": "Associer directement",
   "219bc3612d646a01": "Supprimer la route",
-  "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "Ce navigateur",
   "8d7e603e04935522": "Maj-clic ou Maj-glisser pour en sélectionner plusieurs",
   "fd4641ee78daf931": "Trouver une machine sur la carte",

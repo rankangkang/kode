@@ -4,6 +4,7 @@ import {
   ConnectionBlockedError,
   ConnectionTransientError,
   connectionRouteLabelText,
+  kodeConnectModeLabel,
 } from "@t3tools/client-runtime/connection";
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -272,7 +273,13 @@ function ConnectActions({
                       : record.local
                         ? `${gt`This device`} · ${availability}`
                         : record.selected
-                          ? `${gt`Selected connection`} · ${availability}`
+                          ? [
+                              gt`Selected connection`,
+                              record.transport && kodeConnectModeLabel(record.transport, resolve),
+                              availability,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
                           : availability
                 }
                 meta={

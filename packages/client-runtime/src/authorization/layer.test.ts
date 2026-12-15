@@ -715,6 +715,7 @@ describe("RemoteEnvironmentAuthorization", () => {
 
       expect(authorized.socketUrl).toContain("wsTicket=cached-ticket");
       expect(authorized.socketUrl).toContain("connectionMethod=relay");
+      expect(authorized.relayProviderKind).toBe("cloudflare_tunnel");
       expect(yield* Ref.get(harness.bootstrapCalls)).toBe(0);
       // The descriptor is read beside the ticket, so the connect needs no later read.
       expect(authorized.descriptor).toMatchObject({ environmentId: ENVIRONMENT_ID });
@@ -753,6 +754,7 @@ describe("RemoteEnvironmentAuthorization", () => {
         });
       }).pipe(Effect.provide(harness.layer));
 
+      expect(authorized.relayProviderKind).toBeUndefined();
       expect(authorized.httpBaseUrl).toBe("http://192.168.1.10:3773/");
       expect(authorized.socketUrl).toMatch(/^ws:\/\/192\.168\.1\.10:3773\/ws\?/);
       expect(new URL(authorized.socketUrl).searchParams.get("connectionMethod")).toBe("direct");

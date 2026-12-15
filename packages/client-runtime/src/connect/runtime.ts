@@ -61,6 +61,7 @@ export interface ConnectDirectoryView {
   readonly conflict?: ConnectDirectoryConflict;
   readonly savedConnection?: ConnectionRoute;
   readonly selected?: boolean;
+  readonly transport?: "direct" | "relay";
 }
 
 const isLocalPlatformEntry = (entry: ConnectionCatalogEntry | undefined) =>
@@ -214,6 +215,10 @@ export const make = Effect.gen(function* () {
             const occupiedEntry = saved.get(target.environmentId);
             const local = isLocalPlatformEntry(occupiedEntry);
             const occupied = occupiedEntry?.target;
+            const selected =
+              !local &&
+              occupied?._tag === "KodeConnectConnectionTarget" &&
+              Equal.equals(occupied.source, target.source);
             const conflict =
               occupied === undefined || local
                 ? undefined
@@ -228,10 +233,8 @@ export const make = Effect.gen(function* () {
               endpoint: target.endpoint,
               availability,
               source: { providerId: "kode-connect", ...target.source },
-              selected:
-                !local &&
-                occupied?._tag === "KodeConnectConnectionTarget" &&
-                Equal.equals(occupied.source, target.source),
+              selected,
+              ...(selected && occupied.transport ? { transport: occupied.transport } : {}),
               ...(local ? { local: true } : {}),
               ...(conflict ? { conflict } : {}),
               ...(conflict === "unverified-legacy-identity" && occupiedEntry

@@ -17,6 +17,7 @@ import {
   PrimaryConnectionTarget,
   SshConnectionTarget,
 } from "../connection/model.ts";
+import { connectionRouteLabelText } from "../connection/routes.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { CloudSession } from "../platform/capabilities.ts";
 import {
@@ -218,6 +219,43 @@ const runWithHarness = <A, E>(
       }).pipe(Effect.provide(testLayer)),
     );
   });
+
+it.effect(
+  "only shows a verified mode for the matching Kode binding, independent of its URL",
+  () => {
+    const target = makeKodeTarget(AVAILABLE_ID, "Host");
+    const profile = Option.none();
+    expect(connectionRouteLabelText({ target, profile })).toBe("Kode Connect");
+    const relay = new KodeConnectConnectionTarget({ ...target, transport: "relay" });
+    const direct = new KodeConnectConnectionTarget({
+      ...makeKodeTarget(MISMATCHED_KODE_ID, "Other host", "old-key"),
+      transport: "direct",
+    });
+    expect(connectionRouteLabelText({ target: relay, profile })).toBe("Kode Connect · Relay");
+    expect(connectionRouteLabelText({ target: direct, profile })).toBe("Kode Connect · Direct");
+    return runWithHarness(
+      new Map([
+        [AVAILABLE_ID, { target: relay, profile, enabled: true }],
+        [MISMATCHED_KODE_ID, { target: direct, profile, enabled: true }],
+      ]),
+      (runtime) =>
+        Effect.gen(function* () {
+          const kode = (yield* runtime.snapshot()).find(
+            (instance) => instance.providerId === "kode-connect",
+          );
+          expect(
+            kode?.environments.find((host) => host.environmentId === AVAILABLE_ID),
+          ).toMatchObject({
+            selected: true,
+            transport: "relay",
+          });
+          expect(
+            kode?.environments.find((host) => host.environmentId === MISMATCHED_KODE_ID)?.transport,
+          ).toBeUndefined();
+        }),
+    );
+  },
+);
 
 describe("ConnectRuntime local platform entries", () => {
   it.effect(

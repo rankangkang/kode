@@ -247,11 +247,11 @@ export function SavedBackendListRow({
     if (savedSshProfile) onConnectSshAsNew(environmentId, savedSshProfile.target);
   };
   const prepared = usePreparedConnection(environmentId);
-  const connectedTarget = isConnected && prepared._tag === "Some" ? prepared.value.target : null;
+  const active = isConnected && prepared._tag === "Some" ? prepared.value : null;
   const mcpUrl = environmentMcpUrl({
     entry: environment.entry,
     relayHttpBaseUrl: discoveredRelayHttpBaseUrl ?? lastRelayHttpBaseUrl,
-    connectedTarget,
+    connectedTarget: active?.target ?? null,
   });
   const machineKind = resolveEnvironmentMachineKind(
     environment.serverConfig ??
@@ -259,13 +259,13 @@ export function SavedBackendListRow({
   );
   const routeCount = connectionRoutes(environment.entry).length;
   const subtitleText = [
-    environmentTransportLabel(environment, connectedTarget, messages),
-    environment.entry.target._tag === "KodeConnectConnectionTarget"
-      ? environment.entry.target.source.serviceId
-      : null,
+    environmentTransportLabel(environment, active, messages),
     // The headline below names the failure in full.
     diagnosis ? null : resumingServerUpdate ? gt`Restarting` : status.text,
     enabled && versionMismatch ? serverVersion : null,
+    environment.entry.target._tag === "KodeConnectConnectionTarget"
+      ? environment.entry.target.source.serviceId
+      : null,
   ]
     .filter((value): value is string => value !== null)
     .join(" · ");
