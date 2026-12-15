@@ -15,13 +15,13 @@ import {
 } from "../connection/model.ts";
 import { thumbprint } from "../relay/dpopProof.ts";
 import {
-  type ConnectCatalogStore,
   type ConnectPlatform,
   type StoredConnectAccount,
   type StoredConnectInstance,
   type PendingConnectLogin,
   replaceConnectInstance,
 } from "./catalogStore.ts";
+import type { kodeSessionStore } from "./providerCatalog.ts";
 import { type ConnectProofKeyStore } from "./proofKeys.ts";
 import {
   connectSignInRequired,
@@ -83,7 +83,7 @@ function serviceFor(instance: StoredConnectInstance): KodeConnectService | undef
 }
 
 export const makePersistentConnectSessions = Effect.fn("PersistentConnectSessions.make")(function* (
-  catalog: ConnectCatalogStore["Service"],
+  catalog: ReturnType<typeof kodeSessionStore>,
   keys: ConnectProofKeyStore["Service"],
 ) {
   const context = yield* Effect.context<

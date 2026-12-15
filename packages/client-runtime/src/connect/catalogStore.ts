@@ -354,12 +354,17 @@ export function updateLegacyConnections(
   };
 }
 
+export type KodeSessionDocument = Pick<
+  ConnectCatalogDocument,
+  "instances" | "selections" | "pendingLogins"
+>;
+
 /** Retiring one account also retires its selected routes, but not their remembered host pins. */
-export function replaceConnectInstance(
-  document: ConnectCatalogDocument,
+export function replaceConnectInstance<T extends KodeSessionDocument>(
+  document: T,
   instanceId: string,
   next: StoredConnectInstance | undefined,
-): ConnectCatalogDocument {
+): T {
   return {
     ...document,
     instances: [

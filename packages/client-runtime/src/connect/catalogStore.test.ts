@@ -1,7 +1,13 @@
-import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts";
+import {
+  KODE_CONNECT_AUTH_PROFILE,
+  KODE_CONNECT_ENVIRONMENT_PROFILE,
+} from "@t3tools/contracts/kode-connect";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
+import vectors from "../../../../docs/connect/experimental-v1.vectors.json" with { type: "json" };
 import {
   ConnectionCatalogDocument,
   removeConnectionFromCatalog,
@@ -14,8 +20,10 @@ import {
   updateLegacyConnections,
   decodeConnectCatalog,
   setOfficialConnectEnabled,
+  replaceConnectInstance,
 } from "./catalogStore.ts";
 import baseline from "./legacyCatalog.fixture.json" with { type: "json" };
+import { kodeSessionStore, officialSettings } from "./providerCatalog.ts";
 
 const raw = JSON.stringify(baseline);
 const decodeLegacy = Schema.decodeEffect(Schema.fromJsonString(ConnectionCatalogDocument));
@@ -189,6 +197,77 @@ describe("versioned Connect catalog", () => {
       expect(changed.connections.credentials).toEqual(first.connections.credentials);
     }),
   );
+  it.effect(
+    "limits each provider to its own session data through concurrent updates and logout",
+    () =>
+      Effect.gen(function* () {
+        const { state, storage } = backend();
+        state.legacy = provenRaw;
+        const store = makeConnectCatalogStore(storage, official);
+        const kode = kodeSessionStore(store);
+        const t3 = officialSettings(makeConnectCatalogStore(storage, official));
+        const original = yield* store.read;
+        const serviceId = "https://private.example.test";
+        const instanceId = "private";
+        const account = {
+          subject: "fixture-user",
+          issuer: serviceId,
+          proofKeyThumbprint: "fixture-proof",
+          keyId: "00000000-0000-4000-8000-000000000001",
+          oauth: { tokenEndpoint: serviceId + "/token" },
+          refreshToken: "fixture-only",
+        };
+        const sessions = yield* kode.update((current) => {
+          expect(current).not.toHaveProperty("connections");
+          expect(current).not.toHaveProperty("official");
+          return replaceConnectInstance(current, instanceId, {
+            instanceId,
+            name: "Private",
+            enabled: true,
+            platform: "mobile",
+            account,
+            discovery: {
+              protocol: "kode-connect",
+              serviceId,
+              signingIdentity: vectors.vectors[0]!.identity,
+              versions: [
+                {
+                  major: 1,
+                  apiBaseUrl: serviceId + "/v1",
+                  capabilities: [],
+                  environmentAccessProfile: KODE_CONNECT_ENVIRONMENT_PROFILE,
+                  authentication: {
+                    profile: KODE_CONNECT_AUTH_PROFILE,
+                    issuer: serviceId,
+                    resourceMetadataUrl: serviceId + "/.well-known/oauth-protected-resource",
+                    clientIds: { mobile: "test" },
+                  },
+                },
+              ],
+            },
+          });
+        });
+        expect((yield* store.read).connections).toEqual(original.connections);
+        expect(sessions).not.toHaveProperty("connections");
+        yield* Effect.all(
+          [
+            t3.setEnabled(false),
+            kode.update((current) => ({
+              ...current,
+              instances: current.instances.map((instance) => ({ ...instance, name: "Renamed" })),
+            })),
+          ],
+          { concurrency: 2 },
+        );
+        const disabled = yield* store.read;
+        expect(disabled.official.enabled).toBe(false);
+        expect(disabled.connections.remoteDpopTokens).toEqual([]);
+        expect(disabled.instances).toMatchObject([{ name: "Renamed", account }]);
+        yield* kode.update((current) => replaceConnectInstance(current, instanceId, undefined));
+        expect(yield* store.read).toEqual({ ...disabled, instances: [] });
+      }),
+  );
+
   it.effect("persists official disable without restoring the retired source on enable", () =>
     Effect.gen(function* () {
       const { state, storage } = backend();

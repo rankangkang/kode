@@ -25,10 +25,14 @@ consume the runtime. Keeping retry and session ownership here prevents competing
   environment. An involuntary disconnect keeps the registration and authorized cached projections;
   explicit removal closes the scope and clears its credentials and caches. Cloud-account changes
   apply only to their own authorization source, not other Connect instances or independent pairing.
-- [ConnectRuntime](../../packages/client-runtime/src/connect/runtime.ts) is the two static
-  control-plane adapters over this registry. Directory snapshots are instance-local; a failed
-  list or page is not a lost registration. A V1 selection needs both the signed binding receipt
-  and a fresh host identity proof before the registry accepts it. A legacy route without a
+- [ConnectRuntime](../../packages/client-runtime/src/connect/runtime.ts) combines the official
+  and private directories for display and dispatches explicit selections. Each adapter reconciles
+  changes independently, so a failed private session restore cannot delay an official disable.
+  Keep [provider storage](../../packages/client-runtime/src/connect/providerCatalog.ts) scoped
+  to each adapter. Both use one atomic catalog because two windows can otherwise claim the same
+  environment for different accounts. A failed list or page is not a lost registration.
+  A V1 selection needs both the signed binding receipt and a fresh host identity proof before
+  the registry accepts it. A legacy route without a
   comparable host key cannot be merged with a new V1 selection just because the environment IDs
   coincide. Other sources stay discoverable without creating a second supervisor.
 - Route priority applies within the selected authorization, including LAN and tailnet routes
