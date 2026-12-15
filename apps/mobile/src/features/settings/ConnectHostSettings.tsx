@@ -23,6 +23,14 @@ import { serverEnvironment } from "../../state/server";
 import { SettingsSection } from "./components/SettingsSection";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { ControlPill } from "../../components/ui/ControlPill";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import * as Dialog from "../../components/ui/Dialog";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { ListActionRow } from "../../components/ui/ListActionRow";
+import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
+import { RowPressable } from "../../components/ui/RowPressable";
+import { ConnectDetailField } from "./components/ConnectDetailField";
 
 const isKodeConnectEndpoint = Schema.is(KodeConnectEndpoint);
 
@@ -102,6 +110,18 @@ export function ConnectHostSettings({
   const usesServiceEndpoint = selected?.hostTunnelUrl !== undefined;
   const normalizedEndpoint = usesServiceEndpoint ? null : normalizeHostEndpoint(endpoint);
   const link = state?.link;
+  const linkedService =
+    link &&
+    signedIn.find(
+      (instance) =>
+        instance.serviceId === link.binding.serviceId &&
+        instance.signingKeyId === link.binding.serviceIdentity.keyId &&
+        instance.account?.issuer === link.binding.owner.issuer &&
+        instance.account.subject === link.binding.owner.subject,
+    );
+  const [expandedBinding, setExpandedBinding] = useState<string | null>(null);
+  const detailsOpen = link?.binding.bindingId === expandedBinding;
+  const unlinkLabel = link?.state === "revoked" ? gt`Retry remote unlink` : gt`Unlink host`;
   const [choice, setChoice] = useState<{
     bindingId: string;
     policy: KodeConnectDevicePolicy;
@@ -132,7 +152,7 @@ export function ConnectHostSettings({
   const pendingPolicy =
     choice && link && choice.bindingId === link.binding.bindingId ? choice.policy : undefined;
   const selectedPolicy = pendingPolicy ?? state?.devicePolicy;
-  const description = policyOptions.find((option) => option.value === selectedPolicy)?.description;
+
   const warning =
     state?.devicePolicy === "account" && pendingPolicy && pendingPolicy !== "account"
       ? gt`Changing this setting disconnects all devices on this binding. Approve them again to reconnect.`
@@ -142,6 +162,27 @@ export function ConnectHostSettings({
     void run(async () => {
       await runConnectCommand(connectHost.setDevicePolicy, { environmentId, input: choice });
       setChoice(null);
+    });
+  };
+
+  const confirmUnlink = () => {
+    if (!link || !canWrite || busy) return;
+    Dialog.confirm({
+      title: unlinkLabel,
+      message: gt`Unlink ${{ host: label }} from ${{ service: link.binding.serviceId }}?`,
+      confirmText: unlinkLabel,
+      destructive: true,
+      onConfirm: () =>
+        void run(async () => {
+          const result = await runConnectCommand(connectHost.unlink, {
+            environmentId,
+            input: link.binding,
+          });
+          if (!result.remoteConfirmed)
+            Alert.alert(
+              gt`Local access is revoked. Remote confirmation may still be pending; retry while signed in to the owning service.`,
+            );
+        }),
     });
   };
 
@@ -179,7 +220,6 @@ export function ConnectHostSettings({
       : gt`Sign in to a private service to share this host.`;
   const openServices = (
     <Button
-      size="compact"
       label={gt`Open Connect settings`}
       onPress={() => navigation.dispatch(StackActions.push("SettingsConnectServices"))}
     />
@@ -200,69 +240,97 @@ export function ConnectHostSettings({
     );
   }
   return (
-    <SettingsSection title={title}>
-      <View className="gap-3 px-4 py-3">
-        <Text className="text-sm text-foreground-muted">
-          {state?.officialBound
-            ? gt`This host is linked to T3 Connect. Unlink it before choosing another service.`
-            : state?.connectAllowed === false
-              ? gt`Connect is disabled by the host's administrator.`
-              : link
-                ? gt`Current binding: ${{
-                    state:
-                      link.state === "active"
-                        ? gt`Active`
-                        : link.state === "pending"
-                          ? gt`Pending`
-                          : gt`Revoked`,
-                  }}`
-                : gt`Share this host through a trusted Connect service.`}
-        </Text>
-        <Button size="compact" label={gt`Refresh`} disabled={busy} onPress={() => refresh()} />
-        {state === null ? (
-          <Text className="text-sm text-foreground-muted">
-            {status._tag === "Failure" ? gt`Could not read the host binding.` : gt`Checking`}
-          </Text>
-        ) : (
+    <>
+      <SettingsSection title={title}>
+        {link ? (
           <>
-            {link ? (
-              <View className="gap-1">
-                <Text selectable className="text-sm text-foreground-muted">
-                  {link.binding.serviceId}
-                </Text>
-                <Text selectable className="text-sm text-foreground-muted">
-                  {link.binding.owner.issuer} · {link.binding.owner.subject}
-                </Text>
-                <Text selectable className="text-sm text-foreground-muted">
-                  {link.binding.endpoint.httpBaseUrl}
-                </Text>
-                {canWrite ? (
-                  <Button
-                    size="compact"
-                    disabled={busy}
-                    label={link.state === "revoked" ? gt`Retry remote unlink` : gt`Unlink host`}
-                    onPress={() =>
-                      void run(async () => {
-                        const result = await runConnectCommand(connectHost.unlink, {
-                          environmentId,
-                          input: link.binding,
-                        });
-                        if (!result.remoteConfirmed)
-                          Alert.alert(
-                            gt`Local access is revoked. Remote confirmation may still be pending; retry while signed in to the owning service.`,
-                          );
-                      })
-                    }
+            <ListRowLayout
+              icon="cloud"
+              label={linkedService?.name ?? link.binding.serviceId.replace(/^https:\/\//, "")}
+              description={
+                link.state === "active"
+                  ? gt`Linked`
+                  : link.state === "pending"
+                    ? gt`Pending`
+                    : gt`Revoked`
+              }
+              accessory={
+                <ControlPill
+                  icon="arrow.clockwise"
+                  accessibilityLabel={gt`Refresh`}
+                  disabled={busy}
+                  onPress={() => refresh()}
+                />
+              }
+            />
+            <ListRowLayout
+              icon="person.crop.circle"
+              label={gt`Account`}
+              description={link.binding.owner.subject}
+            />
+            <RowPressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Service details`}
+              accessibilityState={{ expanded: detailsOpen }}
+              onPress={() => setExpandedBinding(detailsOpen ? null : link.binding.bindingId)}
+            >
+              <ListRowLayout
+                icon="info.circle"
+                label={gt`Service details`}
+                accessory={
+                  <SymbolView
+                    name={detailsOpen ? "chevron.up" : "chevron.down"}
+                    size={16}
+                    tintColorClassName="accent-chevron"
                   />
-                ) : null}
-                {link.state === "revoked" ? (
-                  <Text className="text-sm text-foreground-muted">
-                    {gt`Local access is revoked. Remote confirmation may still be pending; retry while signed in to the owning service.`}
-                  </Text>
-                ) : null}
+                }
+              />
+            </RowPressable>
+            {detailsOpen ? (
+              <View className="border-t border-border-subtle">
+                <ConnectDetailField label={gt`Service address`} value={link.binding.serviceId} />
+                <ConnectDetailField label={gt`Issuer`} value={link.binding.owner.issuer} />
+                <ConnectDetailField
+                  label={gt`Endpoint URL`}
+                  value={link.binding.endpoint.httpBaseUrl}
+                />
               </View>
             ) : null}
-            {canBind ? (
+            {canWrite ? (
+              <View className="border-t border-border-subtle">
+                <ListActionRow
+                  icon="xmark.circle"
+                  tone="danger"
+                  disabled={busy}
+                  label={unlinkLabel}
+                  onPress={confirmUnlink}
+                />
+              </View>
+            ) : null}
+            {link.state === "revoked" ? (
+              <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
+                {gt`Local access is revoked. Remote confirmation may still be pending; retry while signed in to the owning service.`}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+        {!link || canBind || state?.officialBound || state?.connectAllowed === false ? (
+          <View className="gap-3 px-4 py-3">
+            <Text className="text-sm text-foreground-muted">
+              {state?.officialBound
+                ? gt`This host is linked to T3 Connect. Unlink it before choosing another service.`
+                : state?.connectAllowed === false
+                  ? gt`Connect is disabled by the host's administrator.`
+                  : gt`Share this host through a trusted Connect service.`}
+            </Text>
+            {!link ? (
+              <Button label={gt`Refresh`} disabled={busy} onPress={() => refresh()} />
+            ) : null}
+            {state === null ? (
+              <Text className="text-sm text-foreground-muted">
+                {status._tag === "Failure" ? gt`Could not read the host binding.` : gt`Checking`}
+              </Text>
+            ) : canBind ? (
               <>
                 {instances.length === 0 ? (
                   <>
@@ -274,7 +342,6 @@ export function ConnectHostSettings({
                     {instances.map((instance) => (
                       <Button
                         key={instance.id}
-                        size="compact"
                         tone={instance.id === instanceId ? "primary" : "secondary"}
                         label={instance.name}
                         disabled={busy}
@@ -317,21 +384,27 @@ export function ConnectHostSettings({
                         <Text className="font-t3-medium text-foreground">
                           {gt`Confirm host binding`}
                         </Text>
-                        <Text selectable className="text-sm text-foreground-muted">
-                          {selected.serviceId} · {selected.account?.subject}
-                        </Text>
-                        <Text selectable className="text-sm text-foreground-muted">
-                          {state.hostIdentity.keyId}
-                        </Text>
-                        <Text selectable className="text-sm text-foreground-muted">
-                          {usesServiceEndpoint
-                            ? selected.hostTunnelUrl
-                            : normalizedEndpoint?.httpBaseUrl}
-                        </Text>
+                        <ConnectDetailField
+                          label={gt`Service address`}
+                          value={selected.serviceId}
+                        />
+                        {selected.account ? (
+                          <ConnectDetailField
+                            label={gt`Account`}
+                            value={selected.account.subject}
+                          />
+                        ) : null}
+                        <ConnectDetailField
+                          label={gt`Signing key`}
+                          value={state.hostIdentity.keyId}
+                        />
+                        <ConnectDetailField
+                          label={gt`Endpoint URL`}
+                          value={selected.hostTunnelUrl ?? normalizedEndpoint?.httpBaseUrl ?? ""}
+                        />
                       </View>
                     ) : null}
                     <Button
-                      size="compact"
                       tone="primary"
                       disabled={busy || (!usesServiceEndpoint && !normalizedEndpoint)}
                       label={confirming ? gt`Confirm binding` : gt`Review host binding`}
@@ -361,73 +434,77 @@ export function ConnectHostSettings({
                 ) : null}
               </>
             ) : null}
-          </>
-        )}
-      </View>
+          </View>
+        ) : null}
+      </SettingsSection>
       {link?.state === "active" && state?.devicePolicy ? (
-        <View className="gap-3 px-4 py-3">
-          <Text className="font-medium text-foreground">{gt`New device access`}</Text>
-          {policyOptions.map((option) => (
-            <Button
+        <SettingsSection title={gt`New device access`}>
+          {policyOptions.map((option, index) => (
+            <ListChoiceRow
               key={option.value}
-              size="compact"
               label={option.label}
-              tone={selectedPolicy === option.value ? "primary" : "secondary"}
+              description={option.description}
+              selected={selectedPolicy === option.value}
+              separated={index > 0}
               disabled={policyLocked}
               onPress={() => setChoice({ bindingId: link.binding.bindingId, policy: option.value })}
             />
           ))}
-          <Text className="text-sm text-foreground-muted">{description}</Text>
-          {selectedPolicy === "account" ? (
-            <Text selectable>
-              {link.binding.owner.issuer} · {link.binding.owner.subject}
-            </Text>
-          ) : null}
-          {warning ? <Text>{warning}</Text> : null}
-          {selectedPolicy !== state.devicePolicy ? (
-            <View className="flex-row gap-2">
-              <Button
-                size="compact"
-                tone="secondary"
-                label={gt`Cancel`}
-                disabled={busy}
-                onPress={() => setChoice(null)}
-              />
-              <Button
-                size="compact"
-                label={gt`Confirm`}
-                disabled={policyLocked}
-                onPress={savePolicy}
-              />
+          {selectedPolicy === "account" || selectedPolicy !== state.devicePolicy ? (
+            <View className="gap-3 px-4 py-3">
+              {selectedPolicy === "account" ? (
+                <Text selectable>
+                  {link.binding.owner.issuer} · {link.binding.owner.subject}
+                </Text>
+              ) : null}
+              {warning ? <Text>{warning}</Text> : null}
+              {selectedPolicy !== state.devicePolicy ? (
+                <View className="flex-row flex-wrap gap-2">
+                  <Button
+                    tone="secondary"
+                    label={gt`Cancel`}
+                    disabled={busy}
+                    onPress={() => setChoice(null)}
+                  />
+                  <Button
+                    tone="primary"
+                    label={gt`Confirm`}
+                    disabled={policyLocked}
+                    onPress={savePolicy}
+                  />
+                </View>
+              ) : null}
             </View>
           ) : null}
-        </View>
+        </SettingsSection>
       ) : link?.state === "active" && config.settings.requireConnectDeviceApproval !== undefined ? (
-        <SettingsSwitchRow
-          icon="exclamationmark.shield"
-          label={gt`Require approval for new devices`}
-          subtitle={
-            link.binding.hostTunnelUrl
-              ? gt`A relayed host always requires local device approval.`
-              : gt`Approve new Connect devices on the host before they can connect.`
-          }
-          value={!!link.binding.hostTunnelUrl || config.settings.requireConnectDeviceApproval}
-          disabled={
-            !!link.binding.hostTunnelUrl ||
-            !canWriteAccess ||
-            busy ||
-            isManagedSettingPath(config.managedPolicy, "requireConnectDeviceApproval")
-          }
-          onValueChange={(required) =>
-            void run(async () => {
-              await runConnectCommand(serverEnvironment.updateSettings, {
-                environmentId,
-                input: { patch: { requireConnectDeviceApproval: required } },
-              });
-            })
-          }
-        />
+        <SettingsSection>
+          <SettingsSwitchRow
+            icon="exclamationmark.shield"
+            label={gt`Require approval for new devices`}
+            subtitle={
+              link.binding.hostTunnelUrl
+                ? gt`A relayed host always requires local device approval.`
+                : gt`Approve new Connect devices on the host before they can connect.`
+            }
+            value={!!link.binding.hostTunnelUrl || config.settings.requireConnectDeviceApproval}
+            disabled={
+              !!link.binding.hostTunnelUrl ||
+              !canWriteAccess ||
+              busy ||
+              isManagedSettingPath(config.managedPolicy, "requireConnectDeviceApproval")
+            }
+            onValueChange={(required) =>
+              void run(async () => {
+                await runConnectCommand(serverEnvironment.updateSettings, {
+                  environmentId,
+                  input: { patch: { requireConnectDeviceApproval: required } },
+                });
+              })
+            }
+          />
+        </SettingsSection>
       ) : null}
-    </SettingsSection>
+    </>
   );
 }

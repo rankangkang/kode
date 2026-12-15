@@ -13506,8 +13506,6 @@
   "50dfe9a210e4661f": "Zaloguj się do usługi prywatnej, aby udostępnić ten host.",
   "ea403ddb166c58fd": "Ten host jest powiązany z T3 Connect. Rozłącz go przed wybraniem innej usługi.",
   "1fcf53a74ac3c439": "Administrator hosta wyłączył Connect.",
-  "6017861e34156a0b": ["Bieżące powiązanie: ", ["state"]],
-  "0325345a208bc875": "Aktywne",
   "915c92ecde05b381": "Oczekujące",
   "9cf4d5aa7762b02f": "Cofnięte",
   "4a068aefe407b444": "Udostępnij ten host za pomocą zaufanej usługi Connect.",
@@ -15275,5 +15273,7 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "f5b1b8a844c0bd76": "Adres URL punktu końcowego",
+  "0fdcd8118ce795b1": ["Odłączyć ", ["host"], " od ", ["service"], "?"]
 }

@@ -12357,8 +12357,6 @@
   "50dfe9a210e4661f": "Logga in på en privat tjänst för att dela den här värden.",
   "ea403ddb166c58fd": "Värddatorn är kopplad till T3 Connect. Koppla bort den innan du väljer en annan tjänst.",
   "1fcf53a74ac3c439": "Connect har inaktiverats av värddatorns administratör.",
-  "6017861e34156a0b": ["Aktuell bindning: ", ["state"]],
-  "0325345a208bc875": "Aktiva",
   "915c92ecde05b381": "Väntar",
   "9cf4d5aa7762b02f": "Återkallad",
   "4a068aefe407b444": "Dela den här värden via en betrodd Connect-tjänst.",
@@ -14063,5 +14061,7 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "f5b1b8a844c0bd76": "Slutpunktens URL",
+  "0fdcd8118ce795b1": ["Koppla bort ", ["host"], " från ", ["service"], "?"]
 }

@@ -12458,8 +12458,6 @@
   "50dfe9a210e4661f": "Entre em um serviço privado para compartilhar este host.",
   "ea403ddb166c58fd": "Este host está vinculado ao T3 Connect. Desvincule-o antes de escolher outro serviço.",
   "1fcf53a74ac3c439": "O administrador do host desativou o Connect.",
-  "6017861e34156a0b": ["Vínculo atual: ", ["state"]],
-  "0325345a208bc875": "Ativas",
   "915c92ecde05b381": "Pendente",
   "9cf4d5aa7762b02f": "Revogado",
   "4a068aefe407b444": "Compartilhe este host por meio de um serviço Connect confiável.",
@@ -14182,5 +14180,7 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "f5b1b8a844c0bd76": "URL do endpoint",
+  "0fdcd8118ce795b1": ["Desvincular ", ["host"], " de ", ["service"], "?"]
 }

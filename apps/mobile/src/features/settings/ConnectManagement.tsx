@@ -11,7 +11,7 @@ import { StackActions, useNavigation } from "@react-navigation/native";
 import { Schema } from "effect";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { connectManagement } from "../../connection/connect";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -133,6 +133,11 @@ function ConnectActions({
       destructive: true,
       onConfirm: () => void run(() => runConnectCommand(connectManagement.remove, instance.id)),
     });
+  const setEnabled = (enabled: boolean) =>
+    void run(() => runConnectCommand(connectManagement.setEnabled, { id: instance.id, enabled }));
+  const switchLabel = instance.enabled
+    ? gt`Switch off ${{ label: instance.name }}`
+    : gt`Switch on ${{ label: instance.name }}`;
   const menuLabel = gt`More actions for ${{ label: instance.name }}`;
 
   return (
@@ -140,32 +145,43 @@ function ConnectActions({
       <ListRowLayout
         icon="cloud"
         label={instance.name}
-        description={official ? undefined : instance.serviceId}
         meta={
-          <View className="flex-row items-center gap-1">
-            <ConnectionStatusDot state={state} pulse={false} size={7} />
-            <Text textRole="footnote" className="flex-1 text-foreground-muted">
-              {status}
-              {!official && instance.account ? ` · ${instance.account.subject}` : ""}
-            </Text>
+          <View className="gap-1">
+            {!official ? (
+              <Text
+                textRole="footnote"
+                numberOfLines={1}
+                ellipsizeMode="middle"
+                className="text-foreground-muted"
+                accessibilityLabel={gt`Service address`}
+                accessibilityValue={{ text: instance.serviceId }}
+              >
+                {instance.serviceId.replace(/^https:\/\//, "")}
+              </Text>
+            ) : null}
+            <View className="flex-row items-center gap-1">
+              <ConnectionStatusDot state={state} pulse={false} size={7} />
+              <Text textRole="footnote" className="flex-1 text-foreground-muted">
+                {status}
+                {!official && instance.account ? ` · ${instance.account.subject}` : ""}
+              </Text>
+            </View>
           </View>
         }
         accessory={
           <View className="flex-row items-center gap-2">
-            <ThemedSwitch
-              accessibilityLabel={
-                instance.enabled
-                  ? gt`Switch off ${{ label: instance.name }}`
-                  : gt`Switch on ${{ label: instance.name }}`
-              }
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityLabel={switchLabel}
+              accessibilityState={{ checked: instance.enabled, disabled: busy }}
               disabled={busy}
-              value={instance.enabled}
-              onValueChange={(enabled) =>
-                void run(() =>
-                  runConnectCommand(connectManagement.setEnabled, { id: instance.id, enabled }),
-                )
-              }
-            />
+              onPress={() => setEnabled(!instance.enabled)}
+              className="min-h-[44px] justify-center android:min-h-[48px]"
+            >
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <ThemedSwitch disabled={busy} value={instance.enabled} onValueChange={setEnabled} />
+              </View>
+            </Pressable>
             <Menu
               accessible
               accessibilityRole="button"
@@ -292,7 +308,6 @@ function ConnectActions({
                 accessory={
                   !record.selected && !record.conflict && !record.local ? (
                     <Button
-                      size="compact"
                       label={gt`Use this connection`}
                       disabled={busy || record.availability !== "online"}
                       onPress={() =>
@@ -307,7 +322,6 @@ function ConnectActions({
                     />
                   ) : record.conflict === "unverified-legacy-identity" && record.savedConnection ? (
                     <Button
-                      size="compact"
                       label={gt`Environment`}
                       onPress={() =>
                         navigation.navigate("SettingsEnvironmentDetail", {

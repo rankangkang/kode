@@ -52,6 +52,19 @@ const { harness, Children } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   View: Children,
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: {
+    children: ReactNode;
+    onPress: () => void;
+    accessibilityLabel: string;
+  }) => (
+    <button onClick={onPress} aria-label={accessibilityLabel}>
+      {children}
+    </button>
+  ),
   Linking: { openSettings: vi.fn() },
 }));
 vi.mock("@react-navigation/native", () => ({
@@ -384,9 +397,18 @@ it("pastes a host reference and only shows matching authorized records", async (
   }
 });
 
-it("renames and removes through the native menu, with removal confirmation", async () => {
+it("toggles a service once and keeps renaming and removal in the native menu", async () => {
   const screen = mount(<ConnectManagement />);
   try {
+    const toggle = screen.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Switch off Example Connect"]',
+    );
+    await act(async () => toggle!.click());
+    expect(harness.command).toHaveBeenCalledExactlyOnceWith("setEnabled", {
+      id: "fixture-instance",
+      enabled: false,
+    });
+    harness.command.mockClear();
     await screen.click("Rename…");
     expect(harness.prompt).toHaveBeenCalledWith(
       expect.objectContaining({ initialValue: "Example Connect" }),

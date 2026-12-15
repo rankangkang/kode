@@ -12507,8 +12507,6 @@
   "50dfe9a210e4661f": "Melde dich bei einem privaten Dienst an, um diesen Host freizugeben.",
   "ea403ddb166c58fd": "Dieser Host ist mit T3 Connect verbunden. Trenne ihn, bevor du einen anderen Dienst wählst.",
   "1fcf53a74ac3c439": "Connect wurde vom Hostadministrator deaktiviert.",
-  "6017861e34156a0b": ["Aktuelle Bindung: ", ["state"]],
-  "0325345a208bc875": "Aktiv",
   "915c92ecde05b381": "Ausstehend",
   "9cf4d5aa7762b02f": "Widerrufen",
   "4a068aefe407b444": "Diesen Host über einen vertrauenswürdigen Connect-Dienst freigeben.",
@@ -14244,5 +14242,7 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "f5b1b8a844c0bd76": "Endpunkt-URL",
+  "0fdcd8118ce795b1": ["Verknüpfung von ", ["host"], " mit ", ["service"], " aufheben?"]
 }

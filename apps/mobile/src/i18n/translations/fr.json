@@ -12529,8 +12529,6 @@
   "50dfe9a210e4661f": "Connectez-vous à un service privé pour partager cet hôte.",
   "ea403ddb166c58fd": "Cet hôte est associé à T3 Connect. Dissociez-le avant de choisir un autre service.",
   "1fcf53a74ac3c439": "Connect est désactivé par l’administrateur de l’hôte.",
-  "6017861e34156a0b": ["Association actuelle : ", ["state"]],
-  "0325345a208bc875": "Actifs",
   "915c92ecde05b381": "En attente",
   "9cf4d5aa7762b02f": "Révoqué",
   "4a068aefe407b444": "Partager cet hôte via un service Connect de confiance.",
@@ -14251,5 +14249,7 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "f5b1b8a844c0bd76": "URL du point de terminaison",
+  "0fdcd8118ce795b1": ["Dissocier ", ["host"], " de ", ["service"], " ?"]
 }
