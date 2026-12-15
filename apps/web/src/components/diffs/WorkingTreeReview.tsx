@@ -639,6 +639,7 @@ export function WorkingTreeReview({
   layout,
   wordWrap,
   treeOpen,
+  onCloseMobileTree,
   hideTestFiles,
   defaultCollapsed,
   collapseAllRequest,
@@ -658,6 +659,7 @@ export function WorkingTreeReview({
   layout: "stacked" | "split";
   wordWrap: boolean;
   treeOpen: boolean;
+  onCloseMobileTree?: (() => void) | undefined;
   hideTestFiles: boolean;
   defaultCollapsed: boolean;
   collapseAllRequest?: { readonly version: number; readonly collapsed: boolean } | null;
@@ -960,6 +962,7 @@ export function WorkingTreeReview({
 
   const revealFile = (side: Side, path: string) => {
     const key = JSON.stringify([environmentId, cwd, side.kind, path]);
+    onCloseMobileTree?.();
     setActiveFileKey(key);
     setFileFold(key, false);
     side.patches.requestFile(path);
@@ -977,7 +980,10 @@ export function WorkingTreeReview({
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
       <div
-        className="@container/diff-files flex min-h-0 min-w-0 flex-1 flex-col"
+        className={cn(
+          "@container/diff-files flex min-h-0 min-w-0 flex-1 flex-col",
+          treeOpen && onCloseMobileTree && "invisible absolute inset-0",
+        )}
         onClickCapture={(event) => {
           const action = getDiffHeaderClickAction(event.nativeEvent);
           if (action?.type === "open") onOpenFile(action.filePath);
@@ -1416,7 +1422,7 @@ export function WorkingTreeReview({
       </div>
       {treeOpen ? (
         <FileExplorerPane
-          resizable
+          resizable={!onCloseMobileTree}
           storageKey="t3code:diff-file-tree-width"
           defaultWidthFraction={0.35}
           contentMinWidth={360}

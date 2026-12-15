@@ -1,3 +1,5 @@
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { MobilePanel } from "./MobilePanel";
 import { useGT } from "gt-react";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
@@ -38,6 +40,7 @@ export function ThreadDetailsCard({
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
   const gt = useGT();
+  const mobile = useMediaQuery("max-md");
   const ownerDocument = useOwnerWindow().document;
   const detailsArea = workspaceAreaProps("details", 3, gt`Thread details`);
   const canvas = useChatCanvas();
@@ -119,6 +122,26 @@ export function ThreadDetailsCard({
     environmentId,
     threadId,
   ]);
+  if (mobile && mode === "popover") {
+    return (
+      <MobilePanel
+        title={gt`Thread details`}
+        open={popoverOpen}
+        onBack={() => useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", false)}
+      >
+        <div
+          {...detailsArea}
+          className="flex min-h-0 flex-1 flex-col"
+          data-thread-details-panel="popover"
+          onContextMenu={onContextMenu}
+        >
+          <ScrollArea className="min-h-0 flex-1">
+            {popoverOpen ? children("full") : null}
+          </ScrollArea>
+        </div>
+      </MobilePanel>
+    );
+  }
   const card = (
     <div
       className={cn(

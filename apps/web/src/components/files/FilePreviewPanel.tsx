@@ -119,6 +119,7 @@ import { BrowserDocumentFrame, isPdfPreviewFile } from "./BrowserDocumentFrame";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
 import { PreviewImage } from "./PreviewImage";
 import FileBrowserPanel from "./FileBrowserPanel";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { FileExplorerPane } from "./FileExplorerPane";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
@@ -1718,7 +1719,14 @@ function FilePreviewPanelContent({
   });
   // Everything preview-related keys off previewPath; a folder has no preview.
   const previewPath = isFolder ? null : relativePath;
-  const [explorerOpen, setExplorerOpen] = useState(initialExplorerOpen);
+  const mobile = useMediaQuery("max-md");
+  const [desktopExplorerOpen, setExplorerOpen] = useState(initialExplorerOpen);
+  const [mobileExplorerOpen, setMobileExplorerOpen] = useState(false);
+  const explorerOpen = mobile ? mobileExplorerOpen : desktopExplorerOpen;
+  const openFromExplorer = (path: string, mode?: FileTabMode) => {
+    if (mobile) setMobileExplorerOpen(false);
+    onOpenFile(path, mode);
+  };
   const [documentActionsSlot, setDocumentActionsSlot] = useState<HTMLElement | null>(null);
   const showExplorer = shouldShowFileExplorer({
     relativePath: previewPath,
@@ -1861,7 +1869,7 @@ function FilePreviewPanelContent({
     metaKey: boolean;
     shiftKey: boolean;
   }) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (mobile || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const row = event.nativeEvent
       .composedPath()
       .find(
@@ -1966,6 +1974,7 @@ function FilePreviewPanelContent({
   }, [breadcrumbPath, breadcrumbTrail, canReadFiles]);
 
   const toggleExplorer = () => {
+    if (mobile) return setMobileExplorerOpen(!mobileExplorerOpen);
     setExplorerOpen((current) => {
       const next = !current;
       try {
@@ -2076,7 +2085,7 @@ function FilePreviewPanelContent({
                 cwd={cwd}
                 environmentId={environmentId}
                 onNavigateFolder={navigateToFolder}
-                onOpenFile={onOpenFile}
+                onOpenFile={openFromExplorer}
                 projectName={projectName}
                 relativePath={breadcrumbPath}
                 trail={breadcrumbTrail}
@@ -2196,9 +2205,13 @@ function FilePreviewPanelContent({
           )}`}
         </div>
       ) : null}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
-          className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
+          className={cn(
+            "min-w-0 flex-1 flex-col overflow-hidden",
+            previewPath ? "flex" : "hidden",
+            mobile && showExplorer && "invisible absolute inset-0",
+          )}
         >
           {mayOpenEditor ? (
             // Panel focus lands here and passes to the editor once it attaches. sr-only keeps the
@@ -2410,7 +2423,7 @@ function FilePreviewPanelContent({
           ) : null}
         </div>
         {showExplorer ? (
-          <FileExplorerPane resizable={Boolean(previewPath)}>
+          <FileExplorerPane resizable={!mobile && Boolean(previewPath)}>
             <div
               className="contents"
               onClick={focusEditorOnTreeRowClickOrEnter}
@@ -2430,12 +2443,12 @@ function FilePreviewPanelContent({
                     : trailChildOf(hostFolderPath, breadcrumbTrail ?? hostFolderPath)
                 }
                 selectedPathRevealId={revealRequestId}
-                onOpenFile={onOpenFile}
+                onOpenFile={openFromExplorer}
                 onOpenFilePreview={(path) => {
                   setRenderMarkdownPreferred(true);
-                  onOpenFile(path);
+                  openFromExplorer(path);
                 }}
-                answersPanelFind={!previewPath}
+                answersPanelFind={mobile || !previewPath}
                 workspaceMutationId={workspaceMutationId}
                 {...(previewPath
                   ? {

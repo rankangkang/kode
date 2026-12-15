@@ -8,7 +8,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { StrictMode, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 import appCss from "~/index.css?inline";
 import { SelectionQuoteContext } from "~/lib/selectionQuote";
@@ -783,6 +783,7 @@ describe("workspace document previews", () => {
 describe("workspace image previews", () => {
   it("keeps an unchanged image loaded across commands and reloads it on refresh", async () => {
     using _settings = setup();
+    await page.viewport(390, 844);
     localStorage.setItem("t3code.fileExplorerOpen", "true");
     state.assetUrl = {
       _tag: "Success",
@@ -798,6 +799,7 @@ describe("workspace image previews", () => {
     await screen.rerender(filePreview("diagram.png", "mutation-2"));
     expect(image(), "an unchanged image was remounted").toBe(loaded);
 
+    await userEvent.click(screen.getByRole("button", { name: "Show file explorer" }));
     await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));
     await vi.waitFor(() => expect(image()).not.toBe(loaded));
   });
@@ -837,6 +839,7 @@ describe("workspace browser preview refresh", () => {
   ])("$label", async ({ relativePath, workspaceMutationId, withFileRevision }) => {
     using _settings = setup();
     using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
+    await page.viewport(1200, 800);
     localStorage.setItem("t3code.fileExplorerOpen", "true");
     const isPdf = relativePath.endsWith(".pdf");
     const mediaType = isPdf ? "application/pdf" : "text/html";

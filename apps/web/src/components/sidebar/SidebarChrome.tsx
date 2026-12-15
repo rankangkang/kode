@@ -2,10 +2,11 @@ import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } fr
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { replaceMobileSidebar } from "../../hooks/useMobilePanelBack";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -76,8 +77,10 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         <SidebarTrigger
           variant={backdropVariant ? "media-navigation" : "ghost"}
           className="relative top-auto translate-y-0"
-          aria-label={gt`Toggle main sidebar`}
-        />
+          aria-label={gt`Back`}
+        >
+          <ArrowLeftIcon />
+        </SidebarTrigger>
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
@@ -229,6 +232,7 @@ function SidebarUtilityItem({
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
+  const router = useRouter();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -240,36 +244,30 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
+    const replace = replaceMobileSidebar(router.history);
+    if (isMobile) setOpenMobile(false);
+    return { replace };
   };
   const handlePullRequestsClick = () => {
-    closeMobileSidebar();
     void navigate({
+      ...closeMobileSidebar(),
       to: "/pull-requests",
       search: readPullRequestListPreferences(),
     });
   };
   const handleIssuesClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/issues", search: readIssueListPreferences() });
+    void navigate({ ...closeMobileSidebar(), to: "/issues", search: readIssueListPreferences() });
   };
   const handleSettingsClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/settings" });
+    void navigate({ ...closeMobileSidebar(), to: "/settings" });
   };
 
   const handleUsageClick = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    void navigate({ to: "/usage" });
+    void navigate({ ...closeMobileSidebar(), to: "/usage" });
   };
 
   const handleBackClick = () => {
-    closeMobileSidebar();
-    void navigateToMainApp();
+    void navigateToMainApp(closeMobileSidebar());
   };
 
   return (

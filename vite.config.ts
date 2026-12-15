@@ -19,7 +19,6 @@ const TEST_EXCLUDE = [
 // Directories whose tests belong to a package's own test config. desktop also
 // owns the kde-snap-shot tests through its `include`.
 const TEST_CONFIG_PACKAGES = [
-  "apps/connect-web",
   "apps/desktop",
   "apps/mobile",
   "apps/mobile-nitro",
@@ -556,7 +555,6 @@ export default defineConfig({
           "apps/web/**",
           "apps/mobile/**",
           "apps/mobile-nitro/**",
-          "apps/connect-web/**",
           "packages/client-browser/**",
           "packages/client-ui/**",
         ],
@@ -587,12 +585,7 @@ export default defineConfig({
         rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
-        files: [
-          "apps/web/src/**",
-          "apps/mobile/src/**",
-          "apps/desktop/src/**",
-          "apps/connect-web/src/**",
-        ],
+        files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
         // Users still pick their own project icon from the full Lucide set.
         excludeFiles: ["apps/web/src/projectIconOptions.ts"],
         rules: { "t3code/no-sparkles-icon": "error" },
@@ -860,7 +853,6 @@ export default defineConfig({
           "apps/web/src/**",
           "apps/mobile/src/**",
           "apps/mobile-nitro/src/**",
-          "apps/connect-web/src/**",
           "packages/client-browser/src/**",
           "packages/client-runtime/src/**",
         ],

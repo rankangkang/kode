@@ -2,10 +2,11 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Navigate, redirect, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { isConnectServerBuild, legacyConnectLocation } from "../cloud/connectServer";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
@@ -37,7 +38,13 @@ function ChatIndexRouteView() {
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
-    if (environments.length === 0) return <HostedEmptyState />;
+    if (environments.length === 0) {
+      return isConnectServerBuild ? (
+        <Navigate to="/connect-services" state={{ resumeConnect: true }} replace />
+      ) : (
+        <HostedEmptyState />
+      );
+    }
   }
 
   return <IndexDraftLanding />;
@@ -154,5 +161,15 @@ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 export const Route = createFileRoute("/_chat/")({
+  beforeLoad: ({ location }) => {
+    if (!isConnectServerBuild) return;
+    if (location.hash === "install") {
+      throw redirect({ href: "/onboarding#install", reloadDocument: true, replace: true });
+    }
+    const legacy = legacyConnectLocation(location.hash);
+    if (legacy) {
+      throw redirect({ to: "/connect-services", state: { resumeConnect: legacy }, replace: true });
+    }
+  },
   component: ChatIndexRouteView,
 });

@@ -8,8 +8,15 @@ import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { connectManagement } from "../connection/connect";
 import { toastManager } from "../components/ui/toast";
+import {
+  isConnectServerBuild,
+  rememberConnectDestination,
+  takeConnectDestination,
+} from "./connectServer";
 
-const OWNER_KEY = "kode-connect:login-owner";
+const OWNER_KEY = isConnectServerBuild
+  ? "kode-connect-web:oauth-owner"
+  : "kode-connect:login-owner";
 const desktopPending = new Map<string, string>();
 
 export async function runConnectCommand<W, A, E>(
@@ -88,14 +95,19 @@ export async function signInConnect(instance: ConnectInstanceView) {
     }
     return;
   }
+  return signInBrowserConnect(instance.id);
+}
+
+export async function signInBrowserConnect(instanceId: string) {
   const redirectUri = connectRedirectUri();
   if (!window.isSecureContext)
     throw new Error(m(msg("Connect sign-in requires HTTPS or a trusted local address.")));
   const login = await runConnectCommand(connectManagement.beginLogin, {
-    instanceId: instance.id,
+    instanceId,
     ownerId: tabOwner(),
     redirectUri,
   });
+  if (isConnectServerBuild) rememberConnectDestination(instanceId, login.state);
   window.location.assign(login.authorizationUrl);
 }
 
@@ -124,6 +136,8 @@ export function startKodeConnectAuthDelivery() {
     });
     return;
   }
+  const destination = isConnectServerBuild ? takeConnectDestination(callbackUrl) : null;
+  if (destination) window.history.replaceState(null, "", destination);
   void runConnectCommand(connectManagement.finishLogin, { ownerId, callbackUrl }).then(
     () => toastManager.add({ type: "success", title: m(msg("Connect signed in.")) }),
     () =>

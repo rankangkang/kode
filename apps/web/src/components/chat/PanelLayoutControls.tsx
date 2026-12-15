@@ -1,4 +1,5 @@
 import {
+  EllipsisIcon,
   PanelBottomIcon,
   SquareTerminalIcon,
   SquareMenuIcon,
@@ -17,6 +18,8 @@ import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import { ChatPanelPositionMenu, PANEL_POSITION_ICONS } from "./KodeChatPanelLayoutMenu";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
+import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Toggle } from "../ui/toggle";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
@@ -25,6 +28,7 @@ import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
 const THREAD_PANEL_HEADER_INSET_PX = 12;
 
 export interface PanelLayoutControlsProps {
+  compact?: boolean;
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
@@ -46,6 +50,7 @@ export interface PanelLayoutControlsProps {
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
+  compact = false,
   showThreadPanelControl = true,
   showTerminalControl = true,
   showRightPanelControl = true,
@@ -106,8 +111,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      {showThreadPanelControl ? threadPanelControl : null}
-      {showTerminalControl ? (
+      {!compact && showThreadPanelControl ? threadPanelControl : null}
+      {!compact && showTerminalControl ? (
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}
           label={
@@ -180,7 +185,23 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
-      {showRightPanelControl && chatPanelPosition !== undefined ? (
+      {compact ? (
+        <Menu>
+          <MenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={gt`More`} />}>
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem density="touch" onClick={onToggleThreadPanel}>
+              <SquareMenuIcon />
+              {gt`Thread details`}
+            </MenuItem>
+            <MenuItem density="touch" disabled={!terminalAvailable} onClick={onToggleTerminal}>
+              <SquareTerminalIcon />
+              {gt`Terminal`}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : showRightPanelControl && chatPanelPosition !== undefined ? (
         <ChatPanelPositionMenu position={chatPanelPosition} />
       ) : null}
     </div>
@@ -282,7 +303,7 @@ export function WorkspaceTitlebarControls(props: {
     <div
       ref={controlsRef}
       className={cn(
-        "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
+        "pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 max-md:z-40 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-workspace-titlebar-controls

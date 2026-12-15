@@ -292,7 +292,7 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : bottomPanelOpen ? "pr-44 sm:pr-40" : "pr-36 sm:pr-32",
+        rightPanelOpen ? "pr-10" : bottomPanelOpen ? "pr-40" : "pr-20 md:pr-32",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -302,7 +302,7 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className="shrink max-md:max-w-[30%]">
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={

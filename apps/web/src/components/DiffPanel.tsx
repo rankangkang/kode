@@ -68,6 +68,7 @@ import {
   useDiffPanelSessionStore,
   useDiffPanelStore,
 } from "../diffPanelStore";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
@@ -104,6 +105,7 @@ import { useClientSettings, updateClientSettings } from "../hooks/useSettings";
 import { formatRelativeTimeLabel, formatShortTimestamp } from "../timestampFormat";
 import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
 import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./DiffPanelShell";
+import { DiffToolbar, DiffToolbarAction } from "./diffs/DiffToolbar";
 import { useDiffWorkerPool, useDiffWorkerPoolReady } from "./DiffWorkerPoolProvider";
 import { DiffStatLabel } from "./chat/DiffStatLabel";
 import { AnnotatableCodeView, type AnnotatableCodeViewHandle } from "./diffs/AnnotatableCodeView";
@@ -289,16 +291,20 @@ export default function DiffPanel({
     timestampFormat: settings.timestampFormat,
     wordWrap: settings.wordWrap,
   }));
-  const diffLayout = settings.diffLayout;
+  const mobile = useMediaQuery("max-md");
+  const diffLayout = mobile ? "stacked" : settings.diffLayout;
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? settings.wordWrap;
   const diffIgnoreWhitespace =
     useDiffPanelSessionStore((state) => state.ignoreWhitespace) ?? settings.diffIgnoreWhitespace;
-  const [fileTreeOpen, setFileTreeOpen] = useLocalStorage(
+  const [desktopTreeOpen, setDesktopTreeOpen] = useLocalStorage(
     DIFF_FILE_TREE_STORAGE_KEY,
     true,
     Schema.Boolean,
   );
+  const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
+  const fileTreeOpen = mobile ? mobileTreeOpen : desktopTreeOpen;
+  const setFileTreeOpen = mobile ? setMobileTreeOpen : setDesktopTreeOpen;
   const [hideTestFiles, setHideTestFiles] = useHideTestFiles();
   const [baseRefQuery, setBaseRefQuery] = useState("");
   const [baseRefPickerOpen, setBaseRefPickerOpen] = useState(false);
@@ -1080,6 +1086,7 @@ export default function DiffPanel({
     );
     const file = renderableFileEntries[index];
     if (!file) return false;
+    if (mobile) setMobileTreeOpen(false);
     codeViewScroll.discard();
     updateCollapsedDiffFiles((current) => {
       const next = new Set(current);
@@ -1378,6 +1385,22 @@ export default function DiffPanel({
             : selectedGitScope === "branch"
               ? GitBranchIcon
               : FileDiffIcon;
+  const canCollapseFiles =
+    diffFileKeys.length > 0 || (isWorkingTreeSelection && activeWorkingTreeFileCount > 0);
+  const filesCollapsed = isWorkingTreeSelection
+    ? workingTreeCollapse.collapsed
+    : allDiffFilesCollapsed;
+  const collapseLabel = filesCollapsed ? gt`Expand all files` : gt`Collapse all files`;
+  const toggleAllFiles = () => {
+    if (isWorkingTreeSelection) {
+      setWorkingTreeCollapse((current) => ({
+        version: current.version + 1,
+        collapsed: !current.collapsed,
+      }));
+    } else {
+      toggleDiffFileCollapse();
+    }
+  };
   const headerRow = (
     <>
       <div className="@container/diff-refs flex min-w-0 flex-1 items-center gap-3 [-webkit-app-region:no-drag]">
@@ -1878,7 +1901,7 @@ export default function DiffPanel({
           headerCommitSha !== null && "gap-0",
         )}
       >
-        {headerStat ? (
+        {!mobile && headerStat && (
           <span className={cn("contents", narrowHeaderHidden)}>
             <DiffStatLabel
               additions={headerStat.additions}
@@ -1887,154 +1910,99 @@ export default function DiffPanel({
               layout="inline"
             />
           </span>
-        ) : null}
-        {isWorkingTreeSelection && !fileTreeOpen && workingTreeTotalCount > 0 ? (
-          <Button
-            type="button"
-            size="xs"
-            variant="default"
-            onClick={() => setWorkingTreeCommitRequest((value) => value + 1)}
-          >
-            {(stagedStat?.count ?? 0) > 0
-              ? gt`Commit (${{ count: stagedStat?.count ?? 0 }})`
-              : gt`Commit...`}
-          </Button>
-        ) : null}
-        {canRefreshGitDiff && (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label={isRefreshingDiff ? gt`Refreshing diff` : gt`Refresh diff`}
-                onClick={refreshDiffFromUserAction}
-              />
-            }
-            label={isRefreshingDiff ? gt`Refreshing diff…` : gt`Refresh diff`}
-          >
-            <RefreshIcon size="sm" refreshing={isRefreshingDiff} />
-          </SharedTooltipTrigger>
         )}
-        {(diffFileKeys.length > 0 ||
-          (isWorkingTreeSelection && activeWorkingTreeFileCount > 0)) && (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label={
-                  (isWorkingTreeSelection ? workingTreeCollapse.collapsed : allDiffFilesCollapsed)
-                    ? gt`Expand all files`
-                    : gt`Collapse all files`
-                }
-                onClick={() => {
-                  if (isWorkingTreeSelection) {
-                    setWorkingTreeCollapse((current) => ({
-                      version: current.version + 1,
-                      collapsed: !current.collapsed,
-                    }));
-                  } else {
-                    toggleDiffFileCollapse();
+        <DiffToolbar
+          mobile={mobile}
+          onCommit={
+            isWorkingTreeSelection && workingTreeTotalCount > 0 && (mobile || !fileTreeOpen)
+              ? () => setWorkingTreeCommitRequest((value) => value + 1)
+              : undefined
+          }
+          stagedCount={stagedStat?.count ?? 0}
+        >
+          {canRefreshGitDiff && (
+            <DiffToolbarAction
+              mobile={mobile}
+              label={isRefreshingDiff ? gt`Refreshing diff` : gt`Refresh diff`}
+              tooltip={isRefreshingDiff ? gt`Refreshing diff…` : gt`Refresh diff`}
+              onClick={refreshDiffFromUserAction}
+            >
+              <RefreshIcon size="sm" refreshing={isRefreshingDiff} />
+            </DiffToolbarAction>
+          )}
+          {canCollapseFiles && (
+            <DiffToolbarAction mobile={mobile} label={collapseLabel} onClick={toggleAllFiles}>
+              {filesCollapsed ? (
+                <ChevronsUpDownIcon className="size-3.5" />
+              ) : (
+                <ChevronsDownUpIcon className="size-3.5" />
+              )}
+            </DiffToolbarAction>
+          )}
+          {!mobile && (
+            <span className={cn("contents", narrowHeaderHidden)}>
+              <ToggleGroup
+                aria-label={gt`Diff layout`}
+                className="shrink-0"
+                variant="segmented"
+                value={[diffLayout]}
+                onValueChange={(value) => {
+                  const next = value[0];
+                  if (next === "stacked" || next === "split") {
+                    updateClientSettings({ diffLayout: next });
                   }
                 }}
-              />
-            }
-            label={
-              (isWorkingTreeSelection ? workingTreeCollapse.collapsed : allDiffFilesCollapsed)
-                ? gt`Expand all files`
-                : gt`Collapse all files`
+              >
+                <Toggle aria-label={gt`Stacked diff view`} value="stacked">
+                  <Rows3Icon className="size-3.5" />
+                </Toggle>
+                <Toggle aria-label={gt`Split diff view`} value="split">
+                  <Columns2Icon className="size-3.5" />
+                </Toggle>
+              </ToggleGroup>
+            </span>
+          )}
+          <DiffToolbarAction
+            mobile={mobile}
+            label={wordWrap ? gt`Disable diff line wrapping` : gt`Enable diff line wrapping`}
+            tooltip={wordWrap ? gt`Disable line wrapping` : gt`Enable line wrapping`}
+            pressed={wordWrap}
+            onClick={() => setWordWrapOverride(!wordWrap)}
+          >
+            <TextWrapIcon className="size-3.5" />
+          </DiffToolbarAction>
+          <DiffToolbarAction
+            mobile={mobile}
+            label={diffIgnoreWhitespace ? gt`Show whitespace changes` : gt`Hide whitespace changes`}
+            pressed={diffIgnoreWhitespace}
+            onClick={() =>
+              useDiffPanelSessionStore.getState().setIgnoreWhitespace(!diffIgnoreWhitespace)
             }
           >
-            {(isWorkingTreeSelection ? workingTreeCollapse.collapsed : allDiffFilesCollapsed) ? (
-              <ChevronsUpDownIcon className="size-3.5" />
-            ) : (
-              <ChevronsDownUpIcon className="size-3.5" />
-            )}
-          </SharedTooltipTrigger>
-        )}
-        <span className={cn("contents", narrowHeaderHidden)}>
-          <ToggleGroup
-            aria-label={gt`Diff layout`}
-            className="shrink-0"
-            variant="segmented"
-            value={[diffLayout]}
-            onValueChange={(value) => {
-              const next = value[0];
-              if (next === "stacked" || next === "split") {
-                updateClientSettings({ diffLayout: next });
+            <PilcrowIcon className="size-3.5" />
+          </DiffToolbarAction>
+          {testFileCount > 0 && (
+            <DiffToolbarAction
+              mobile={mobile}
+              label={mobile && hideTestFiles ? gt`Show test files` : gt`Hide test files`}
+              tooltip={
+                hideTestFiles
+                  ? gt`${plural(
+                      { count: testFileCount },
+                      {
+                        one: part`Show ${{ count: testFileCount }} hidden test file`,
+                        other: part`Show ${{ count: testFileCount }} hidden test files`,
+                      },
+                    )}`
+                  : gt`Hide test files`
               }
-            }}
-          >
-            <Toggle aria-label={gt`Stacked diff view`} value="stacked">
-              <Rows3Icon className="size-3.5" />
-            </Toggle>
-            <Toggle aria-label={gt`Split diff view`} value="split">
-              <Columns2Icon className="size-3.5" />
-            </Toggle>
-          </ToggleGroup>
-        </span>
-        <SharedTooltipTrigger
-          render={
-            <Toggle
-              aria-label={wordWrap ? gt`Disable diff line wrapping` : gt`Enable diff line wrapping`}
-              variant="ghost"
-              size="sm"
-              pressed={wordWrap}
-              onPressedChange={(pressed) => {
-                setWordWrapOverride(Boolean(pressed));
-              }}
-            />
-          }
-          label={wordWrap ? gt`Disable line wrapping` : gt`Enable line wrapping`}
-        >
-          <TextWrapIcon className="size-3.5" />
-        </SharedTooltipTrigger>
-        <SharedTooltipTrigger
-          render={
-            <Toggle
-              aria-label={
-                diffIgnoreWhitespace ? gt`Show whitespace changes` : gt`Hide whitespace changes`
-              }
-              variant="ghost"
-              size="sm"
-              pressed={diffIgnoreWhitespace}
-              onPressedChange={(pressed) => {
-                useDiffPanelSessionStore.getState().setIgnoreWhitespace(Boolean(pressed));
-              }}
-            />
-          }
-          label={diffIgnoreWhitespace ? gt`Show whitespace changes` : gt`Hide whitespace changes`}
-        >
-          <PilcrowIcon className="size-3.5" />
-        </SharedTooltipTrigger>
-        {testFileCount > 0 && (
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={gt`Hide test files`}
-                variant="ghost"
-                size="sm"
-                pressed={hideTestFiles}
-                onPressedChange={(pressed) => setHideTestFiles(Boolean(pressed))}
-              />
-            }
-            label={
-              hideTestFiles
-                ? gt`${plural(
-                    { count: testFileCount },
-                    {
-                      one: part`Show ${{ count: testFileCount }} hidden test file`,
-                      other: part`Show ${{ count: testFileCount }} hidden test files`,
-                    },
-                  )}`
-                : gt`Hide test files`
-            }
-          >
-            <FlaskConicalOffIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        )}
+              pressed={hideTestFiles}
+              onClick={() => setHideTestFiles(!hideTestFiles)}
+            >
+              <FlaskConicalOffIcon className="size-3.5" />
+            </DiffToolbarAction>
+          )}
+        </DiffToolbar>
         {(diffFileKeys.length > 0 || isWorkingTreeSelection) && (
           <SharedTooltipTrigger
             render={
@@ -2093,6 +2061,7 @@ export default function DiffPanel({
           layout={diffLayout}
           wordWrap={wordWrap}
           treeOpen={fileTreeOpen}
+          onCloseMobileTree={mobile ? () => setMobileTreeOpen(false) : undefined}
           hideTestFiles={hideTestFiles}
           defaultCollapsed={settings.diffFilesCollapsed}
           collapseAllRequest={workingTreeCollapse}
@@ -2175,9 +2144,12 @@ export default function DiffPanel({
             ) : (lazySource || renderablePatch?.kind === "files") && !workerPoolReady ? (
               <DiffPanelLoadingState label={selectedPatchLoadingLabel} />
             ) : lazySource || renderablePatch?.kind === "files" ? (
-              <div className="flex min-h-0 flex-1 overflow-hidden">
+              <div className="relative flex min-h-0 flex-1 overflow-hidden">
                 <div
-                  className="min-h-0 min-w-0 flex-1"
+                  className={cn(
+                    "min-h-0 min-w-0 flex-1",
+                    mobile && fileTreeOpen && "invisible absolute inset-0",
+                  )}
                   aria-keyshortcuts="Space Shift+Space"
                   onWheelCapture={codeViewReveal.cancel}
                   onTouchStartCapture={codeViewReveal.cancel}
@@ -2327,7 +2299,7 @@ export default function DiffPanel({
                 </div>
                 {fileTreeOpen ? (
                   <FileExplorerPane
-                    resizable
+                    resizable={!mobile}
                     storageKey="t3code:diff-file-tree-width"
                     defaultWidthFraction={0.4}
                     resizeLabel={gt`Resize Changes files`}
