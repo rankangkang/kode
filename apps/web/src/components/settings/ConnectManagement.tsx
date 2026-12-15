@@ -23,6 +23,7 @@ import {
   cancelConnectSignIn,
   connectRedirectUri,
   runConnectCommand,
+  signInBrowserConnect,
   signInConnect,
 } from "../../cloud/kodeConnectAuth";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
@@ -99,9 +100,11 @@ function instanceError(error: unknown, fallback: string) {
 
 export function ConnectManagement({
   standalone = false,
+  defaultService = null,
   onManageSavedConnection,
 }: {
   readonly standalone?: boolean;
+  readonly defaultService?: { readonly origin: string; readonly sameOrigin: boolean } | null;
   readonly onManageSavedConnection?: (environmentId: ConnectDirectoryView["environmentId"]) => void;
 } = {}) {
   const instances = useAtomValue(connectManagement.instances);
@@ -111,8 +114,22 @@ export function ConnectManagement({
   const [addAddress, setAddAddress] = useState<string | null>(null);
   const [hostReference, setHostReference] = useState<HostReference | null>(null);
   const hasPrivateService = instances.some((instance) => instance.providerId === "kode-connect");
+  const offerDefault =
+    defaultService?.sameOrigin &&
+    !hostReference &&
+    !instances.some((instance) => instance.serviceId === defaultService.origin);
   const addService = (
-    <Button size="sm" variant="outline" onClick={() => setAddAddress("")}>
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() =>
+        setAddAddress(
+          !hasPrivateService && defaultService && !defaultService.sameOrigin
+            ? defaultService.origin
+            : "",
+        )
+      }
+    >
       <PlusIcon aria-hidden />
       <T>Add private service</T>
     </Button>
@@ -129,8 +146,10 @@ export function ConnectManagement({
       <SettingsSection
         {...searchable("connect-services")}
         title={standalone ? gt`Services` : gt`Kode Connect`}
-        hideTitle={standalone && !hasPrivateService}
-        headerAction={available && hasPrivateService && !hostReference ? addService : null}
+        hideTitle={standalone && !hasPrivateService && !offerDefault}
+        headerAction={
+          available && (hasPrivateService || offerDefault) && !hostReference ? addService : null
+        }
       >
         {hostReference ? (
           <SettingsRow
@@ -159,6 +178,7 @@ export function ConnectManagement({
             }
           />
         ) : null}
+        {available && offerDefault ? <DefaultServiceSignIn origin={defaultService.origin} /> : null}
         {visibleInstances.map((instance) => (
           <ConnectInstanceRow
             key={instance.id}
@@ -173,7 +193,7 @@ export function ConnectManagement({
             description={gt`Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.`}
           />
         ) : null}
-        {!hasPrivateService && available && !hostReference ? (
+        {!hasPrivateService && available && !hostReference && !offerDefault ? (
           <SettingsRow
             title={<T>Kode Connect</T>}
             description={gt`Connect to your work computers through your organization’s private service.`}
@@ -192,6 +212,45 @@ export function ConnectManagement({
         />
       ) : null}
     </>
+  );
+}
+
+function DefaultServiceSignIn({ origin }: { readonly origin: string }) {
+  const gt = useGT();
+  const [busy, setBusy] = useState(false);
+  const signIn = async () => {
+    setBusy(true);
+    try {
+      const service = await runConnectCommand(connectManagement.discover, {
+        origin,
+        platform: "web",
+      });
+      const id = await runConnectCommand(connectManagement.add, {
+        name: new URL(origin).hostname,
+        service,
+        platform: "web",
+      });
+      await signInBrowserConnect(id);
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt`Connect service request failed`,
+        description: instanceError(error, gt`Check the service and sign in again.`),
+      });
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsRow
+      title={<T>Kode Connect</T>}
+      description={origin}
+      control={
+        <Button disabled={busy} onClick={() => void signIn()}>
+          {busy ? <Spinner /> : null}
+          <T>Sign in</T>
+        </Button>
+      }
+    />
   );
 }
 

@@ -8,6 +8,9 @@ import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-rou
 import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
+import { fitThreadToKeyboard } from "../hooks/useSoftwareKeyboardOpen";
+import { isConnectServerBuild } from "../cloud/connectServer";
+import { ConnectDraftRecovery } from "./ConnectDraftRecovery";
 import ChatView from "./ChatView";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
@@ -267,12 +270,21 @@ export function ThreadRouteView({
 
   return (
     <SidebarInset
+      ref={isConnectServerBuild && !background ? fitThreadToKeyboard : undefined}
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background}
     >
       <BackgroundThreadContext value={background}>
         <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
       </BackgroundThreadContext>
+      {isConnectServerBuild &&
+      !background &&
+      serverThreadRef &&
+      renderState === "ready" &&
+      view &&
+      !redirect ? (
+        <ConnectDraftRecovery threadRef={serverThreadRef} />
+      ) : null}
       {background ? null : redirect}
     </SidebarInset>
   );

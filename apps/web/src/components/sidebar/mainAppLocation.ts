@@ -1,5 +1,6 @@
 import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 
+import { isConnectServerBuild } from "../../cloud/connectServer";
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
@@ -26,6 +27,7 @@ export function isSidebarUtilityPage(pathname: string) {
 const SHELL_LESS_PATHS = new Set([
   "/pair",
   "/connect",
+  ...(isConnectServerBuild ? ["/connect-services"] : []),
   "/connect-agent",
   "/approve-agent",
   GUEST_PAGE_PATH,

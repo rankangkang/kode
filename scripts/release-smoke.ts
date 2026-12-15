@@ -15,7 +15,6 @@ const workspaceFiles = [
   "pnpm-workspace.yaml",
   "apps/server/package.json",
   "apps/desktop/package.json",
-  "apps/connect-web/package.json",
   "apps/web/package.json",
   "apps/mobile/package.json",
   "apps/mobile/modules/t3-highlights/package.json",

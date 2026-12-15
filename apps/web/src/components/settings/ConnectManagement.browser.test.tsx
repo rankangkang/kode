@@ -10,6 +10,7 @@ import "~/index.css";
 const { commands } = vi.hoisted(() => ({
   commands: {
     discover: vi.fn(),
+    signInBrowserConnect: vi.fn(),
     add: vi.fn(),
     select: vi.fn(),
     setEnabled: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock(import("../../connection/connect"), async (original) => {
 
 vi.mock(import("../../cloud/kodeConnectAuth"), async (original) => ({
   ...(await original()),
+  signInBrowserConnect: commands.signInBrowserConnect,
   runConnectCommand: ((command: (input: unknown) => unknown, input: unknown) =>
     Promise.resolve(command(input))) as never,
 }));
@@ -113,6 +115,28 @@ function fixtures(): ConnectInstanceView[] {
     };
   });
 }
+
+it("only registers the bundled service on explicit sign-in and uses the returned instance", async () => {
+  vi.clearAllMocks();
+  const origin = "https://bundled.example.test";
+  const service = { discovery: { serviceId: origin } };
+  commands.discover.mockResolvedValue(service);
+  commands.add.mockResolvedValue("new-instance");
+  await using _screen = await render(
+    <ConnectManagement standalone defaultService={{ origin, sameOrigin: true }} />,
+  );
+  await expect.element(page.getByText(origin)).toBeVisible();
+  expect(commands.discover).not.toHaveBeenCalled();
+  await userEvent.click(page.getByRole("button", { name: "Sign in", exact: true }));
+  expect(commands.discover).toHaveBeenCalledWith({ origin, platform: "web" });
+  expect(commands.add).toHaveBeenCalledWith({
+    name: "bundled.example.test",
+    service,
+    platform: "web",
+  });
+  expect(commands.signInBrowserConnect).toHaveBeenCalledWith("new-instance");
+  expect(commands.select).not.toHaveBeenCalled();
+});
 
 it("reviews a pasted service reference before adding it, with an optional name", async () => {
   vi.clearAllMocks();

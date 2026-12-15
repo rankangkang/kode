@@ -1,8 +1,10 @@
 import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
+import { connectStorageNamespace, isConnectServerBuild } from "./cloud/connectServer";
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 
-const CLIENT_SETTINGS_STORAGE_KEY = "t3code:client-settings:v1";
+const CLIENT_SETTINGS_STORAGE_KEY = `${connectStorageNamespace}:client-settings:v1`;
 
 function hasWindow(): boolean {
   return typeof window !== "undefined";
@@ -13,7 +15,11 @@ export function readBrowserClientSettings(): ClientSettings | null {
     return null;
   }
 
-  return getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+  const stored = getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+  // The original Connect site followed the browser language without persisting a preference.
+  return (
+    stored ?? (isConnectServerBuild ? { ...DEFAULT_CLIENT_SETTINGS, language: "system" } : null)
+  );
 }
 
 export function writeBrowserClientSettings(settings: ClientSettings): void {

@@ -168,13 +168,15 @@ export function HostedPairingRouteSurface() {
   const [status, setStatus] = useState<"confirm" | "pairing" | "paired" | "error">(
     origin ? "confirm" : "error",
   );
-  const [message, setMessage] = useState(() =>
-    origin
-      ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
+  const resolve = useMessages();
+  const [message, setMessage] = useState<string | null>(null);
+  const description =
+    message ??
+    (origin
+      ? resolve(msg("This link adds a backend to this browser. Continue only if you trust it."))
       : request
-        ? m(msg("This pairing link has an invalid backend host."))
-        : m(msg("This pairing link is missing its backend host or token.")),
-  );
+        ? resolve(msg("This pairing link has an invalid backend host."))
+        : resolve(msg("This pairing link is missing its backend host or token.")));
   const [canRetry, setCanRetry] = useState(false);
   // Nothing is sent to the link's host until the user confirms.
   // The token stays in the URL until then: the root route picks this page from it.
@@ -237,7 +239,7 @@ export function HostedPairingRouteSurface() {
                 ? gt`Add this backend?`
                 : gt`Pairing backend`
         }
-        description={message}
+        description={description}
       />
 
       {request ? (

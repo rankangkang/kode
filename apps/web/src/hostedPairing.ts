@@ -1,6 +1,7 @@
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import { isConnectServerBuild } from "./cloud/connectServer";
 
 export interface HostedPairingRequest {
   readonly host: string;
@@ -11,6 +12,7 @@ export interface HostedPairingRequest {
 export type HostedAppChannel = "latest" | "nightly";
 
 export function configuredHostedAppUrl(): string {
+  if (isConnectServerBuild) return window.location.origin;
   return import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
 }
 
@@ -32,6 +34,7 @@ function originFromUrl(value: string): string | null {
 }
 
 export function isHostedStaticApp(url?: URL): boolean {
+  if (isConnectServerBuild) return true;
   if (configuredBackendUrl()) {
     return false;
   }
