@@ -1,10 +1,10 @@
 # Remote access
 
-Drive T3 Code from your phone, browser (`app.t3.codes`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
+Keep Kode running on the computer where your agents work. To connect from another device, use your [organization’s Kode Connect service](#kode-connect-v1-experimental) or [pair directly on a private network](#pair-over-a-lan-or-private-network). For an SSH host, add it from Kode Desktop and select it in **Settings → Sharing & access**.
 
-## T3 Connect (recommended)
+## T3 Connect (optional)
 
-T3 Connect links your host to your other devices without router port-forwarding.
+The following T3 Connect instructions require a build with the official integration enabled. Standard Kode releases leave it disabled.
 
 - **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **T3 Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `kode up` (or `kode connect` / `kode up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `kode status [--json]`.
@@ -49,12 +49,12 @@ The service administrator must register each platform's public OAuth client and 
 For a running CLI host:
 
 ```sh
-t3 connect discover-v1 --service https://connect.example.com
-t3 connect link-v1 --service https://connect.example.com --service-key <confirmed-key-id> --label "My host"
-t3 connect status-v1
-t3 connect unlink-v1
-t3 connect unlink-v1 --remote
+kode connect discover-v1 --service https://connect.example.com
+kode connect link-v1 --service https://connect.example.com --service-key <confirmed-key-id> --label "My host"
+kode connect status-v1
 ```
+
+To stop sharing, run `kode connect unlink-v1`. If the service was offline, use `kode connect unlink-v1 --remote` once it is reachable to reconcile the directory.
 
 This example uses `host-tunnel-v1`. For a service without host tunnels, add `--endpoint https://host.example.com` to `link-v1`.
 

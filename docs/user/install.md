@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/rankangkang/kode/main/scripts/insta
 irm https://raw.githubusercontent.com/rankangkang/kode/main/scripts/install.ps1 | iex
 ```
 
-Set `T3CODE_VERSION=<ver>` to pin a published Kode release. Environment variable names retain their compatibility spelling. The default Kode home is `~/.kode`.
+The installer currently defaults to Kode `0.1.16-nightly.20261213.14`, a pre-release build. Set `T3CODE_CHANNEL=nightly` to follow the latest nightly at install time. An explicit `T3CODE_CHANNEL=stable` requires a stable release. Set `T3CODE_VERSION=<ver>` to override the channel and install an exact version. Environment variable names retain their compatibility spelling. The default Kode home is `~/.kode`.
 
 | Task                          | Command                                                                   |
 | ----------------------------- | ------------------------------------------------------------------------- |
