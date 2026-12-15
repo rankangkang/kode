@@ -156,7 +156,7 @@ export function WelcomeIntro({ children }: { children: ReactNode }) {
     Math.min(
       window.width - insets.left - insets.right,
       600,
-      (Math.max(140, availableHeight - 322) * 640) / 380,
+      (Math.max(140, availableHeight - 396) * 640) / 380,
     ),
   );
   const reduced = useReducedMotion();

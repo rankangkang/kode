@@ -340,26 +340,25 @@ function ConnectActions({
   );
 }
 
-export function ConnectManagement() {
+export function ConnectManagement({ kodeOnly = false }: { readonly kodeOnly?: boolean }) {
   const gt = useGT();
   const navigation = useNavigation();
   const instances = useAtomValue(connectManagement.instances);
   const available = useAtomValue(connectManagement.managementAvailable);
   const hostReference = useAtomValue(connectHostReferenceAtom);
   const setHostReference = useAtomSet(connectHostReferenceAtom);
-  const visibleInstances = hostReference
-    ? instances.filter(
-        (instance) =>
-          instance.providerId === "kode-connect" && instance.serviceId === hostReference.origin,
-      )
-    : instances;
+  const visibleInstances = instances.filter((instance) =>
+    hostReference
+      ? instance.providerId === "kode-connect" && instance.serviceId === hostReference.origin
+      : !kodeOnly || instance.providerId === "kode-connect",
+  );
   const openAdd = (initialAddress = "") =>
     navigation.dispatch(StackActions.push("SettingsConnectServiceNew", { initialAddress }));
 
   return (
     <SettingsSection
       footer={
-        available && instances.length === 0 && !hostReference
+        available && visibleInstances.length === 0 && !hostReference
           ? gt`Add a Connect service to discover and use your own environments. Independent pairing does not require Connect.`
           : undefined
       }

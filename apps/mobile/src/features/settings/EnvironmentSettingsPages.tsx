@@ -1,3 +1,4 @@
+import type { StaticScreenProps } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
@@ -36,7 +37,10 @@ function SettingsPage({
   );
 }
 
-export function SettingsConnectServicesScreen() {
+export function SettingsConnectServicesScreen({
+  route,
+}: StaticScreenProps<{ readonly kodeOnly?: boolean } | undefined>) {
+  const kodeOnly = route.params?.kodeOnly === true;
   const gt = useGT();
   const officialEnabled = AsyncResult.getOrElse(
     useAtomValue(connectManagement.officialEnabled),
@@ -50,9 +54,9 @@ export function SettingsConnectServicesScreen() {
     cloudEnvironments: null,
   });
   return (
-    <SettingsPage title={gt`Connect services`}>
-      <ConnectManagement />
-      {officialEnabled && !hostReference ? (
+    <SettingsPage title={kodeOnly ? gt`Kode Connect` : gt`Connect services`}>
+      <ConnectManagement kodeOnly={kodeOnly} />
+      {!kodeOnly && officialEnabled && !hostReference ? (
         <CloudEnvironmentRows
           connectedCloudEnvironments={connectedCloudEnvironments}
           onSetEnvironmentEnabled={onSetEnvironmentEnabled}

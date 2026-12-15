@@ -454,3 +454,32 @@ it("distinguishes a signed-in account without environment access from an empty a
     screen.dispose();
   }
 });
+
+it("keeps official accounts out of the Kode Connect welcome path", async () => {
+  const screen = mount(<ConnectManagement kodeOnly />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    const service = screen.registry.get(instances)[0]!;
+    await act(async () =>
+      screen.registry.set(instances, [
+        service,
+        {
+          ...service,
+          id: "official",
+          providerId: "t3",
+          name: "Official account",
+          environments: [],
+        },
+      ]),
+    );
+    expect(screen.container.textContent).toContain("Example Connect");
+    expect(screen.container.textContent).not.toContain("Official account");
+    expect(screen.container.textContent).toContain("Add private service");
+    screen.render(<ConnectManagement />);
+    expect(screen.container.textContent).toContain("Official account");
+  } finally {
+    screen.dispose();
+  }
+});

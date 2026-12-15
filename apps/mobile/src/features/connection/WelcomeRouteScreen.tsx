@@ -4,10 +4,11 @@ import { useIsFocused, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useGT } from "gt-react-native";
 import { useEffect } from "react";
-import { Pressable, StatusBar, View } from "react-native";
+import { StatusBar, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { SymbolView } from "../../components/ui/AppSymbol";
+import { ListRow } from "../../components/ui/ListRow";
+import { ListSection } from "../../components/ui/ListSection";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { WelcomeIntro } from "../../components/ui/WelcomeIntro";
@@ -22,14 +23,12 @@ const palettes = {
     background: "#000000",
     foreground: "#ffffff",
     muted: "#aaa9b2",
-    underline: "#626168",
     statusBar: "light-content",
   },
   light: {
     background: "#ffffff",
     foreground: "#000000",
     muted: "#6c6b74",
-    underline: "#b4b3ba",
     statusBar: "dark-content",
   },
 } as const;
@@ -38,8 +37,6 @@ export function WelcomeRouteScreen() {
   const gt = useGT();
   const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   const insets = useSafeAreaInsets();
-  const signIn = gt`Sign in to ${{ product: "T3 Connect" }}`;
-  const pair = gt`Connect locally instead`;
   const focused = useIsFocused();
   const colors = palettes[useControlTheme().colorScheme];
   const { isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
@@ -103,45 +100,35 @@ export function WelcomeRouteScreen() {
             {gt`Welcome to ${{ product: "Kode" }}`}
           </Text>
           <Text
-            className="mt-3 max-w-[246px] text-center"
+            className="mt-2 text-center"
             style={{ fontSize: 17, lineHeight: 24, color: colors.muted }}
           >
-            {gt`Sign in once to connect to all your computers.`}
+            {gt`Choose how to connect to your computer.`}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={signIn}
-            onPress={() => navigation.navigate("SettingsAuth")}
-            className="mt-9 min-h-[54px] w-full flex-row items-center justify-center gap-2.5 rounded-[18px] px-4 py-3 active:opacity-75"
-            style={{ backgroundColor: colors.foreground }}
-          >
-            <Text
-              className="shrink text-center font-t3-bold"
-              style={{ fontSize: 17, color: colors.background }}
-            >
-              {signIn}
-            </Text>
-            <SymbolView
-              name="arrow.right"
-              size={17}
-              weight="semibold"
-              tintColor={colors.background}
-            />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={pair}
-            accessibilityHint={gt`Pair with a QR code or address`}
-            onPress={() => navigation.navigate("ConnectionsNew", { mode: "direct" })}
-            className="mt-1.5 min-h-[54px] w-full items-center justify-center px-4 py-3 active:opacity-70"
-          >
-            <Text
-              className="text-center underline"
-              style={{ fontSize: 15, color: colors.muted, textDecorationColor: colors.underline }}
-            >
-              {pair}
-            </Text>
-          </Pressable>
+          <View className="mt-6 w-full">
+            <ListSection>
+              <ListRow
+                icon="qrcode.viewfinder"
+                label={gt`Scan or pair manually`}
+                description={gt`Use your local network or Tailscale.`}
+                onPress={() => navigation.navigate("ConnectionsNew", { mode: "direct" })}
+              />
+              <View className="ms-13 border-t border-border-subtle" />
+              <ListRow
+                icon="cloud"
+                label="T3 Connect"
+                description={gt`Sign in with your T3 account.`}
+                onPress={() => navigation.navigate("SettingsAuth")}
+              />
+              <View className="ms-13 border-t border-border-subtle" />
+              <ListRow
+                icon="server.rack"
+                label={gt`Kode Connect`}
+                description={gt`Connect through a compatible service.`}
+                onPress={() => navigation.navigate("SettingsConnectServices", { kodeOnly: true })}
+              />
+            </ListSection>
+          </View>
         </WelcomeIntro>
       </ScreenScrollView>
     </View>
