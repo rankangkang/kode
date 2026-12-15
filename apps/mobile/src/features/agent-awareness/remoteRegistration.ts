@@ -215,6 +215,7 @@ export function setAgentAwarenessRelayTokenProvider(
       clearAndroidAgentNotifications();
     }
     if (provider) {
+      setRegistrationStatus("pending", false);
       publishWidget({ kind: "loading" });
     }
     androidDeviceReplayedAt = null;
@@ -890,7 +891,7 @@ export function refreshAgentAwarenessRegistration(): Effect.Effect<
 > {
   return Effect.suspend(() => {
     const generation = deviceRegistrationGeneration;
-    return registerDevice(undefined, generation).pipe(
+    const refresh = registerDevice(undefined, generation).pipe(
       Effect.catch((error) =>
         Effect.sync(() => {
           if (generation === deviceRegistrationGeneration && registrationStatus !== "registered") {
@@ -900,6 +901,18 @@ export function refreshAgentAwarenessRegistration(): Effect.Effect<
         }),
       ),
     );
+    // The permission prompt can finish before APNs or the foreground registration does.
+    const needsRetry = () =>
+      Platform.OS === "ios" &&
+      generation === deviceRegistrationGeneration &&
+      relayTokenProvider !== null &&
+      !agentAwarenessNotificationsReady();
+    return Effect.gen(function* () {
+      yield* refresh;
+      if (!needsRetry()) return;
+      yield* Effect.sleep("1 second");
+      if (needsRetry()) yield* refresh;
+    });
   });
 }
 

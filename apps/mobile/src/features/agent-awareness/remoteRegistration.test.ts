@@ -10,6 +10,7 @@ import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 
@@ -563,6 +564,41 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
     }).pipe(Effect.provide(layerRelayTest));
   });
+
+  it.effect(
+    "retries a missing APNs token after permission is granted before reporting readiness",
+    () => {
+      stubRelayFetch();
+      Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test" } };
+      setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token"), "user-a");
+
+      return Effect.gen(function* () {
+        vi.mocked(Notifications.getPermissionsAsync).mockResolvedValueOnce({
+          granted: false,
+        } as Awaited<ReturnType<typeof Notifications.getPermissionsAsync>>);
+        yield* runBackgroundOperations();
+        expect(agentAwarenessNotificationsReady()).toBe(false);
+
+        vi.mocked(Notifications.getDevicePushTokenAsync).mockRejectedValueOnce(
+          new Error("not ready"),
+        );
+        const saved = Promise.withResolvers<void>();
+        vi.mocked(saveAgentAwarenessRegistrationRecord).mockImplementationOnce(async () => {
+          saved.resolve();
+        });
+        const refresh = yield* Effect.forkChild(refreshAgentAwarenessRegistration());
+        yield* Effect.promise(() => saved.promise);
+        yield* TestClock.adjust("2 seconds");
+        yield* Fiber.join(refresh);
+        expect(agentAwarenessNotificationsReady()).toBe(true);
+
+        setAgentAwarenessRelayTokenProvider(() => Promise.resolve("other-token"), "user-b");
+        expect(agentAwarenessNotificationsReady()).toBe(false);
+        yield* runBackgroundOperations();
+        expect(agentAwarenessNotificationsReady()).toBe(true);
+      }).pipe(Effect.provide(layerRelayTest));
+    },
+  );
 
   it.effect("keeps a registered status when a later refresh fails", () => {
     stubRelayFetch();
