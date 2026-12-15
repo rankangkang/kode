@@ -158,7 +158,7 @@ export function ConnectServiceAddScreen({
   };
 
   return (
-    <SettingsScreen title={gt`Add Connect service`}>
+    <SettingsScreen title={gt`Add private service`}>
       <ScreenScrollView
         nestedScrollEnabled
         contentInsetAdjustmentBehavior="automatic"

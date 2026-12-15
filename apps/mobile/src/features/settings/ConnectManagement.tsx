@@ -139,13 +139,13 @@ function ConnectActions({
       <ListRowLayout
         icon="cloud"
         label={instance.name}
-        description={instance.serviceId}
+        description={official ? undefined : instance.serviceId}
         meta={
           <View className="flex-row items-center gap-1">
             <ConnectionStatusDot state={state} pulse={false} size={7} />
             <Text textRole="footnote" className="flex-1 text-foreground-muted">
               {status}
-              {instance.account ? ` · ${instance.account.subject}` : ""}
+              {!official && instance.account ? ` · ${instance.account.subject}` : ""}
             </Text>
           </View>
         }
@@ -203,10 +203,12 @@ function ConnectActions({
         </Text>
       ) : null}
       {official ? (
-        hasCloudPublicConfig() ? (
+        hasCloudPublicConfig() && (instance.enabled || instance.account) ? (
           <ListRow
             icon="person.crop.circle"
-            label={gt`Manage account`}
+            label={
+              instance.account ? gt`Manage account` : gt`Sign in to ${{ product: "T3 Connect" }}`
+            }
             onPress={() => navigation.navigate("SettingsAuth")}
           />
         ) : null
@@ -366,7 +368,7 @@ export function ConnectManagement() {
           label={gt`Secure Connect storage unavailable`}
           description={gt`Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.`}
         />
-      ) : (
+      ) : hostReference && visibleInstances.length > 0 ? null : (
         <View
           className={
             visibleInstances.length > 0 || hostReference
@@ -374,7 +376,7 @@ export function ConnectManagement() {
               : undefined
           }
         >
-          {hostReference && visibleInstances.length === 0 ? (
+          {hostReference ? (
             <ListRow
               icon="plus"
               label={gt`Add this service first`}
@@ -382,7 +384,12 @@ export function ConnectManagement() {
               onPress={() => openAdd(hostReference.origin)}
             />
           ) : (
-            <ListRow icon="plus" label={gt`Add Connect service`} onPress={() => openAdd()} />
+            <ListRow
+              icon="plus"
+              label={gt`Add private service`}
+              description={gt`Scan or paste a private Connect service address or host reference.`}
+              onPress={() => openAdd()}
+            />
           )}
         </View>
       )}

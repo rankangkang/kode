@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { type KodeConnectDevicePolicy, KodeConnectEndpoint } from "@t3tools/contracts/kode-connect";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
@@ -22,6 +23,7 @@ import { SettingsSection } from "./components/SettingsSection";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 
+const KODE_CONNECT_NAME = "Kode Connect";
 const isKodeConnectEndpoint = Schema.is(KodeConnectEndpoint);
 
 function normalizeHostEndpoint(raw: string) {
@@ -75,6 +77,7 @@ export function ConnectHostSettings({
   config: Pick<ServerConfig, "settings" | "managedPolicy">;
 }) {
   const gt = useGT();
+  const navigation = useNavigation();
   const atom = connectHost.status({ environmentId, input: undefined });
   const status = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
@@ -162,8 +165,36 @@ export function ConnectHostSettings({
     setReviewed(null);
     refresh();
   };
+  const canBind =
+    state &&
+    (!link || link.state === "revoked") &&
+    !state.officialBound &&
+    state.connectAllowed !== false &&
+    canWrite &&
+    canConfigure;
+  const servicePrompt =
+    signedIn.length > 0
+      ? gt`None of your signed-in services can share hosts.`
+      : gt`Sign in to a private service to share this host.`;
+  const openServices = (
+    <Button
+      size="compact"
+      label={gt`Open Connect settings`}
+      onPress={() => navigation.dispatch(StackActions.push("SettingsConnectServices"))}
+    />
+  );
+  if (canBind && !link && instances.length === 0) {
+    return (
+      <SettingsSection title={KODE_CONNECT_NAME}>
+        <View className="gap-3 px-4 py-3">
+          <Text className="text-sm text-foreground-muted">{servicePrompt}</Text>
+          {openServices}
+        </View>
+      </SettingsSection>
+    );
+  }
   return (
-    <SettingsSection title={gt`Kode Connect V1 host binding`}>
+    <SettingsSection title={KODE_CONNECT_NAME}>
       <View className="gap-3 px-4 py-3">
         <Text className="text-sm text-foreground-muted">
           {state?.officialBound
@@ -225,18 +256,13 @@ export function ConnectHostSettings({
                 ) : null}
               </View>
             ) : null}
-            {canWrite &&
-            canConfigure &&
-            state.connectAllowed !== false &&
-            !state.officialBound &&
-            (!link || link.state === "revoked") ? (
+            {canBind ? (
               <>
                 {instances.length === 0 ? (
-                  <Text className="text-sm text-foreground-muted">
-                    {signedIn.length > 0
-                      ? gt`None of your signed-in services can share hosts.`
-                      : gt`Sign in to a Connect service in Environments first.`}
-                  </Text>
+                  <>
+                    <Text className="text-sm text-foreground-muted">{servicePrompt}</Text>
+                    {openServices}
+                  </>
                 ) : (
                   <View className="flex-row flex-wrap gap-2">
                     {instances.map((instance) => (

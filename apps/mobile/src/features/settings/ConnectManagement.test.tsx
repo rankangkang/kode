@@ -311,7 +311,7 @@ it("opens the dedicated add-service page from the service list", async () => {
     expect(harness.navigate).toHaveBeenCalledWith("SettingsEnvironmentDetail", {
       environmentId: "host-1",
     });
-    await screen.click("Add Connect service");
+    await screen.click("Add private service");
     expect(harness.dispatch).toHaveBeenCalledWith({
       name: "SettingsConnectServiceNew",
       params: { initialAddress: "" },
