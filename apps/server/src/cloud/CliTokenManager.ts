@@ -26,7 +26,10 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
-import { buildConnectAuthorizeRequestUrl } from "@t3tools/shared/connectAuth";
+import {
+  buildConnectAuthorizeRequestUrl,
+  readConnectLoopbackResponse,
+} from "@t3tools/shared/connectAuth";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
@@ -517,20 +520,35 @@ export const make = Effect.gen(function* () {
     const metadata = yield* cloudCliOAuthConfig;
     const hostedAppUrl = yield* hostedAppUrlConfig;
     const { verifier, challenge, state } = yield* makePkceRequest;
-    const callback = yield* Deferred.make<string>();
+    const redirect = new URL(metadata.redirectUri);
+    const callback = yield* Deferred.make<
+      string,
+      CloudCliAuthorizationDeniedError | CloudCliAuthorizationError
+    >();
     const layerCallbackRoute = HttpRouter.add(
       "GET",
       "/callback",
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const url = new URL(request.originalUrl, metadata.redirectUri);
-        const code = url.searchParams.get("code");
-        if (url.searchParams.get("state") !== state || !code) {
+        const url = new URL(request.originalUrl, redirect);
+        const reply = readConnectLoopbackResponse(url.searchParams, state);
+        if (request.headers.host !== redirect.host || url.origin !== redirect.origin || !reply) {
           return HttpServerResponse.text("Invalid T3 Connect authorization callback.", {
             status: 400,
           });
         }
-        yield* Deferred.succeed(callback, code);
+        if (reply.type === "error") {
+          yield* Deferred.fail(
+            callback,
+            reply.denied
+              ? new CloudCliAuthorizationDeniedError()
+              : new CloudCliAuthorizationError({ cause: "OAuth authorization failed" }),
+          );
+          return HttpServerResponse.text(
+            "T3 Connect authorization failed. Return to the terminal and retry with a new login link.",
+          );
+        }
+        yield* Deferred.succeed(callback, reply.code);
         return HttpServerResponse.html(renderLoopbackAuthorizationCompleteHtml());
       }),
     );

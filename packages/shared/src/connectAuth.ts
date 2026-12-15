@@ -57,6 +57,20 @@ export function connectLoopbackRedirectUri(port: number): string {
   return `http://127.0.0.1:${port}${CONNECT_LOOPBACK_CALLBACK_PATH}`;
 }
 
+/** Only an unambiguous response to this attempt may finish a CLI login. */
+export function readConnectLoopbackResponse(params: URLSearchParams, state: string) {
+  if (params.getAll("state").length !== 1 || params.get("state") !== state) return null;
+  const codes = params.getAll("code");
+  const errors = params.getAll("error");
+  if (codes.length === 1 && codes[0] && errors.length === 0) {
+    return { type: "code", code: codes[0] } as const;
+  }
+  if (errors.length === 1 && errors[0] && codes.length === 0) {
+    return { type: "error", denied: errors[0] === "access_denied" } as const;
+  }
+  return null;
+}
+
 export function buildConnectClerkAuthorizeUrl(input: {
   readonly authorizationEndpoint: string;
   readonly clientId: string;
