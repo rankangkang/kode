@@ -418,6 +418,6 @@ export const unlink = Effect.fn("cli.kodeConnect.unlink")(function* (
       (revocation) => revocation.target.kind === "binding" && revocation.status === "confirmed",
     )
       ? "Remote unlink confirmed."
-      : "Remote unlink pending. Local access remains revoked.",
+      : "The service revoked the binding and local access is disabled. The service is still waiting for the host to acknowledge revocation.",
   );
 }, Effect.scoped);
