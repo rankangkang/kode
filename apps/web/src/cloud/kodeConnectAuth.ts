@@ -8,7 +8,11 @@ import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { connectManagement } from "../connection/connect";
 import { toastManager } from "../components/ui/toast";
-import { isConnectServerBuild } from "./connectServer";
+import {
+  isConnectServerBuild,
+  rememberConnectDestination,
+  takeConnectDestination,
+} from "./connectServer";
 
 const OWNER_KEY = isConnectServerBuild
   ? "kode-connect-web:oauth-owner"
@@ -103,6 +107,7 @@ export async function signInBrowserConnect(instanceId: string) {
     ownerId: tabOwner(),
     redirectUri,
   });
+  if (isConnectServerBuild) rememberConnectDestination(instanceId, login.state);
   window.location.assign(login.authorizationUrl);
 }
 
@@ -131,6 +136,8 @@ export function startKodeConnectAuthDelivery() {
     });
     return;
   }
+  const destination = isConnectServerBuild ? takeConnectDestination(callbackUrl) : null;
+  if (destination) window.history.replaceState(null, "", destination);
   void runConnectCommand(connectManagement.finishLogin, { ownerId, callbackUrl }).then(
     () => toastManager.add({ type: "success", title: m(msg("Connect signed in.")) }),
     () =>

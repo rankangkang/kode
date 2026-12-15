@@ -26,7 +26,7 @@ The bundled website uses the same workspace as Kode Web. Open a project to start
 
 Use the same browser profile and HTTPS address to keep your saved services and device approval. An existing conversation link opens once its original service and computer reconnect. If you signed out, sign in again and select the computer.
 
-Keep the original tab open and reload it after the upgrade. Open the same conversation to review any unsent text saved in that tab. Choose **Restore prompt** to put it in an empty message box, or **Copy** if you already have a new draft. Nothing is sent automatically. Reattach files and check the model and permission mode before sending. The old client kept attachments only in memory, so save them before reloading.
+Keep the original tab open and reload it after the upgrade. Open the same conversation to review any unsent text saved in that tab. Choose **Restore prompt** to put it in an empty message box, or **Copy** if you already have a new draft. Choose **Dismiss** to stop seeing the reminder for that draft in this tab. Nothing is sent automatically. Reattach files and check the model and permission mode before sending. The old client kept attachments only in memory, so save them before reloading.
 
 ## Hosting
 

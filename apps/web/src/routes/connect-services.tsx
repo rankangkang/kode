@@ -37,10 +37,13 @@ function ConnectServicesPage() {
         entry.target._tag !== "KodeConnectConnectionTarget" || connection.phase === "connected",
     );
   const resume = useLocation({ select: (location) => location.state.resumeConnect });
-  const [interacted, setInteracted] = useState(false);
+  const [resumePaused, setResumePaused] = useState(false);
+  const pauseDefaultResume = () => {
+    if (resume === true) setResumePaused(true);
+  };
 
   // The catalog can be ready before Connect verifies and re-registers the saved hosts.
-  if (isConnectServerBuild && resume && !interacted) {
+  if (isConnectServerBuild && resume && !resumePaused) {
     const restored = environments.find(
       ({ entry, connection }) =>
         connection.phase === "connected" &&
@@ -70,10 +73,18 @@ function ConnectServicesPage() {
       />
       <div
         className="mt-5"
-        onPointerDownCapture={() => setInteracted(true)}
-        onKeyDownCapture={() => setInteracted(true)}
+        onPointerDownCapture={pauseDefaultResume}
+        onKeyDownCapture={pauseDefaultResume}
       >
-        <ConnectManagement standalone defaultService={defaultService} />
+        <ConnectManagement
+          standalone
+          defaultService={defaultService}
+          onSelectHost={(service, host) => {
+            if (resume && resume !== true) {
+              setResumePaused(resume.service !== service || resume.host !== host);
+            }
+          }}
+        />
       </div>
       {isConnectServerBuild &&
         environments.map(({ entry, environmentId, connection, label }) => {

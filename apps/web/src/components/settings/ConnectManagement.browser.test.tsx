@@ -4,7 +4,7 @@ import { SshConnectionProfile, SshConnectionTarget } from "@t3tools/client-runti
 import * as Option from "effect/Option";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import "~/index.css";
 
 const { commands } = vi.hoisted(() => ({
@@ -41,6 +41,14 @@ vi.mock(import("../../cloud/kodeConnectAuth"), async (original) => ({
     Promise.resolve(command(input))) as never,
 }));
 
+vi.mock(import("../../cloud/connectServer"), async (original) => ({
+  ...(await original()),
+  isConnectServerBuild: true,
+}));
+vi.mock("../../state/environments", { spy: true });
+
+import { useEnvironments } from "../../state/environments";
+import { Route } from "../../routes/connect-services";
 import { ConnectManagement } from "./ConnectManagement";
 
 function fixtures(): ConnectInstanceView[] {
@@ -115,6 +123,53 @@ function fixtures(): ConnectInstanceView[] {
     };
   });
 }
+
+it("resumes an old conversation after manually selecting the original host", async () => {
+  vi.clearAllMocks();
+  using _loader = vi.spyOn(Route, "useLoaderData").mockReturnValue(null);
+  const catalog = vi.mocked(useEnvironments);
+  using _reset = { [Symbol.dispose]: () => catalog.mockReset() };
+  const connect = (...services: string[]) => {
+    const environments = services.map((instanceId) => ({
+      environmentId: "example-host",
+      entry: {
+        target: {
+          _tag: "KodeConnectConnectionTarget",
+          source: { instanceId },
+          environmentId: "example-host",
+        },
+      },
+      connection: { phase: "connected" },
+    }));
+    catalog.mockReturnValue({ environments } as unknown as ReturnType<typeof useEnvironments>);
+  };
+  connect();
+  const Services = Route.options.component!;
+  await using screen = await render(<Services />, { router: "/connect-services" });
+  const router = screen.router!;
+  const resumeConnect = { service: "0", host: "example-host", thread: "thread-42" };
+  await act(() =>
+    router.navigate({ to: "/connect-services", state: { resumeConnect }, replace: true }),
+  );
+  const selectHost = (name: string) =>
+    userEvent.click(
+      page
+        .getByRole("region", { name })
+        .getByRole("button", { name: "Use this connection" })
+        .first(),
+    );
+  await selectHost("Service 1");
+  connect("0");
+  await screen.rerender(<Services />);
+  expect(router.state.location.pathname).toBe("/connect-services");
+  connect("1");
+  await screen.rerender(<Services />);
+  await selectHost("Service 0");
+  expect(router.state.location.pathname).toBe("/connect-services");
+  connect("0");
+  await screen.rerender(<Services />);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/example-host/thread-42"));
+});
 
 it("only registers the bundled service on explicit sign-in and uses the returned instance", async () => {
   vi.clearAllMocks();

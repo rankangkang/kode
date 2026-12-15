@@ -42,6 +42,46 @@ export function legacyConnectLocation(hash: string) {
   return { service, host, thread: thread && /^[a-zA-Z0-9_:-]+$/u.test(thread) ? thread : null };
 }
 
+const loginDestinationKey = "kode-connect-web:login-destination";
+
+const isConversationDestination = Schema.is(
+  Schema.Struct({
+    service: Schema.NonEmptyString,
+    host: Schema.NonEmptyString,
+    thread: Schema.NonEmptyString,
+  }),
+);
+
+export function rememberConnectDestination(instanceId: string, state: string) {
+  const resume: unknown = window.history.state?.resumeConnect;
+  if (!isConversationDestination(resume) || resume.service !== instanceId) return;
+  try {
+    sessionStorage.setItem(
+      loginDestinationKey,
+      new URLSearchParams({
+        state,
+        service: resume.service,
+        host: resume.host,
+        thread: resume.thread,
+      }).toString(),
+    );
+  } catch {
+    // A full tab store should not prevent sign-in.
+  }
+}
+
+export function takeConnectDestination(callbackUrl: string) {
+  const state = new URL(callbackUrl).searchParams.get("state");
+  if (!state) return null;
+  const saved = sessionStorage.getItem(loginDestinationKey);
+  if (!saved || new URLSearchParams(saved).get("state") !== state) return null;
+  sessionStorage.removeItem(loginDestinationKey);
+  const resume = legacyConnectLocation(saved);
+  if (!resume?.thread) return null;
+  const { service, host, thread } = resume;
+  return "/#" + new URLSearchParams({ service, host, thread });
+}
+
 const draftPrefix = "kode-connect-web:draft:";
 const decodeDraftKey = Schema.decodeSync(
   Schema.fromJsonString(

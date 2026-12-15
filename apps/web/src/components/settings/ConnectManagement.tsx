@@ -64,6 +64,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { readTextFromClipboard } from "../../hooks/useCopyToClipboard";
 
 type HostReference = Extract<KodeConnectReference, { kind: "host" }>;
+type HostSelection = (instanceId: string, environmentId: string) => void;
 
 function OfficialAccountButton() {
   const account = useT3ConnectAccountPage();
@@ -101,10 +102,12 @@ function instanceError(error: unknown, fallback: string) {
 export function ConnectManagement({
   standalone = false,
   defaultService = null,
+  onSelectHost,
   onManageSavedConnection,
 }: {
   readonly standalone?: boolean;
   readonly defaultService?: { readonly origin: string; readonly sameOrigin: boolean } | null;
+  readonly onSelectHost?: HostSelection;
   readonly onManageSavedConnection?: (environmentId: ConnectDirectoryView["environmentId"]) => void;
 } = {}) {
   const instances = useAtomValue(connectManagement.instances);
@@ -184,6 +187,7 @@ export function ConnectManagement({
             key={instance.id}
             instance={instance}
             environmentId={hostReference?.environmentId}
+            onSelectHost={onSelectHost}
             onManageSavedConnection={onManageSavedConnection}
           />
         ))}
@@ -446,10 +450,12 @@ function AddConnectServiceDialog({
 function ConnectInstanceRow({
   instance,
   environmentId,
+  onSelectHost,
   onManageSavedConnection,
 }: {
   readonly instance: ConnectInstanceView;
   readonly environmentId: string | undefined;
+  readonly onSelectHost: HostSelection | undefined;
   readonly onManageSavedConnection:
     | ((environmentId: ConnectDirectoryView["environmentId"]) => void)
     | undefined;
@@ -504,6 +510,7 @@ function ConnectInstanceRow({
   }
 
   function select(record: ConnectDirectoryView) {
+    onSelectHost?.(instance.id, record.environmentId);
     return run(() =>
       runConnectCommand(connectManagement.select, {
         providerId: "kode-connect",

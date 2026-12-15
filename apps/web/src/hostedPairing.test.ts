@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { legacyConnectLocation, loadDefaultService } from "./cloud/connectServer";
+import { createMemoryStorage } from "./lib/storage";
+import {
+  legacyConnectLocation,
+  loadDefaultService,
+  rememberConnectDestination,
+  takeConnectDestination,
+} from "./cloud/connectServer";
 import {
   buildHostedPairingUrl,
   hasHostedPairingRequest,
@@ -60,6 +66,19 @@ describe("hostedPairing", () => {
     });
     expect(legacyConnectLocation("host=mac&thread=thread%3Aproject%3A42")).toBeNull();
     expect(legacyConnectLocation("service=private&host=mac&thread=..")?.thread).toBeNull();
+  });
+
+  it("returns to an old conversation only for the matching service and login in this tab", () => {
+    const resumeConnect = { service: "private", host: "mac", thread: "thread:42" };
+    vi.stubGlobal("window", { history: { state: { resumeConnect } } });
+    vi.stubGlobal("sessionStorage", createMemoryStorage());
+    const callback = "https://connect.example.test/connect-callback?state=login&code=unused";
+    rememberConnectDestination("other", "login");
+    expect(takeConnectDestination(callback)).toBeNull();
+    rememberConnectDestination("private", "login");
+    expect(takeConnectDestination(callback.replace("login", "other"))).toBeNull();
+    expect(takeConnectDestination(callback)).toBe("/#service=private&host=mac&thread=thread%3A42");
+    expect(takeConnectDestination(callback)).toBeNull();
   });
 
   it("reads hosted pairing host and query token parameters", () => {

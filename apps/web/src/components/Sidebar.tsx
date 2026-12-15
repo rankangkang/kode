@@ -184,6 +184,7 @@ import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/thre
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import {
   buildThreadRouteParams,
+  isThreadRoutePathname,
   resolveActiveThreadRouteRef,
   resolveThreadRouteTarget,
 } from "../threadRoutes";
@@ -1601,6 +1602,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (isMobile) {
       setOpenMobile(false);
+      if (!state && isThreadRoutePathname(router.history.location.pathname, threadRef)) {
+        return Promise.resolve();
+      }
     }
     return router.navigate({
       to: "/$environmentId/$threadId",
@@ -1648,6 +1652,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     clearSelection();
     if (isMobile) {
       setOpenMobile(false);
+      if (routeDraftIdForRows === draftId) return;
     }
     void router.navigate({
       to: "/draft/$draftId",

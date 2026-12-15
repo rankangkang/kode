@@ -10,7 +10,6 @@ import { Button } from "./ui/button";
 import {
   Dialog,
   DialogAction,
-  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -78,16 +77,20 @@ function DraftDialog({
     composerDraftHasUserContent(store.getComposerDraft(threadRef)),
   );
 
-  function restore() {
-    const store = useComposerDraftStore.getState();
-    if (composerDraftHasUserContent(store.getComposerDraft(threadRef))) return;
-    store.setPrompt(threadRef, draft.text);
+  function dismiss() {
     try {
       sessionStorage.setItem(draft.marker, "1");
     } catch {
       // The original stays available on a later visit.
     }
     setOpen(false);
+  }
+
+  function restore() {
+    const store = useComposerDraftStore.getState();
+    if (composerDraftHasUserContent(store.getComposerDraft(threadRef))) return;
+    store.setPrompt(threadRef, draft.text);
+    dismiss();
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -107,9 +110,9 @@ function DraftDialog({
           <Button variant="outline" onClick={() => copyToClipboard(draft.text)}>
             {isCopied ? <T>Copied</T> : <T>Copy</T>}
           </Button>
-          <DialogClose render={<Button variant="outline" />}>
-            <T>Close</T>
-          </DialogClose>
+          <Button variant="outline" onClick={dismiss}>
+            <T>Dismiss</T>
+          </Button>
           <DialogAction disabled={occupied} onClick={restore}>
             {m(msg("Restore prompt"))}
           </DialogAction>

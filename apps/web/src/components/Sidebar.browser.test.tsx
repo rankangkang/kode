@@ -60,7 +60,8 @@ import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
-import { SidebarProvider } from "./ui/sidebar";
+import { SidebarProvider, useSidebar } from "./ui/sidebar";
+import { useMobilePanelBack } from "../hooks/useMobilePanelBack";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
@@ -651,8 +652,7 @@ describe("sidebar settle sweep", () => {
 });
 
 describe("sidebar thread click", () => {
-  // regression: #40715 macOS counts quick clicks on different rows, so the next row got detail 2 and was ignored
-  it("opens another thread when the click arrives with a double-click count", async () => {
+  function setupThreadRows() {
     const activeProject = project("active");
     const threads = [threadShell(activeProject.id, 0), threadShell(activeProject.id, 1)];
     const routeThreadRef: ScopedThreadRef = {
@@ -674,6 +674,46 @@ describe("sidebar thread click", () => {
       routeDraftId: null,
       routeThreadRef,
     });
+  }
+
+  function MobileSidebar() {
+    const { isMobile, openMobile, setOpenMobile } = useSidebar();
+    useMobilePanelBack(isMobile, "sidebar", openMobile, setOpenMobile);
+    return openMobile ? (
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    ) : (
+      <button type="button" onClick={() => setOpenMobile(true)}>
+        Show sidebar
+      </button>
+    );
+  }
+
+  it("returns to the previous thread in one step after reselecting the current mobile row", async () => {
+    const { innerWidth, innerHeight } = window;
+    await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
+    await page.viewport(390, 844);
+    setupThreadRows();
+    await using screen = await render(
+      <SidebarProvider>
+        <MobileSidebar />
+      </SidebarProvider>,
+      { router: "/local/thread-1" },
+    );
+    const router = screen.router!;
+    await act(() => router.navigate({ href: "/local/thread-0" }));
+    const show = screen.getByRole("button", { name: "Show sidebar" });
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(show);
+      await userEvent.click(screen.getByText("Thread 0", { exact: true }).first());
+      await expect.element(show).toBeVisible();
+    }
+    await act(() => router.history.back());
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/local/thread-1"));
+  });
+
+  // regression: #40715 macOS counts quick clicks on different rows, so the next row got detail 2 and was ignored
+  it("opens another thread when the click arrives with a double-click count", async () => {
+    setupThreadRows();
     await using screen = await render(
       <SidebarProvider>
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
