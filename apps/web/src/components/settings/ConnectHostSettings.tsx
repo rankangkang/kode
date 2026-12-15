@@ -1,4 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { kodeConnectTransportLabel } from "@t3tools/client-runtime/connection";
 import { errorI18nMessage, resolveMarkedText } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
@@ -286,6 +287,14 @@ function connectHostErrorMessage(error: unknown, fallback: string, resolve: Mess
   return fallback;
 }
 
+export function ManageConnectServicesButton() {
+  return (
+    <Button render={<Link to="/settings/connect" />} size="xs" variant="outline">
+      <T>Manage Connect services</T>
+    </Button>
+  );
+}
+
 export function ConnectHostSettings({
   environmentId,
   label,
@@ -341,6 +350,11 @@ export function ConnectHostSettings({
     state.connectAllowed !== false &&
     !state.officialBound &&
     (!link || link.state === "revoked");
+  const canBind = mayBind && canWrite && canConfigure;
+  const servicePrompt =
+    signedIn.length > 0
+      ? gt`None of your signed-in services can share hosts.`
+      : gt`Sign in to a private service to share this host.`;
   const managedApproval = isManagedSettingPath(
     config.managedPolicy,
     "requireConnectDeviceApproval",
@@ -385,12 +399,26 @@ export function ConnectHostSettings({
     setReviewed(null);
     refresh();
   };
+  const binding = link && link.state !== "revoked" ? link.binding : canBind ? selected : undefined;
+  const title = kodeConnectTransportLabel(
+    binding ? (binding.hostTunnelUrl === undefined ? "direct" : "relay") : undefined,
+    resolveMessage,
+  );
+  if (canBind && !link && instances.length === 0) {
+    return (
+      <SettingsRow
+        title={title}
+        description={servicePrompt}
+        control={<ManageConnectServicesButton />}
+      />
+    );
+  }
   return (
     <>
       <SettingsRow
         title={
           <span className="inline-flex flex-wrap items-center gap-2">
-            <T>Kode Connect</T>
+            {title}
             {link && (
               <Badge
                 variant={
@@ -433,42 +461,45 @@ export function ConnectHostSettings({
           )
         }
         control={
-          link ? (
-            <>
-              {reference ? <HostReference key={reference} reference={reference} /> : null}
-              <BindingActions
-                key={link.binding.bindingId}
-                label={label}
-                binding={link.binding}
-                revoked={link.state === "revoked"}
-                busy={busy}
-                refresh={() => refresh()}
-                unlink={
-                  canWrite
-                    ? () =>
-                        void run(async () => {
-                          const result = await runConnectCommand(connectHost.unlink, {
-                            environmentId,
-                            input: link.binding,
-                          });
-                          setRemoteResult({
-                            bindingId: link.binding.bindingId,
-                            confirmed: result.remoteConfirmed,
-                          });
-                        })
-                    : null
-                }
-              />
-            </>
-          ) : (
-            <Button size="xs" variant="outline" disabled={busy} onClick={() => refresh()}>
-              <RefreshCwIcon aria-hidden />
-              <T>Refresh</T>
-            </Button>
-          )
+          <>
+            <ManageConnectServicesButton />
+            {link ? (
+              <>
+                {reference ? <HostReference key={reference} reference={reference} /> : null}
+                <BindingActions
+                  key={link.binding.bindingId}
+                  label={label}
+                  binding={link.binding}
+                  revoked={link.state === "revoked"}
+                  busy={busy}
+                  refresh={() => refresh()}
+                  unlink={
+                    canWrite
+                      ? () =>
+                          void run(async () => {
+                            const result = await runConnectCommand(connectHost.unlink, {
+                              environmentId,
+                              input: link.binding,
+                            });
+                            setRemoteResult({
+                              bindingId: link.binding.bindingId,
+                              confirmed: result.remoteConfirmed,
+                            });
+                          })
+                      : null
+                  }
+                />
+              </>
+            ) : (
+              <Button size="xs" variant="outline" disabled={busy} onClick={() => refresh()}>
+                <RefreshCwIcon aria-hidden />
+                <T>Refresh</T>
+              </Button>
+            )}
+          </>
         }
       >
-        {state && (mayBind || link?.state === "revoked" || needsAuthorization) ? (
+        {state && (canBind || link?.state === "revoked" || needsAuthorization) ? (
           <div className="space-y-3 pt-3 pb-2">
             {needsAuthorization ? (
               <div className="space-y-2">
@@ -516,21 +547,10 @@ export function ConnectHostSettings({
                 )}
               </p>
             ) : null}
-            {canWrite && canConfigure && mayBind ? (
+            {canBind ? (
               <>
                 {instances.length === 0 ? (
-                  <div className="space-y-2">
-                    <p className="text-xs text-muted-foreground">
-                      {signedIn.length > 0 ? (
-                        <T>None of your signed-in services can share hosts.</T>
-                      ) : (
-                        <T>Sign in to a Connect service first.</T>
-                      )}
-                    </p>
-                    <Button render={<Link to="/settings/connect" />} size="xs" variant="outline">
-                      <T>Open Connect settings</T>
-                    </Button>
-                  </div>
+                  <p className="text-xs text-muted-foreground">{servicePrompt}</p>
                 ) : (
                   <>
                     <div className="flex flex-wrap gap-1">

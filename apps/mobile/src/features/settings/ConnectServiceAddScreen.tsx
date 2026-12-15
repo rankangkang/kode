@@ -23,19 +23,7 @@ import { ConnectionQrScanCard } from "../connection/ConnectionQrScanCard";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { connectHostReferenceAtom } from "./connectReferenceSelection";
-
-function ReviewField({ label, value }: { readonly label: string; readonly value: string }) {
-  return (
-    <View className="gap-1 px-4 py-3">
-      <Text textRole="footnote" className="text-foreground-muted">
-        {label}
-      </Text>
-      <Text selectable className="text-foreground">
-        {value}
-      </Text>
-    </View>
-  );
-}
+import { ConnectDetailField } from "./components/ConnectDetailField";
 
 export function ConnectServiceAddScreen({
   route,
@@ -158,7 +146,7 @@ export function ConnectServiceAddScreen({
   };
 
   return (
-    <SettingsScreen title={gt`Add Connect service`}>
+    <SettingsScreen title={gt`Add private service`}>
       <ScreenScrollView
         nestedScrollEnabled
         contentInsetAdjustmentBehavior="automatic"
@@ -176,20 +164,23 @@ export function ConnectServiceAddScreen({
             title={gt`Confirm service identity`}
             footer={gt`Only continue if these details match the service you intend to trust.`}
           >
-            <ReviewField
+            <ConnectDetailField
               label={gt`Name`}
               value={name.trim() || (reference ? new URL(reference.origin).hostname : "")}
             />
             <View className="ml-4 border-t border-border-subtle" />
-            <ReviewField label={gt`Service address`} value={review.discovery.serviceId} />
+            <ConnectDetailField label={gt`Service address`} value={review.discovery.serviceId} />
             <View className="ml-4 border-t border-border-subtle" />
-            <ReviewField label={gt`Issuer`} value={review.version.authentication.issuer} />
+            <ConnectDetailField label={gt`Issuer`} value={review.version.authentication.issuer} />
             <View className="ml-4 border-t border-border-subtle" />
-            <ReviewField label={gt`Signing key`} value={review.discovery.signingIdentity.keyId} />
+            <ConnectDetailField
+              label={gt`Signing key`}
+              value={review.discovery.signingIdentity.keyId}
+            />
             {redirectUri ? (
               <>
                 <View className="ml-4 border-t border-border-subtle" />
-                <ReviewField label={gt`Redirect URI`} value={redirectUri} />
+                <ConnectDetailField label={gt`Redirect URI`} value={redirectUri} />
               </>
             ) : null}
           </SettingsSection>

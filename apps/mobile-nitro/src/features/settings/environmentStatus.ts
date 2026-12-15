@@ -69,6 +69,7 @@ export function connectionDiagnosis(
       hostLabel: presentation.entry.target.label,
       state,
       via: relayOnly ? "relay" : "direct",
+      target: presentation.entry.target,
       clientVersion: t3Platform().appVersion(),
       serverVersion: presentation.serverConfig?.environment.serverVersion,
     },

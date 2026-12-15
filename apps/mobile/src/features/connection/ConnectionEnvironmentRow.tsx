@@ -5,6 +5,7 @@ import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import {
   connectionStatusTitle,
+  connectionTransportLabel,
   hasSavedBearerRoute,
   hostFreezeNotice,
 } from "@t3tools/client-runtime/connection";
@@ -24,6 +25,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
+import { environmentSession } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
 import { ConnectionDiagnosisDetails, useConnectionDiagnosis } from "./ConnectionDiagnosisDetails";
@@ -119,11 +121,14 @@ export function ConnectionEnvironmentRow(props: {
     );
   };
 
-  const transport = props.environment.connectServiceId
-    ? "Kode Connect"
-    : props.environment.isRelayManaged
-      ? "T3 Connect"
-      : gt`Direct connection`;
+  const prepared = useAtomValue(
+    environmentSession.preparedConnectionValueAtom(props.environment.environmentId),
+  );
+  const active =
+    enabled && props.environment.connectionState === "connected" && prepared._tag === "Some"
+      ? prepared.value
+      : null;
+  const transport = presentation && connectionTransportLabel(presentation.entry, active, m);
   const shortStatus =
     enabled || unsupported
       ? connectionStatusTitle(
@@ -151,7 +156,7 @@ export function ConnectionEnvironmentRow(props: {
           className="min-w-0 flex-1 gap-0.5 active:opacity-70"
           accessibilityRole="button"
           accessibilityLabel={toggleLabel}
-          accessibilityValue={props.opensDetails ? { text: summary } : undefined}
+          accessibilityValue={{ text: summary }}
           onPress={props.onToggle}
         >
           <View className="flex-row items-center gap-1.5">
@@ -178,9 +183,9 @@ export function ConnectionEnvironmentRow(props: {
             </Text>
           ) : (
             <>
-              {props.environment.connectServiceId ? (
+              {transport || props.environment.connectServiceId ? (
                 <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                  {props.environment.connectServiceId}
+                  {[transport, props.environment.connectServiceId].filter(Boolean).join(" · ")}
                 </Text>
               ) : null}
               {!props.environment.isRelayManaged && props.environment.displayUrl.trim() ? (

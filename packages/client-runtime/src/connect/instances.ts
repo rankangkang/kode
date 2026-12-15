@@ -752,7 +752,7 @@ export const make = Effect.gen(function* () {
       yield* withCrypto(confirmKodeConnectTarget(instance.login.service, entry));
       // A host identity proof establishes the machine; the signed mint receipt additionally
       // establishes this account/key's authority before the registry accepts a route.
-      yield* instance.grantLocks.withLock(
+      return yield* instance.grantLocks.withLock(
         environmentId,
         Effect.gen(function* () {
           yield* requireTarget(target);
@@ -761,9 +761,9 @@ export const make = Effect.gen(function* () {
           );
           yield* requireTarget(target);
           instance.grants.set(environmentId, { grant });
+          return new KodeConnectConnectionTarget({ ...target, transport: grant.transport });
         }),
       );
-      return target;
     }).pipe(Effect.forkIn(instance.scope), Effect.flatMap(Fiber.join));
   });
 

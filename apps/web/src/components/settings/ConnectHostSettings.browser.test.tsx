@@ -134,13 +134,18 @@ it("only offers services with host-link scope; review a relay binding without a 
       config={{ settings: DEFAULT_SERVER_SETTINGS }}
     />,
   );
+  await expect
+    .element(page.getByRole("link", { name: "Manage Connect services" }))
+    .toHaveAttribute("href", "/settings/connect");
   expect(page.getByRole("button", { name: "Sign-in only" }).query()).toBeNull();
   await userEvent.click(page.getByRole("button", { name: "Direct Connect" }));
+  await expect.element(page.getByText("Kode Connect · Direct")).toBeVisible();
   await expect
     .element(page.getByRole("textbox", { name: "Approved host HTTPS origin" }))
     .toBeVisible();
   await expect.element(page.getByRole("button", { name: "Review host binding" })).toBeDisabled();
   await userEvent.click(page.getByRole("button", { name: "Relayed Connect" }));
+  await expect.element(page.getByText("Kode Connect · Relay")).toBeVisible();
   expect(page.getByRole("textbox", { name: "Approved host HTTPS origin" }).query()).toBeNull();
   await userEvent.click(page.getByRole("button", { name: "Review host binding" }));
   await expect.element(page.getByText("Confirm host binding")).toBeVisible();

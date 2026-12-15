@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ConnectInstanceView, ConnectDirectoryView } from "@t3tools/client-runtime/connect";
 import type { KodeConnectService } from "@t3tools/client-runtime/connect/v1";
-import { connectionRouteLabelText } from "@t3tools/client-runtime/connection";
+import { connectionRouteLabelText, kodeConnectModeLabel } from "@t3tools/client-runtime/connection";
 import {
   parseKodeConnectReference,
   type KodeConnectReference,
@@ -110,6 +110,13 @@ export function ConnectManagement({
   const searchable = useSearchableSetting();
   const [addAddress, setAddAddress] = useState<string | null>(null);
   const [hostReference, setHostReference] = useState<HostReference | null>(null);
+  const hasPrivateService = instances.some((instance) => instance.providerId === "kode-connect");
+  const addService = (
+    <Button size="sm" variant="outline" onClick={() => setAddAddress("")}>
+      <PlusIcon aria-hidden />
+      <T>Add private service</T>
+    </Button>
+  );
   const visibleInstances = hostReference
     ? instances.filter(
         (instance) =>
@@ -121,41 +128,36 @@ export function ConnectManagement({
     <>
       <SettingsSection
         {...searchable("connect-services")}
-        title={standalone ? gt`Services` : gt`Connect services`}
-        headerAction={
-          available ? (
-            <Button size="sm" variant="outline" onClick={() => setAddAddress("")}>
-              <PlusIcon aria-hidden />
-              <T>Add Connect service</T>
-            </Button>
-          ) : null
-        }
+        title={standalone ? gt`Services` : gt`Kode Connect`}
+        hideTitle={standalone && !hasPrivateService}
+        headerAction={available && hasPrivateService && !hostReference ? addService : null}
       >
         {hostReference ? (
           <SettingsRow
             title={gt`Host reference`}
             description={gt`Sign in to this service to find the host. Scanning a reference does not grant access.`}
-            control={
-              <Button size="xs" variant="outline" onClick={() => setHostReference(null)}>
-                <T>Show all services</T>
-              </Button>
+            status={
+              visibleInstances.length === 0 ? (
+                <bdi className="wrap-anywhere select-text">{hostReference.origin}</bdi>
+              ) : null
             }
-          >
-            {visibleInstances.length === 0 ? (
-              <div className="space-y-2 px-4 pb-3">
-                <p className="wrap-anywhere text-xs text-muted-foreground">
-                  {hostReference.origin}
-                </p>
-                <Button
-                  size="xs"
-                  disabled={!available}
-                  onClick={() => setAddAddress(hostReference.origin)}
-                >
-                  <T>Add this service first</T>
+            control={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="xs" variant="outline" onClick={() => setHostReference(null)}>
+                  <T>Show all services</T>
                 </Button>
+                {visibleInstances.length === 0 ? (
+                  <Button
+                    size="xs"
+                    disabled={!available}
+                    onClick={() => setAddAddress(hostReference.origin)}
+                  >
+                    <T>Add this service first</T>
+                  </Button>
+                ) : null}
               </div>
-            ) : null}
-          </SettingsRow>
+            }
+          />
         ) : null}
         {visibleInstances.map((instance) => (
           <ConnectInstanceRow
@@ -171,10 +173,11 @@ export function ConnectManagement({
             description={gt`Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.`}
           />
         ) : null}
-        {instances.length === 0 && available && !hostReference ? (
+        {!hasPrivateService && available && !hostReference ? (
           <SettingsRow
-            title={gt`No Connect services`}
-            description={gt`Add a Connect service to discover and use your own environments. Independent pairing does not require Connect.`}
+            title={<T>Kode Connect</T>}
+            description={gt`Connect to your work computers through your organization’s private service.`}
+            control={addService}
           />
         ) : null}
       </SettingsSection>
@@ -275,7 +278,7 @@ function AddConnectServiceDialog({
         >
           <DialogHeader>
             <DialogTitle>
-              {review ? <T>Confirm service identity</T> : <T>Add Connect service</T>}
+              {review ? <T>Confirm service identity</T> : <T>Add private service</T>}
             </DialogTitle>
             <DialogDescription>
               {review
@@ -432,6 +435,15 @@ function ConnectInstanceRow({
               ? { text: gt`Signed in`, dot: "bg-success" }
               : { text: gt`Connecting`, dot: "bg-warning" };
 
+  if (official && !hasCloudPublicConfig() && !instance.account) {
+    return (
+      <SettingsRow
+        title={instance.name}
+        description={gt`Sign in to T3 Connect from the desktop or mobile app.`}
+      />
+    );
+  }
+
   function select(record: ConnectDirectoryView) {
     return run(() =>
       runConnectCommand(connectManagement.select, {
@@ -458,7 +470,7 @@ function ConnectInstanceRow({
             <ConnectionStatusDot dotClassName={status.dot} />
             <span className="truncate">
               {status.text}
-              {instance.account ? ` · ${instance.account.subject}` : ""}
+              {!official && instance.account ? ` · ${instance.account.subject}` : ""}
             </span>
           </div>
         }
@@ -469,7 +481,7 @@ function ConnectInstanceRow({
         }
       >
         {official ? (
-          hasCloudPublicConfig() ? (
+          hasCloudPublicConfig() && (instance.enabled || instance.account) ? (
             <OfficialAccountButton />
           ) : null
         ) : instance.loginPending ? (
@@ -596,7 +608,13 @@ function ConnectInstanceRow({
                   : record.local
                     ? `${gt`This device`} · ${availability}`
                     : record.selected
-                      ? `${gt`Selected connection`} · ${availability}`
+                      ? [
+                          gt`Selected connection`,
+                          record.transport && kodeConnectModeLabel(record.transport, resolve),
+                          availability,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
                       : availability;
             return (
               <EnvironmentRow

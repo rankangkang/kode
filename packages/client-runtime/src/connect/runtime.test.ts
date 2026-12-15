@@ -1,14 +1,14 @@
+import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@t3tools/contracts";
 import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
-import { describe, expect, it } from "@effect/vitest";
-import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
-import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as HttpClient from "effect/http/HttpClient";
 
 import { SshConnectionProfile, type ConnectionCatalogEntry } from "../connection/catalog.ts";
 import {
@@ -18,12 +18,15 @@ import {
   SshConnectionTarget,
 } from "../connection/model.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
+import { connectionRouteLabelText } from "../connection/routes.ts";
 import { CloudSession } from "../platform/capabilities.ts";
+import { EMPTY_CONNECTION_CATALOG_DOCUMENT } from "../platform/storageDocument.ts";
 import {
   RelayEnvironmentDiscovery,
   type RelayEnvironmentDiscoveryState,
 } from "../relay/discovery.ts";
 import { ManagedRelayClient } from "../relay/managedRelay.ts";
+import { ConnectCatalogStore } from "./catalogStore.ts";
 import { KodeConnectInstances, type KodeConnectInstanceState } from "./instances.ts";
 import { ConnectRuntime, layer as connectRuntimeLayer } from "./runtime.ts";
 import { T3ConnectAccess } from "./t3Access.ts";
@@ -73,6 +76,7 @@ const makeRelayRecord = (
 const runWithHarness = <A, E>(
   entries: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>,
   effect: (runtime: ConnectRuntime["Service"], registered: Array<unknown>) => Effect.Effect<A, E>,
+  catalog?: ConnectCatalogStore["Service"],
 ) =>
   Effect.gen(function* () {
     const registered: Array<unknown> = [];
@@ -179,6 +183,7 @@ const runWithHarness = <A, E>(
     const testLayer = connectRuntimeLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          catalog ? Layer.succeed(ConnectCatalogStore, catalog) : Layer.empty,
           Layer.succeed(EnvironmentRegistry, {
             entries: entriesRef,
             register: (registration: unknown) =>
@@ -218,6 +223,112 @@ const runWithHarness = <A, E>(
       }).pipe(Effect.provide(testLayer)),
     );
   });
+
+it.effect(
+  "a stale official listing cannot reconnect after disable or replace a private selection",
+  () =>
+    runWithHarness(
+      new Map([
+        [
+          AVAILABLE_ID,
+          {
+            target: makeKodeTarget(AVAILABLE_ID, "Private"),
+            profile: Option.none(),
+            enabled: true,
+          },
+        ],
+      ]),
+      (runtime, registered) =>
+        Effect.gen(function* () {
+          const sharedId = LEGACY_BEARER_ID;
+          const before = yield* runtime.snapshot();
+          yield* runtime.t3.setEnabled(false);
+          const after = yield* runtime.snapshot();
+          expect(after.find((row) => row.providerId === "kode-connect")).toEqual(
+            before.find((row) => row.providerId === "kode-connect"),
+          );
+          expect(after.find((row) => row.providerId === "t3")?.environments).toEqual([]);
+          yield* Effect.flip(runtime.select({ providerId: "t3", environmentId: sharedId }));
+          expect(registered).toEqual([]);
+          yield* runtime.select({
+            providerId: "kode-connect",
+            instanceId: "inst-1",
+            environmentId: sharedId,
+          });
+          expect(registered).toMatchObject([
+            { _tag: "KodeConnectConnectionRegistration", target: { environmentId: sharedId } },
+          ]);
+        }),
+    ),
+);
+
+it.effect(
+  "an external official toggle is applied without private key storage or a write back",
+  () =>
+    runWithHarness(
+      new Map(),
+      (runtime) =>
+        Effect.gen(function* () {
+          expect(runtime.managementAvailable).toBe(false);
+          const disabled = yield* runtime.t3.enabledChanges.pipe(
+            Stream.filter((enabled) => !enabled),
+            Stream.runHead,
+          );
+          expect(disabled).toEqual(Option.some(false));
+        }),
+      {
+        read: Effect.succeed({
+          schemaVersion: 2,
+          official: { enabled: false, serviceId: "https://relay.example.test" },
+          connections: EMPTY_CONNECTION_CATALOG_DOCUMENT,
+          instances: [],
+          selections: [],
+          hostPins: [],
+          isolatedEnvironmentIds: [],
+          reconnectT3EnvironmentIds: [],
+        }),
+        externalChanges: Stream.succeed(undefined),
+        update: () => Effect.die("external changes must not rewrite the catalog"),
+      },
+    ),
+);
+
+it.effect(
+  "only shows a verified mode for the matching Kode binding, independent of its URL",
+  () => {
+    const target = makeKodeTarget(AVAILABLE_ID, "Host");
+    const profile = Option.none();
+    expect(connectionRouteLabelText({ target, profile })).toBe("Kode Connect");
+    const relay = new KodeConnectConnectionTarget({ ...target, transport: "relay" });
+    const direct = new KodeConnectConnectionTarget({
+      ...makeKodeTarget(MISMATCHED_KODE_ID, "Other host", "old-key"),
+      transport: "direct",
+    });
+    expect(connectionRouteLabelText({ target: relay, profile })).toBe("Kode Connect · Relay");
+    expect(connectionRouteLabelText({ target: direct, profile })).toBe("Kode Connect · Direct");
+    return runWithHarness(
+      new Map([
+        [AVAILABLE_ID, { target: relay, profile, enabled: true }],
+        [MISMATCHED_KODE_ID, { target: direct, profile, enabled: true }],
+      ]),
+      (runtime) =>
+        Effect.gen(function* () {
+          const kode = (yield* runtime.snapshot()).find(
+            (instance) => instance.providerId === "kode-connect",
+          );
+          expect(
+            kode?.environments.find((host) => host.environmentId === AVAILABLE_ID),
+          ).toMatchObject({
+            selected: true,
+            transport: "relay",
+          });
+          expect(
+            kode?.environments.find((host) => host.environmentId === MISMATCHED_KODE_ID)?.transport,
+          ).toBeUndefined();
+        }),
+    );
+  },
+);
 
 describe("ConnectRuntime local platform entries", () => {
   it.effect(

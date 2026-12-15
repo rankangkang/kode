@@ -3,7 +3,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
-import { Link, useSearch } from "@tanstack/react-router";
+import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Fragment, type ReactNode, useState } from "react";
@@ -48,7 +48,7 @@ import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
-import { ConnectHostSettings } from "./ConnectHostSettings";
+import { ConnectHostSettings, ManageConnectServicesButton } from "./ConnectHostSettings";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
@@ -1338,6 +1338,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     (accessPolicy !== undefined && isManagedSettingPath(accessPolicy, "enablePreviewTunnel")
       ? gt`Managed by ${{ organization: accessPolicy.organization }}.`
       : undefined);
+  const serviceManagement = (
+    <SettingsRow
+      title={gt`Kode Connect`}
+      description={gt`Add private Connect services and manage their accounts on this device.`}
+      control={<ManageConnectServicesButton />}
+    />
+  );
   const primarySettings = (
     <>
       {accessEnvironmentPicker}
@@ -1487,7 +1494,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 label={accessServerConfig.environment.label}
                 config={accessServerConfig}
               />
-            ) : null}
+            ) : (
+              serviceManagement
+            )}
             {isPrimaryAccess && accessEnvironment ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
             ) : null}
@@ -1879,6 +1888,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             title={gt`No environment selected`}
             description={gt`Connect an environment to view its settings and access.`}
           />
+          {serviceManagement}
         </SettingsSection>
       )}
     </>
@@ -1894,17 +1904,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         </SettingsSection>
       ) : null}
       <DesktopPeerBridgeSettings />
-      <SettingsSection title={gt`Connect services`}>
-        <SettingsRow
-          title={gt`Manage Connect services`}
-          description={gt`Add private Connect services and manage their accounts on this device.`}
-          control={
-            <Button render={<Link to="/settings/connect" />} variant="outline" size="sm">
-              <T>Open Connect settings</T>
-            </Button>
-          }
-        />
-      </SettingsSection>
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt`Environments`}

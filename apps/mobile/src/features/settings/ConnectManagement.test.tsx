@@ -52,6 +52,19 @@ const { harness, Children } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   View: Children,
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+  }: {
+    children: ReactNode;
+    onPress: () => void;
+    accessibilityLabel: string;
+  }) => (
+    <button onClick={onPress} aria-label={accessibilityLabel}>
+      {children}
+    </button>
+  ),
   Linking: { openSettings: vi.fn() },
 }));
 vi.mock("@react-navigation/native", () => ({
@@ -311,7 +324,13 @@ it("opens the dedicated add-service page from the service list", async () => {
     expect(harness.navigate).toHaveBeenCalledWith("SettingsEnvironmentDetail", {
       environmentId: "host-1",
     });
-    await screen.click("Add Connect service");
+    await act(async () =>
+      screen.registry.set(instances, [
+        { ...instance, environments: [{ ...host, selected: true, transport: "relay" }] },
+      ]),
+    );
+    expect(screen.container.textContent).toContain("Selected connection · Relay · Online");
+    await screen.click("Add private service");
     expect(harness.dispatch).toHaveBeenCalledWith({
       name: "SettingsConnectServiceNew",
       params: { initialAddress: "" },
@@ -378,9 +397,18 @@ it("pastes a host reference and only shows matching authorized records", async (
   }
 });
 
-it("renames and removes through the native menu, with removal confirmation", async () => {
+it("toggles a service once and keeps renaming and removal in the native menu", async () => {
   const screen = mount(<ConnectManagement />);
   try {
+    const toggle = screen.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Switch off Example Connect"]',
+    );
+    await act(async () => toggle!.click());
+    expect(harness.command).toHaveBeenCalledExactlyOnceWith("setEnabled", {
+      id: "fixture-instance",
+      enabled: false,
+    });
+    harness.command.mockClear();
     await screen.click("Rename…");
     expect(harness.prompt).toHaveBeenCalledWith(
       expect.objectContaining({ initialValue: "Example Connect" }),
@@ -422,6 +450,35 @@ it("distinguishes a signed-in account without environment access from an empty a
       ]),
     );
     expect(screen.container.textContent).toContain("No shared hosts yet.");
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("keeps official accounts out of the Kode Connect welcome path", async () => {
+  const screen = mount(<ConnectManagement kodeOnly />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    const service = screen.registry.get(instances)[0]!;
+    await act(async () =>
+      screen.registry.set(instances, [
+        service,
+        {
+          ...service,
+          id: "official",
+          providerId: "t3",
+          name: "Official account",
+          environments: [],
+        },
+      ]),
+    );
+    expect(screen.container.textContent).toContain("Example Connect");
+    expect(screen.container.textContent).not.toContain("Official account");
+    expect(screen.container.textContent).toContain("Add private service");
+    screen.render(<ConnectManagement />);
+    expect(screen.container.textContent).toContain("Official account");
   } finally {
     screen.dispose();
   }

@@ -10,6 +10,7 @@ import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 
@@ -84,6 +85,10 @@ const registrationRecordStore = vi.hoisted(() => ({
     readonly signature: string;
     readonly pushToStartToken?: string;
   } | null,
+}));
+
+vi.mock("expo-application", () => ({
+  getIosPushNotificationServiceEnvironmentAsync: () => Promise.resolve("development"),
 }));
 
 vi.mock("expo-constants", () => ({
@@ -514,6 +519,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
   it.effect("registers the APNs device when cloud auth becomes available", () => {
     const fetchMock = stubRelayFetch();
     Constants.expoConfig!.extra = {
+      appVariant: "production",
       relay: {
         url: "https://relay.example.test/",
       },
@@ -536,6 +542,10 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       const headers = request instanceof Request ? request.headers : new Headers(init?.headers);
       const dpop = headers.get("dpop");
       expect(url).toBe("https://relay.example.test/v1/mobile/devices");
+      const registration = yield* Effect.promise(() =>
+        new Request(request instanceof Request ? request : url, init).json(),
+      );
+      expect(registration).toMatchObject({ apsEnvironment: "sandbox" });
       expect(method).toBe("POST");
       expect(headers.get("authorization")).toBe("DPoP relay-dpop-token");
       expect(dpop).toEqual(expect.any(String));
@@ -554,6 +564,41 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
     }).pipe(Effect.provide(layerRelayTest));
   });
+
+  it.effect(
+    "retries a missing APNs token after permission is granted before reporting readiness",
+    () => {
+      stubRelayFetch();
+      Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test" } };
+      setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token"), "user-a");
+
+      return Effect.gen(function* () {
+        vi.mocked(Notifications.getPermissionsAsync).mockResolvedValueOnce({
+          granted: false,
+        } as Awaited<ReturnType<typeof Notifications.getPermissionsAsync>>);
+        yield* runBackgroundOperations();
+        expect(agentAwarenessNotificationsReady()).toBe(false);
+
+        vi.mocked(Notifications.getDevicePushTokenAsync).mockRejectedValueOnce(
+          new Error("not ready"),
+        );
+        const saved = Promise.withResolvers<void>();
+        vi.mocked(saveAgentAwarenessRegistrationRecord).mockImplementationOnce(async () => {
+          saved.resolve();
+        });
+        const refresh = yield* Effect.forkChild(refreshAgentAwarenessRegistration());
+        yield* Effect.promise(() => saved.promise);
+        yield* TestClock.adjust("2 seconds");
+        yield* Fiber.join(refresh);
+        expect(agentAwarenessNotificationsReady()).toBe(true);
+
+        setAgentAwarenessRelayTokenProvider(() => Promise.resolve("other-token"), "user-b");
+        expect(agentAwarenessNotificationsReady()).toBe(false);
+        yield* runBackgroundOperations();
+        expect(agentAwarenessNotificationsReady()).toBe(true);
+      }).pipe(Effect.provide(layerRelayTest));
+    },
+  );
 
   it.effect("keeps a registered status when a later refresh fails", () => {
     stubRelayFetch();

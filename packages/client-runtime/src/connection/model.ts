@@ -1,5 +1,8 @@
 import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
-import { RelayEnvironmentEndpointFailure } from "@t3tools/contracts/relay";
+import {
+  RelayEnvironmentEndpointFailure,
+  type RelayManagedEndpointProviderKind,
+} from "@t3tools/contracts/relay";
 import * as Schema from "effect/Schema";
 
 import type { CloudSessionIdentity } from "../platform/capabilities.ts";
@@ -40,6 +43,7 @@ export class KodeConnectConnectionTarget extends Schema.TaggedClass<KodeConnectC
   {
     ...ConnectionTargetBase,
     ...KodeConnectRouteReference,
+    transport: Schema.optionalKey(Schema.Literals(["direct", "relay"])),
   },
 ) {}
 
@@ -187,6 +191,7 @@ export interface DirectDpopConnection {
 }
 
 export interface PreparedConnection {
+  readonly relayProviderKind?: RelayManagedEndpointProviderKind;
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly httpBaseUrl: string;

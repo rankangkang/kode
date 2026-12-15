@@ -4,6 +4,7 @@ import {
   clearAndroidAgentNotifications,
 } from "./androidNotifications";
 import Constants from "expo-constants";
+import * as Application from "expo-application";
 import * as Notifications from "expo-notifications";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -56,6 +57,7 @@ const REMOTE_ACTIVITY_REGISTRATION_RETRY_MS = 15_000;
 const AgentAwarenessOperation = Schema.Literals([
   "read-notification-permissions",
   "read-native-push-token",
+  "read-apns-environment",
   "read-device-registration-relay-token",
   "read-device-unregistration-relay-token",
   "read-live-activity-registration-relay-token",
@@ -213,6 +215,7 @@ export function setAgentAwarenessRelayTokenProvider(
       clearAndroidAgentNotifications();
     }
     if (provider) {
+      setRegistrationStatus("pending", false);
       publishWidget({ kind: "loading" });
     }
     androidDeviceReplayedAt = null;
@@ -739,6 +742,15 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
   );
   if (expectedGeneration !== deviceRegistrationGeneration) return;
   const pushTokenRegistration = yield* nativePushTokenRegistration(input?.observedPushToken);
+  // Xcode can development-sign a production variant. App Store builds may have no embedded profile.
+  const signedEnvironment =
+    Platform.OS === "ios"
+      ? yield* Effect.tryPromise({
+          try: () => Application.getIosPushNotificationServiceEnvironmentAsync(),
+          catch: (cause) =>
+            new AgentAwarenessOperationError({ operation: "read-apns-environment", cause }),
+        }).pipe(Effect.orElseSucceed(() => null))
+      : null;
   const bundleId =
     Platform.OS === "android"
       ? Constants.expoConfig?.android?.package?.trim()
@@ -783,7 +795,11 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
           appVersion: Constants.expoConfig?.version,
           ...(bundleId ? { bundleId } : {}),
           ...(Platform.OS === "ios"
-            ? { apsEnvironment: resolveApsEnvironment(Constants.expoConfig?.extra?.appVariant) }
+            ? {
+                apsEnvironment: resolveApsEnvironment(
+                  signedEnvironment ?? Constants.expoConfig?.extra?.appVariant,
+                ),
+              }
             : {}),
           ...(pushTokenRegistration.pushToken
             ? { pushToken: pushTokenRegistration.pushToken }
@@ -875,7 +891,7 @@ export function refreshAgentAwarenessRegistration(): Effect.Effect<
 > {
   return Effect.suspend(() => {
     const generation = deviceRegistrationGeneration;
-    return registerDevice(undefined, generation).pipe(
+    const refresh = registerDevice(undefined, generation).pipe(
       Effect.catch((error) =>
         Effect.sync(() => {
           if (generation === deviceRegistrationGeneration && registrationStatus !== "registered") {
@@ -885,6 +901,18 @@ export function refreshAgentAwarenessRegistration(): Effect.Effect<
         }),
       ),
     );
+    // The permission prompt can finish before APNs or the foreground registration does.
+    const needsRetry = () =>
+      Platform.OS === "ios" &&
+      generation === deviceRegistrationGeneration &&
+      relayTokenProvider !== null &&
+      !agentAwarenessNotificationsReady();
+    return Effect.gen(function* () {
+      yield* refresh;
+      if (!needsRetry()) return;
+      yield* Effect.sleep("1 second");
+      if (needsRetry()) yield* refresh;
+    });
   });
 }
 

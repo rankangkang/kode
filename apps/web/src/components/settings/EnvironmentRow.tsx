@@ -1,8 +1,6 @@
 import {
-  type ConnectionTarget,
-  connectionRouteId,
-  connectionRouteLabelText,
-  connectionRoutes,
+  type PreparedConnection,
+  connectionTransportLabel,
 } from "@t3tools/client-runtime/connection";
 import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -17,9 +15,6 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { textDirection } from "~/textDirection";
 
-const T3_CONNECT_NAME = "T3 Connect";
-const KODE_CONNECT_NAME = "Kode Connect";
-
 export function formatDesktopSshTarget(target: DesktopSshEnvironmentTarget): string {
   const host =
     target.port && target.hostname.includes(":") ? `[${target.hostname}]` : target.hostname;
@@ -29,26 +24,17 @@ export function formatDesktopSshTarget(target: DesktopSshEnvironmentTarget): str
 
 export function environmentTransportLabel(
   environment: EnvironmentPresentation,
-  activeTarget: ConnectionTarget | null = null,
+  active: PreparedConnection | null = null,
   resolve: MessageResolver = m,
 ): string {
   const { entry } = environment;
   if (entry.target._tag === "PrimaryConnectionTarget") return resolve(msg("This machine"));
-  const routes = connectionRoutes(entry);
-  if (routes.length > 1) {
-    const active =
-      activeTarget === null
-        ? undefined
-        : routes.find(
-            (route) => connectionRouteId(route.target) === connectionRouteId(activeTarget),
-          );
-    return active === undefined
-      ? connectionRouteLabelText(routes[0]!, resolve)
-      : resolve(msg`via ${{ route: connectionRouteLabelText(active, resolve) }}`);
+  if (entry.alternateRoutes?.length) return connectionTransportLabel(entry, active, resolve);
+  if (entry.target._tag === "BearerConnectionTarget") {
+    if (isDesktopLocalConnectionTarget(entry.target)) return "WSL";
+    const label = connectionTransportLabel(entry, active, resolve);
+    return environment.displayUrl ? `${label} · ${environment.displayUrl}` : label;
   }
-  if (entry.target._tag === "KodeConnectConnectionTarget") return KODE_CONNECT_NAME;
-  if (environment.relayManaged) return T3_CONNECT_NAME;
-  if (isDesktopLocalConnectionTarget(entry.target)) return "WSL";
   if (
     entry.target._tag === "SshConnectionTarget" &&
     Option.isSome(entry.profile) &&
@@ -56,7 +42,7 @@ export function environmentTransportLabel(
   ) {
     return `SSH ${formatDesktopSshTarget(entry.profile.value.target)}`;
   }
-  return environment.displayUrl ?? resolve(msg("Remote link"));
+  return connectionTransportLabel(entry, active, resolve);
 }
 
 export function useEnvironmentTransportLabel(environment: EnvironmentPresentation): string {
@@ -65,7 +51,7 @@ export function useEnvironmentTransportLabel(environment: EnvironmentPresentatio
   return environmentTransportLabel(
     environment,
     environment.connection.phase === "connected" && prepared._tag === "Some"
-      ? prepared.value.target
+      ? prepared.value
       : null,
     resolve,
   );

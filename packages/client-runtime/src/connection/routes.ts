@@ -257,9 +257,24 @@ function routeAddressKey(route: ConnectionRoute): string | null {
 const T3_CONNECT_NAME = "T3 Connect";
 const KODE_CONNECT_NAME = "Kode Connect";
 
+export function kodeConnectModeLabel(transport: "direct" | "relay", resolve: M): string {
+  return transport === "relay"
+    ? resolve(msg("Relay"))
+    : resolve(msg({ context: "connection route" })`Direct`);
+}
+
+export function kodeConnectTransportLabel(
+  transport: KodeConnectConnectionTarget["transport"],
+  resolve: M = mFallback,
+): string {
+  if (transport === undefined) return KODE_CONNECT_NAME;
+  return `${KODE_CONNECT_NAME} · ${kodeConnectModeLabel(transport, resolve)}`;
+}
+
 /** @public */
 export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mFallback): string {
-  if (route.target._tag === "KodeConnectConnectionTarget") return KODE_CONNECT_NAME;
+  if (route.target._tag === "KodeConnectConnectionTarget")
+    return kodeConnectTransportLabel(route.target.transport, resolve);
   switch (connectionRouteKind(route)) {
     case "relay":
       return T3_CONNECT_NAME;
@@ -284,6 +299,29 @@ export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mF
     case "public":
       return routeHostname(route) ?? resolve(msg("Remote link"));
   }
+}
+
+export function connectionTransportLabel(
+  entry: ConnectionCatalogEntry,
+  active: Pick<PreparedConnection, "target" | "relayProviderKind"> | null,
+  resolve: M = mFallback,
+): string {
+  if (active?.target._tag === "RelayConnectionTarget") {
+    return active.relayProviderKind === "cloudflare_tunnel"
+      ? `${T3_CONNECT_NAME} · ${resolve(msg("Managed tunnel"))}`
+      : T3_CONNECT_NAME;
+  }
+  const activeId = active && connectionRouteId(active.target);
+  const route = entry.alternateRoutes?.length
+    ? connectionRoutes(entry).find(({ target }) => connectionRouteId(target) === activeId)
+    : entry;
+  if (!route) return resolve(msg("Multiple routes"));
+  if (route.target._tag === "BearerConnectionTarget") {
+    const kind = connectionRouteKind(route);
+    if (kind === "lan") return resolve(msg("Direct LAN"));
+    if (kind === "public") return resolve(msg("Direct connection"));
+  }
+  return connectionRouteLabelText(route, resolve);
 }
 
 export function connectionRouteAddress(route: ConnectionRoute): string | null {

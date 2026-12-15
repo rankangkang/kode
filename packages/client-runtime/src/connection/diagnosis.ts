@@ -7,10 +7,12 @@ import * as DateTime from "effect/DateTime";
 
 import type {
   ConnectionAttemptError,
+  ConnectionTarget,
   ConnectionFailureCause,
   ConnectionHop,
   SupervisorConnectionState,
 } from "./model.ts";
+import { kodeConnectTransportLabel } from "./routes.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -37,6 +39,7 @@ export interface ConnectionDiagnosisInput {
   readonly state: SupervisorConnectionState;
   /** The environment's usual route, used when the failure does not name one. */
   readonly via: "relay" | "direct";
+  readonly target?: ConnectionTarget;
   /** The relay's last health check, which can name a cause before any connect attempt. */
   readonly relayStatus?: Pick<
     RelayEnvironmentStatusResponse,
@@ -485,7 +488,11 @@ export function presentConnectionDiagnosis(
   );
   add(
     resolve(msg({ context: "diagnostics field label" })`Route`),
-    relayPath ? "T3 Connect" : resolve(msg({ context: "connection route" })`Direct`),
+    input.target?._tag === "KodeConnectConnectionTarget"
+      ? kodeConnectTransportLabel(input.target.transport, resolve)
+      : relayPath
+        ? "T3 Connect"
+        : resolve(msg({ context: "connection route" })`Direct`),
   );
   add(resolve(msg("App version")), input.clientVersion);
   add(resolve(msg("Host version")), input.serverVersion);

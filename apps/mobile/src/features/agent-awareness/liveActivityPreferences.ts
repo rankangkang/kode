@@ -25,10 +25,7 @@ export const setLiveActivityUpdatesEnabled = Effect.fn("setLiveActivityUpdatesEn
   readonly updateEnvironment: (
     environmentId: EnvironmentId,
     enabled: boolean,
-  ) => Effect.Effect<
-    "updated" | "unlinked" | "unsupported" | "disconnected",
-    CloudEnvironmentLinkError
-  >;
+  ) => Effect.Effect<"updated" | "unlinked" | "unsupported" | "skipped", CloudEnvironmentLinkError>;
   readonly linkEnvironment: (
     environmentId: EnvironmentId,
     input: { readonly clerkToken: string; readonly liveActivitiesEnabled: boolean },
@@ -45,7 +42,7 @@ export const setLiveActivityUpdatesEnabled = Effect.fn("setLiveActivityUpdatesEn
     const result = input.canUpdateEnvironment(connection.environmentId)
       ? yield* input.updateEnvironment(connection.environmentId, enabled)
       : "unlinked";
-    if (result === "updated" || result === "disconnected") return result;
+    if (result === "updated" || result === "skipped") return result;
     if (!enabled || !clerkToken || !input.canConfigureEnvironment(connection.environmentId)) {
       return result;
     }

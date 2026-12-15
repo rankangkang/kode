@@ -203,7 +203,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsEnvironmentNew: msg("Add Environment"),
   SettingsConnectServices: msg("Connect services"),
   SettingsPullRequestRouting: msg("Pull request routing"),
-  SettingsConnectServiceNew: msg("Add Connect service"),
+  SettingsConnectServiceNew: msg("Add private service"),
   SettingsArchive: msg({ context: "noun, settings page of archived threads" })`Archive`,
   SettingsNavigation: msg("Navigation tabs"),
   SettingsThreadRows: msg("Thread rows"),

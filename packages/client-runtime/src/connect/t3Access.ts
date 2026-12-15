@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { ConnectCatalogStore } from "./catalogStore.ts";
+import { officialSettings } from "./providerCatalog.ts";
 
 /** Runtime enablement of the one official connection adapter. Clerk owns sign-in/out. */
 export class T3ConnectAccess extends Context.Service<
@@ -14,7 +15,7 @@ export const layer = Layer.effect(
   T3ConnectAccess,
   Effect.gen(function* () {
     const catalog = yield* Effect.serviceOption(ConnectCatalogStore);
-    const enabled = Option.isSome(catalog) ? (yield* catalog.value.read).official.enabled : true;
+    const enabled = Option.isSome(catalog) ? yield* officialSettings(catalog.value).enabled : true;
     return yield* SubscriptionRef.make<{ readonly enabled: boolean; readonly generation: number }>({
       enabled,
       generation: 0,

@@ -4,13 +4,14 @@ import {
   ConnectionBlockedError,
   ConnectionTransientError,
   connectionRouteLabelText,
+  kodeConnectModeLabel,
 } from "@t3tools/client-runtime/connection";
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { Schema } from "effect";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { connectManagement } from "../../connection/connect";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -132,6 +133,11 @@ function ConnectActions({
       destructive: true,
       onConfirm: () => void run(() => runConnectCommand(connectManagement.remove, instance.id)),
     });
+  const setEnabled = (enabled: boolean) =>
+    void run(() => runConnectCommand(connectManagement.setEnabled, { id: instance.id, enabled }));
+  const switchLabel = instance.enabled
+    ? gt`Switch off ${{ label: instance.name }}`
+    : gt`Switch on ${{ label: instance.name }}`;
   const menuLabel = gt`More actions for ${{ label: instance.name }}`;
 
   return (
@@ -139,32 +145,43 @@ function ConnectActions({
       <ListRowLayout
         icon="cloud"
         label={instance.name}
-        description={instance.serviceId}
         meta={
-          <View className="flex-row items-center gap-1">
-            <ConnectionStatusDot state={state} pulse={false} size={7} />
-            <Text textRole="footnote" className="flex-1 text-foreground-muted">
-              {status}
-              {instance.account ? ` · ${instance.account.subject}` : ""}
-            </Text>
+          <View className="gap-1">
+            {!official ? (
+              <Text
+                textRole="footnote"
+                numberOfLines={1}
+                ellipsizeMode="middle"
+                className="text-foreground-muted"
+                accessibilityLabel={gt`Service address`}
+                accessibilityValue={{ text: instance.serviceId }}
+              >
+                {instance.serviceId.replace(/^https:\/\//, "")}
+              </Text>
+            ) : null}
+            <View className="flex-row items-center gap-1">
+              <ConnectionStatusDot state={state} pulse={false} size={7} />
+              <Text textRole="footnote" className="flex-1 text-foreground-muted">
+                {status}
+                {!official && instance.account ? ` · ${instance.account.subject}` : ""}
+              </Text>
+            </View>
           </View>
         }
         accessory={
           <View className="flex-row items-center gap-2">
-            <ThemedSwitch
-              accessibilityLabel={
-                instance.enabled
-                  ? gt`Switch off ${{ label: instance.name }}`
-                  : gt`Switch on ${{ label: instance.name }}`
-              }
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityLabel={switchLabel}
+              accessibilityState={{ checked: instance.enabled, disabled: busy }}
               disabled={busy}
-              value={instance.enabled}
-              onValueChange={(enabled) =>
-                void run(() =>
-                  runConnectCommand(connectManagement.setEnabled, { id: instance.id, enabled }),
-                )
-              }
-            />
+              onPress={() => setEnabled(!instance.enabled)}
+              className="min-h-[44px] justify-center android:min-h-[48px]"
+            >
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <ThemedSwitch disabled={busy} value={instance.enabled} onValueChange={setEnabled} />
+              </View>
+            </Pressable>
             <Menu
               accessible
               accessibilityRole="button"
@@ -203,10 +220,12 @@ function ConnectActions({
         </Text>
       ) : null}
       {official ? (
-        hasCloudPublicConfig() ? (
+        hasCloudPublicConfig() && (instance.enabled || instance.account) ? (
           <ListRow
             icon="person.crop.circle"
-            label={gt`Manage account`}
+            label={
+              instance.account ? gt`Manage account` : gt`Sign in to ${{ product: "T3 Connect" }}`
+            }
             onPress={() => navigation.navigate("SettingsAuth")}
           />
         ) : null
@@ -270,7 +289,13 @@ function ConnectActions({
                       : record.local
                         ? `${gt`This device`} · ${availability}`
                         : record.selected
-                          ? `${gt`Selected connection`} · ${availability}`
+                          ? [
+                              gt`Selected connection`,
+                              record.transport && kodeConnectModeLabel(record.transport, resolve),
+                              availability,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
                           : availability
                 }
                 meta={
@@ -283,7 +308,6 @@ function ConnectActions({
                 accessory={
                   !record.selected && !record.conflict && !record.local ? (
                     <Button
-                      size="compact"
                       label={gt`Use this connection`}
                       disabled={busy || record.availability !== "online"}
                       onPress={() =>
@@ -298,7 +322,6 @@ function ConnectActions({
                     />
                   ) : record.conflict === "unverified-legacy-identity" && record.savedConnection ? (
                     <Button
-                      size="compact"
                       label={gt`Environment`}
                       onPress={() =>
                         navigation.navigate("SettingsEnvironmentDetail", {
@@ -317,26 +340,25 @@ function ConnectActions({
   );
 }
 
-export function ConnectManagement() {
+export function ConnectManagement({ kodeOnly = false }: { readonly kodeOnly?: boolean }) {
   const gt = useGT();
   const navigation = useNavigation();
   const instances = useAtomValue(connectManagement.instances);
   const available = useAtomValue(connectManagement.managementAvailable);
   const hostReference = useAtomValue(connectHostReferenceAtom);
   const setHostReference = useAtomSet(connectHostReferenceAtom);
-  const visibleInstances = hostReference
-    ? instances.filter(
-        (instance) =>
-          instance.providerId === "kode-connect" && instance.serviceId === hostReference.origin,
-      )
-    : instances;
+  const visibleInstances = instances.filter((instance) =>
+    hostReference
+      ? instance.providerId === "kode-connect" && instance.serviceId === hostReference.origin
+      : !kodeOnly || instance.providerId === "kode-connect",
+  );
   const openAdd = (initialAddress = "") =>
     navigation.dispatch(StackActions.push("SettingsConnectServiceNew", { initialAddress }));
 
   return (
     <SettingsSection
       footer={
-        available && instances.length === 0 && !hostReference
+        available && visibleInstances.length === 0 && !hostReference
           ? gt`Add a Connect service to discover and use your own environments. Independent pairing does not require Connect.`
           : undefined
       }
@@ -366,7 +388,7 @@ export function ConnectManagement() {
           label={gt`Secure Connect storage unavailable`}
           description={gt`Independent pairing is still available. Unlock secure storage or update the app to add a Connect service.`}
         />
-      ) : (
+      ) : hostReference && visibleInstances.length > 0 ? null : (
         <View
           className={
             visibleInstances.length > 0 || hostReference
@@ -374,7 +396,7 @@ export function ConnectManagement() {
               : undefined
           }
         >
-          {hostReference && visibleInstances.length === 0 ? (
+          {hostReference ? (
             <ListRow
               icon="plus"
               label={gt`Add this service first`}
@@ -382,7 +404,12 @@ export function ConnectManagement() {
               onPress={() => openAdd(hostReference.origin)}
             />
           ) : (
-            <ListRow icon="plus" label={gt`Add Connect service`} onPress={() => openAdd()} />
+            <ListRow
+              icon="plus"
+              label={gt`Add private service`}
+              description={gt`Scan or paste a private Connect service address or host reference.`}
+              onPress={() => openAdd()}
+            />
           )}
         </View>
       )}

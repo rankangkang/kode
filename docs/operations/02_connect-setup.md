@@ -4,7 +4,12 @@ Deployment and client configuration for T3 Connect. See [T3 Connect](../internal
 
 ## Public application configuration
 
-T3 Connect is disabled in a fresh clone. Configure your own deployment using the public identifiers in `.env.example`. Set the values in `.env` or `.env.local` (process env > `.env.local` > `.env`):
+T3 Connect is disabled in a fresh clone. Direct pairing and private Kode Connect services work without it.
+
+- **Local desktop or CLI:** On a clean checkout, run `cp -n t3-connect.env.example .env.local` before starting or rebuilding. If you already have an env file, copy just the four public settings from [`t3-connect.env.example`](../../t3-connect.env.example). Remove those settings and rebuild to disable the integration.
+- **Kode release workflow:** For a manual desktop and CLI test build from `main`, select `test_t3_connect` and leave `publish` off. Scheduled builds and published releases do not opt in.
+
+Use one deployment for all four settings (process env > `.env.local` > `.env`). These settings also reach mobile builds. The upstream identifiers do not register a fork's native app with Clerk or configure push delivery for its bundle ID. For your own deployment, replace all four values:
 
 ```dotenv
 T3CODE_CLERK_PUBLISHABLE_KEY=<publishable key>

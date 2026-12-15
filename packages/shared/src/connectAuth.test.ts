@@ -4,9 +4,30 @@ import {
   buildConnectAuthorizeRequestUrl,
   connectLoopbackRedirectUri,
   readConnectAuthorizeRequest,
+  readConnectLoopbackResponse,
 } from "./connectAuth.ts";
 
 describe("connectAuth", () => {
+  it("finishes only the current CLI login and never echoes provider error details", () => {
+    const read = (query: string) =>
+      readConnectLoopbackResponse(new URLSearchParams(query), "current");
+    expect(read("state=current&code=valid")).toEqual({ type: "code", code: "valid" });
+    expect(read("state=current&error=access_denied")).toEqual({ type: "error", denied: true });
+    expect(read("state=current&error=server_error&error_description=private")).toEqual({
+      type: "error",
+      denied: false,
+    });
+    for (const query of [
+      "state=old&error=access_denied",
+      "state=current&state=old&code=valid",
+      "state=current&code=a&code=b",
+      "state=current&error=a&error=b",
+      "state=current&code=a&error=access_denied",
+    ]) {
+      expect(read(query)).toBeNull();
+    }
+  });
+
   it("round-trips state, challenge, and loopback port through the authorize URL fragment", () => {
     const url = buildConnectAuthorizeRequestUrl({
       hostedAppUrl: "https://app.t3.codes",

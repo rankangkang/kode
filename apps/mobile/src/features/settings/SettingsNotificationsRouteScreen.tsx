@@ -173,13 +173,12 @@ function liveActivityStatusFrom(
   return preferencesResult.value.liveActivitiesEnabled === false ? "disabled" : "enabled";
 }
 
-function useDeviceRegistered(): boolean {
-  const status = useSyncExternalStore(
+function useDeviceRegistrationStatus() {
+  return useSyncExternalStore(
     subscribeAgentAwarenessRegistrationStatus,
     getAgentAwarenessRegistrationStatus,
     () => "unknown" as const,
   );
-  return status === "registered";
 }
 
 function useNotificationsReady(): boolean {
@@ -249,8 +248,14 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   const setLiveActivityStatus = (status: LiveActivityStatus) =>
     setLiveActivityOverride({ status, basis: liveActivityBasis });
   const liveActivityWriteInFlight = useRef(false);
-  const deviceRegistered = useDeviceRegistered();
+  const registrationStatus = useDeviceRegistrationStatus();
+  const deviceRegistered = registrationStatus === "registered";
+  const [requestingNotifications, setRequestingNotifications] = useState(false);
   const notificationsReady = useNotificationsReady();
+  const waitingForRegistration =
+    isSignedIn && notificationStatus === "enabled" && !notificationsReady;
+  const settingUpNotifications =
+    requestingNotifications || (waitingForRegistration && registrationStatus === "pending");
   const liveActivitiesPreferenceEnabled = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value.liveActivitiesEnabled !== false
     : true;
@@ -268,6 +273,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   const environmentCount = connections.length;
 
   const requestNotifications = async () => {
+    setRequestingNotifications(true);
     const result = await settleAsyncResult(() =>
       runtime.runPromiseExit(
         requestAgentNotificationPermission.pipe(
@@ -277,6 +283,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
         ),
       ),
     );
+    setRequestingNotifications(false);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -291,12 +298,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     }
     if (result.value.type === "granted") {
       setNotificationStatus("enabled");
-      if (!agentAwarenessNotificationsReady()) {
-        Dialog.alert(
-          gt`Couldn't finish enabling notifications`,
-          gt`Notification access was granted, but this device could not be registered with ${{ product: "T3 Connect" }}. Notifications will start once registration succeeds.`,
-        );
-      }
       return;
     }
     if (result.value.type === "unsupported") {
@@ -342,7 +343,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   const promptSignIn = () => {
     Dialog.alert(
       gt`Sign in to ${{ product: "T3 Connect" }}`,
-      gt`Live Activity updates require ${{ product: "T3 Connect" }} so relay can deliver updates to this device.`,
+      gt`Sign in to receive agent updates on this device.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {
@@ -592,10 +593,19 @@ function ConfiguredSettingsNotificationsRouteScreen() {
             disabled={
               !agentAwarenessPlatform.supported ||
               !agentAwarenessPushAvailable ||
+              settingUpNotifications ||
+              !isLoaded ||
               notificationStatus === "checking" ||
               notificationStatus === "unsupported"
             }
-            subtitle={agentAwarenessSubtitle}
+            subtitle={
+              agentAwarenessSubtitle ??
+              (settingUpNotifications
+                ? gt`Setting up notifications…`
+                : waitingForRegistration
+                  ? gt`Registration incomplete. Turn on notifications to retry.`
+                  : undefined)
+            }
             value={
               agentAwarenessPushAvailable && notificationStatus === "enabled" && notificationsReady
             }

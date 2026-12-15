@@ -123,7 +123,7 @@ it("reviews a pasted service reference before adding it, with an optional name",
   };
   commands.discover.mockResolvedValue(service);
   await using _screen = await render(<ConnectManagement />);
-  await userEvent.click(page.getByRole("button", { name: "Add Connect service" }));
+  await userEvent.click(page.getByRole("button", { name: "Add private service" }));
   const address = page.getByPlaceholder("https://connect.example.com");
   await address.fill(`${origin}/#token=secret`);
   await expect.element(page.getByRole("button", { name: "Review service" })).toBeDisabled();
@@ -139,7 +139,7 @@ it("reviews a pasted service reference before adding it, with an optional name",
 it("a host reference only filters the signed-in directory, without connecting or adding a service", async () => {
   vi.clearAllMocks();
   await using _screen = await render(<ConnectManagement />);
-  await userEvent.click(page.getByRole("button", { name: "Add Connect service" }));
+  await userEvent.click(page.getByRole("button", { name: "Add private service" }));
   await page
     .getByPlaceholder("https://connect.example.com")
     .fill("https://connect.example.test/#kode-connect-environment=example-host");
@@ -158,13 +158,13 @@ it("a host reference only filters the signed-in directory, without connecting or
 it("cancelling the add dialog keeps the list and starts with a blank form next time", async () => {
   vi.clearAllMocks();
   await using _screen = await render(<ConnectManagement />);
-  await userEvent.click(page.getByRole("button", { name: "Add Connect service" }));
+  await userEvent.click(page.getByRole("button", { name: "Add private service" }));
   await page.getByPlaceholder("https://connect.example.com").fill("https://new.example.test");
   await page.getByRole("textbox", { name: "Name (optional)" }).fill("My test service");
   await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-  await expect.element(page.getByRole("button", { name: "Add Connect service" })).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Add Connect service" }));
+  await expect.element(page.getByRole("button", { name: "Add private service" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Add private service" }));
   await expect.element(page.getByPlaceholder("https://connect.example.com")).toHaveValue("");
   await expect.element(page.getByRole("textbox", { name: "Name (optional)" })).toHaveValue("");
   expect(commands.discover).not.toHaveBeenCalled();

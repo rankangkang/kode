@@ -15,6 +15,7 @@ import {
   connectionRouteId,
   connectionRouteKind,
   connectionRouteLabelText,
+  connectionTransportLabel,
   credentialConnectionId,
   insertRoute,
   entryWithRoutes,
@@ -103,6 +104,21 @@ describe("connection routes", () => {
     // A relay's address says nothing about the path the bytes take.
     expect(isDirectUploadConnection(connection(RELAY, "http://127.0.0.1:3773/"), true)).toBe(false);
     expect(isDirectUploadConnection(null)).toBe(false);
+  });
+
+  it("shows the connected route even when a different route comes first", () => {
+    const entry = { ...LAN, enabled: true, alternateRoutes: [RELAY, TAILNET] };
+    expect(
+      connectionTransportLabel(entry, {
+        target: RELAY.target,
+        relayProviderKind: "cloudflare_tunnel",
+      }),
+    ).toBe("T3 Connect · Managed tunnel");
+    expect(connectionTransportLabel(entry, RELAY)).toBe("T3 Connect");
+    expect(connectionTransportLabel(entry, LAN)).toBe("Direct LAN");
+    expect(connectionTransportLabel(entry, TAILNET)).toBe("Tailscale HTTPS");
+    expect(connectionTransportLabel(entry, null)).toBe("Multiple routes");
+    expect(connectionTransportLabel(entry, PUBLIC)).toBe("Multiple routes");
   });
 
   it("translates the Tailscale HTTPS label", () => {
