@@ -41,10 +41,7 @@ const updateEnvironment = vi.fn<
   (
     id: EnvironmentId,
     enabled: boolean,
-  ) => Effect.Effect<
-    "updated" | "unlinked" | "unsupported" | "disconnected",
-    CloudEnvironmentLinkError
-  >
+  ) => Effect.Effect<"updated" | "unlinked" | "unsupported" | "skipped", CloudEnvironmentLinkError>
 >(() => Effect.succeed("updated"));
 
 const linkEnvironment = vi.fn<

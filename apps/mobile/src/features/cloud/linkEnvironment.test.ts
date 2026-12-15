@@ -10,6 +10,7 @@ import {
   EnvironmentSupervisor,
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
+  KodeConnectConnectionTarget,
   type PreparedConnection,
 } from "@t3tools/client-runtime/connection";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
@@ -18,7 +19,10 @@ import { HttpClient } from "effect/http";
 
 import * as MobileStorage from "../../persistence/mobile-storage";
 
-import { linkEnvironmentToCloudWithPreference } from "./linkEnvironment";
+import {
+  linkEnvironmentToCloudWithPreference,
+  updateLinkedEnvironmentLiveActivityPreference,
+} from "./linkEnvironment";
 
 vi.mock("expo-constants", () => ({
   default: {
@@ -198,6 +202,54 @@ describe("mobile cloud link environment client", () => {
     vi.restoreAllMocks();
     createProofMock.mockClear();
   });
+
+  it.effect(
+    "skips private V1 hosts before official activity preferences or linking make requests",
+    () =>
+      Effect.gen(function* () {
+        const fetchMock = vi.fn(() => Promise.resolve(Response.json({ ok: false })));
+        vi.stubGlobal("fetch", fetchMock);
+        const supervisor = yield* linkedSupervisor;
+        const target = new KodeConnectConnectionTarget({
+          environmentId: savedConnection.environmentId,
+          label: "Private host",
+          endpoint: {
+            httpBaseUrl: "https://private.example/host",
+            wsBaseUrl: "wss://private.example/host",
+          },
+          source: {
+            instanceId: "inst-1",
+            serviceId: "https://private.example",
+            serviceKeyId: "svc-key",
+            issuer: "https://private.example",
+            subject: "user-1",
+            bindingId: "bnd-1",
+            hostKeyId: "host-key",
+            proofKeyThumbprint: "proof-1",
+          },
+          generation: "gen-1",
+        });
+        yield* SubscriptionRef.update(
+          supervisor.prepared,
+          Option.map((connection) => ({ ...connection, target })),
+        );
+        const provideHost = Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, {
+          ...supervisor,
+          target,
+        });
+        const result = yield* withCloudServices(
+          updateLinkedEnvironmentLiveActivityPreference(true).pipe(provideHost),
+        );
+        expect(result).toBe("skipped");
+        yield* withCloudServices(
+          linkEnvironmentToCloudWithPreference({
+            clerkToken: "clerk-token",
+            liveActivitiesEnabled: true,
+          }).pipe(provideHost),
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+      }),
+  );
 
   it.effect(
     "rejects relay link credentials for a different environment before persisting relay config",

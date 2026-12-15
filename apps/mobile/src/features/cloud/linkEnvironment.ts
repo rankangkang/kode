@@ -165,8 +165,9 @@ export const updateLinkedEnvironmentLiveActivityPreference = Effect.fn(
   "linkEnvironment.updateLinkedEnvironmentLiveActivityPreference",
 )(function* (liveActivitiesEnabled: boolean) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  if (Option.isNone(yield* SubscriptionRef.get(supervisor.prepared))) {
-    return "disconnected" as const;
+  const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+  if (Option.isNone(prepared) || prepared.value.target._tag === "KodeConnectConnectionTarget") {
+    return "skipped" as const;
   }
 
   return yield* executeConnectedEnvironmentHttpRequest<
@@ -226,6 +227,8 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
     });
   }
   const { environmentId, httpBaseUrl, target } = prepared.value;
+  // A selection can change between the preference request and this fallback link.
+  if (target._tag === "KodeConnectConnectionTarget") return;
   const wsBaseUrl =
     target._tag === "PrimaryConnectionTarget"
       ? target.wsBaseUrl
