@@ -48,6 +48,7 @@ import {
   discoverKodeConnect,
   KodeConnectClientError,
   makeKodeConnectClient,
+  matchesKodeConnectService,
   type KodeConnectDirectoryEntry,
   type KodeConnectService,
 } from "./kodeConnect.ts";
@@ -430,10 +431,7 @@ export const make = Effect.gen(function* () {
       const verified = yield* withCrypto(
         discoverKodeConnect(login.service.discovery.serviceId, login.platform),
       );
-      if (
-        !same(verified.discovery.signingIdentity, login.service.discovery.signingIdentity) ||
-        !same(verified.version, login.service.version)
-      )
+      if (!matchesKodeConnectService(login.service, verified, login.platform))
         return yield* identityConflict();
       yield* assertCurrent(instance);
       instance.serviceConfirmed = true;

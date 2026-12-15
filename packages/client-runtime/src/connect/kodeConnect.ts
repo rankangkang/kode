@@ -150,6 +150,27 @@ export const discoverKodeConnect = Effect.fn("kodeConnectClient.discover")(funct
   return { discovery, version };
 });
 
+export function matchesKodeConnectService(
+  saved: KodeConnectService,
+  discovered: KodeConnectService,
+  platform: keyof KodeConnectService["version"]["authentication"]["clientIds"],
+) {
+  // Version selection validates required capabilities. Only pin trust and routing for this client.
+  const pins = ({ discovery, version }: KodeConnectService) => ({
+    serviceId: discovery.serviceId,
+    signingIdentity: discovery.signingIdentity,
+    major: version.major,
+    apiBaseUrl: version.apiBaseUrl,
+    hostTunnelUrl: version.hostTunnelUrl,
+    environmentAccessProfile: version.environmentAccessProfile,
+    profile: version.authentication.profile,
+    issuer: version.authentication.issuer,
+    resourceMetadataUrl: version.authentication.resourceMetadataUrl,
+    clientId: version.authentication.clientIds[platform],
+  });
+  return same(pins(saved), pins(discovered));
+}
+
 export type KodeConnectDirectoryEntry = (typeof KodeConnectDirectory.Type)["environments"][number];
 
 export type KodeConnectService = Effect.Success<ReturnType<typeof discoverKodeConnect>>;

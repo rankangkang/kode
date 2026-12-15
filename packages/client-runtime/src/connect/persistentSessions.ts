@@ -35,6 +35,7 @@ import {
 import {
   discoverKodeConnect,
   makeKodeConnectClient,
+  matchesKodeConnectService,
   type KodeConnectService,
 } from "./kodeConnect.ts";
 import type { KodeConnectLogin } from "./instances.ts";
@@ -118,9 +119,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
             : identityConflict(),
       ),
       Effect.filterOrFail(
-        (discovered) =>
-          same(discovered.discovery.signingIdentity, service.discovery.signingIdentity) &&
-          same(discovered.version, service.version),
+        (discovered) => matchesKodeConnectService(service, discovered, platform),
         identityConflict,
       ),
     );
