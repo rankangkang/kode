@@ -7,7 +7,7 @@ import type {
   ProviderRuntimeModeLimit,
   RuntimeMode,
 } from "@t3tools/contracts";
-import { msg, mFallback as m, type M as MessageResolver } from "gt-i18n";
+import { msg, mSource as m, type M as MessageResolver } from "gt-i18n";
 
 export const RUNTIME_MODE_CHOICES: ReadonlyArray<{
   readonly mode: RuntimeMode;

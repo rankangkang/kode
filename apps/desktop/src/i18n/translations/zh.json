@@ -24,14 +24,8 @@
   "0d4569fb5cff90e0": "正在检查新版本…",
   "be924a534cb8ecc5": ["版本 ", ["version"], " 可用。它可能包含修复。"],
   "72dea87608e4858d": ["更新到 ", ["version"]],
-  "f5d6ce2d99bfd656": ["正在下载 ", ["version"], "。下载完成后 T3 Code 将重启。"],
-  "0bd4046617777107": [
-    "正在下载 ",
-    ["version"],
-    "（",
-    ["percent"],
-    "%）。下载完成后 T3 Code 将重启。"
-  ],
+  "6c20f0e321c37953": ["正在下载 ", ["version"], "。"],
+  "c94fd55a1205c79a": ["正在下载 ", ["version"], "（", ["percent"], "%）。"],
   "542df728e6d87def": "请前往发布页面查看更新。",
   "c53bda742e62e95f": "打开发布页面",
   "d9798df2bfdb7606": "你的组织托管策略阻止了 T3 Code 启动。请将以下详细信息发送给你的 IT 管理员。",
@@ -46,38 +40,30 @@
   "1f0546c43b56fda7": "本次启动 T3 Code 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
   "c3833e8fb4e7d79b": "正在回退到 Windows 后端，以便打开 T3 Code。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新启用 WSL 后端。",
-  "68f8b42f4b4d9059": "另一个服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试运行 `kode update`。如果旧启动器无法更新，请运行 `kode service uninstall`，需要时再使用当前 CLI 运行 `kode service install` 重新安装。如果 `kode` 缺失或过旧，请先从 Kode 发布页面安装匹配的 CLI。每条命令都应通过 `--base-dir` 指定该服务的 Kode 主目录。如果是旧版服务，只停止占用此目录的服务。然后重新打开 Kode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。",
-  "283cf1a601cb0d8d": [
-    "Kode 后台服务正在使用此 Kode 主目录（PID ",
+  "f0c0472d40ded9c8": [
+    "另一个 T3 Code 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t3 update`。如果旧版启动器无法更新，请运行 `t3 service uninstall`，并可使用当前 CLI 运行 `t3 service install` 重新安装。如果 `t3` 缺失或过旧，请使用 `npx t3@latest`，并在每条命令中传入 `",
+    ["flag"],
+    "`。然后重新打开 T3 Code。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
+  ],
+  "b18dfd17f2285dff": [
+    "The Kode background service is using this Kode home (PID ",
     ["pid"],
-    "，端口 ",
+    ", port ",
     ["port"],
-    "，版本 ",
+    ", version ",
     ["version"],
-    "）。运行 `kode service uninstall` 并通过 `--base-dir` 指定此目录以停止服务，或停止占用此目录的旧版服务。然后重新打开 Kode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "659d3e95c9730d91": [
-    "Kode 后台服务正在使用此 Kode 主目录（PID ",
+  "09aca65d871ee704": [
+    "The Kode background service is using this Kode home (PID ",
     ["pid"],
-    "，端口 ",
+    ", port ",
     ["port"],
-    "）。运行 `kode service uninstall` 并通过 `--base-dir` 指定此目录以停止服务，或停止占用此目录的旧版服务。然后重新打开 Kode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
-  ],
-  "4075ad93b80e3ca2": [
-    "另一个服务器（例如 `kode serve` 或经由 SSH 启动的服务器）正在使用此 Kode 主目录（PID ",
-    ["pid"],
-    "，端口 ",
-    ["port"],
-    "，版本 ",
-    ["version"],
-    "）。如果其他机器上的 T3 Code 应用通过 SSH 启动了它，该应用会重新启动服务器：请在那台机器上移除或断开相应 SSH 环境，或者退出该应用。随后停止服务器并重新打开 Kode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
-  ],
-  "a0294588425ea7e0": [
-    "另一个服务器（例如 `kode serve` 或经由 SSH 启动的服务器）正在使用此 Kode 主目录（PID ",
-    ["pid"],
-    "，端口 ",
-    ["port"],
-    "）。如果其他机器上的 T3 Code 应用通过 SSH 启动了它，该应用会重新启动服务器：请在那台机器上移除或断开相应 SSH 环境，或者退出该应用。随后停止服务器并重新打开 Kode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "8d0e24a49eef1cd1": "请检查开发服务器，然后重试。",
   "84da4a267b180590": "将 Web 应用构建到此文件夹。出现 index.html 后窗口会重新加载。",
@@ -224,5 +210,22 @@
   "4188ef53a7b02ef1": "图片",
   "c38ec1ad5100c82e": "需要手动更新",
   "50423d47fe8e463f": "此副本无法安装更新。请直接运行 AppImage，或在 Ubuntu 或 Debian 上安装 .deb 软件包。",
-  "9836bb67559ddebc": "打开下载页面"
+  "9836bb67559ddebc": "打开下载页面",
+  "68f8b42f4b4d9059": "另一个服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试运行 `kode update`。如果旧启动器无法更新，请运行 `kode service uninstall`，需要时再使用当前 CLI 运行 `kode service install` 重新安装。如果 `kode` 缺失或过旧，请先从 Kode 发布页面安装匹配的 CLI。每条命令都应通过 `--base-dir` 指定该服务的 Kode 主目录。如果是旧版服务，只停止占用此目录的服务。然后重新打开 Kode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。",
+  "4075ad93b80e3ca2": [
+    "另一个服务器（例如 `kode serve` 或经由 SSH 启动的服务器）正在使用此 Kode 主目录（PID ",
+    ["pid"],
+    "，端口 ",
+    ["port"],
+    "，版本 ",
+    ["version"],
+    "）。如果其他机器上的 T3 Code 应用通过 SSH 启动了它，该应用会重新启动服务器：请在那台机器上移除或断开相应 SSH 环境，或者退出该应用。随后停止服务器并重新打开 Kode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
+  ],
+  "a0294588425ea7e0": [
+    "另一个服务器（例如 `kode serve` 或经由 SSH 启动的服务器）正在使用此 Kode 主目录（PID ",
+    ["pid"],
+    "，端口 ",
+    ["port"],
+    "）。如果其他机器上的 T3 Code 应用通过 SSH 启动了它，该应用会重新启动服务器：请在那台机器上移除或断开相应 SSH 环境，或者退出该应用。随后停止服务器并重新打开 Kode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
+  ]
 }

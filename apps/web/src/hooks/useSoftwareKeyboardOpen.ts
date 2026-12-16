@@ -1,3 +1,4 @@
+import { useMediaQuery } from "./useMediaQuery";
 import { useSyncExternalStore } from "react";
 
 import { isElectron } from "../env";
@@ -46,4 +47,9 @@ function fitToKeyboard(element: HTMLElement, fixed: boolean) {
     element.style.top = "";
     element.style.height = "";
   };
+}
+
+export function useHasSoftwareKeyboard() {
+  const isTouchFirst = useMediaQuery({ pointer: "coarse" });
+  return isTouchFirst && !isElectron;
 }

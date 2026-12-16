@@ -1,9 +1,9 @@
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import type { ReviewDiffPreviewSource, ReviewDiffFileStat } from "@t3tools/contracts";
 
 export function uncommittedReviewSource(
   sources: readonly ReviewDiffPreviewSource[],
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReviewDiffPreviewSource | null {
   const sides = [
     sources.find((source) => source.kind === "staged"),

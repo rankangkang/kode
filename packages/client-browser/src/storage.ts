@@ -27,7 +27,7 @@ import {
   makeThreadCacheWriteOrder,
 } from "@t3tools/client-runtime/platform";
 import { TokenStore } from "@t3tools/client-runtime/authorization";
-import { msg, mFallback, type M } from "gt-i18n";
+import { msg, mSource, type M } from "gt-i18n";
 import type { DesktopBridge } from "@t3tools/contracts";
 import {
   ConnectionTransientError,
@@ -74,7 +74,7 @@ export interface BrowserStorageOptions {
 }
 export function createBrowserStorage(options: BrowserStorageOptions) {
   const namespace = options.namespace;
-  const m = options.m ?? mFallback;
+  const m = options.m ?? mSource;
   const LEGACY_DATABASE_NAME = `${namespace}:connection-runtime`;
   const CONNECT_DATABASE_NAME = `${namespace}:connection-runtime:v2`;
   const MIGRATION_KEY = "migrated";
@@ -1280,22 +1280,24 @@ export function createBrowserStorage(options: BrowserStorageOptions) {
         ),
         saveThread: Effect.fn("storage.saveThread")(
           function* (environmentId, snapshot) {
-            const key = threadCacheKey(environmentId, snapshot.projection.thread.id);
-            const isLatest = threadWriteOrder.beginSave(
-              environmentId,
-              snapshot.projection.thread.id,
+            const threadId = snapshot.projection.thread.id;
+            const key = threadCacheKey(environmentId, threadId);
+            yield* threadWriteOrder.save(environmentId, threadId, (isLatest) =>
+              Effect.gen(function* () {
+                const encoded = yield* encodeStoredThreadSnapshot({
+                  environmentId,
+                  threadId,
+                  snapshot,
+                }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+                if (!isLatest()) return;
+                // An older copy of a thread now too large to keep would paint stale on reopen.
+                yield* Option.match(encoded, {
+                  onNone: () => removeDatabaseValue(database, THREAD_STORE_NAME, key),
+                  onSome: (payload) =>
+                    writeDatabaseValue(database, THREAD_STORE_NAME, key, payload),
+                });
+              }),
             );
-            const encoded = yield* encodeStoredThreadSnapshot({
-              environmentId,
-              threadId: snapshot.projection.thread.id,
-              snapshot,
-            }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
-            if (!isLatest()) return;
-            // An older copy of a thread now too large to keep would paint stale on reopen.
-            yield* Option.match(encoded, {
-              onNone: () => removeDatabaseValue(database, THREAD_STORE_NAME, key),
-              onSome: (payload) => writeDatabaseValue(database, THREAD_STORE_NAME, key, payload),
-            });
           },
           Effect.mapError((cause) =>
             cause._tag === "ConnectionPersistenceError"

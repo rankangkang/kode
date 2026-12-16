@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { kodeMigrationId } from "../apps/server/src/persistence/kodeMigrationId.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { KODE_NPM_PACKAGE_NAME } from "@t3tools/shared/cliRelease";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
@@ -57,7 +58,7 @@ const latestServerMigrationId = Effect.fn("latestServerMigrationId")(function* (
     const id = /^(\d+)_\w+\.ts$/.exec(name)?.[1];
     return id === undefined ? [] : [Number(id)];
   });
-  return Math.max(0, ...ids);
+  return kodeMigrationId(Math.max(0, ...ids));
 });
 
 export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: {

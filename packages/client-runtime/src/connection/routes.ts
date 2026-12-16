@@ -22,7 +22,7 @@ import {
   SshConnectionTarget,
 } from "./model.ts";
 import { kodeConnectSourceKey } from "../connect/source.ts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export type ConnectionRouteKind =
@@ -265,14 +265,14 @@ export function kodeConnectModeLabel(transport: "direct" | "relay", resolve: M):
 
 export function kodeConnectTransportLabel(
   transport: KodeConnectConnectionTarget["transport"],
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (transport === undefined) return KODE_CONNECT_NAME;
   return `${KODE_CONNECT_NAME} · ${kodeConnectModeLabel(transport, resolve)}`;
 }
 
 /** @public */
-export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mFallback): string {
+export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mSource): string {
   if (route.target._tag === "KodeConnectConnectionTarget")
     return kodeConnectTransportLabel(route.target.transport, resolve);
   switch (connectionRouteKind(route)) {
@@ -304,7 +304,7 @@ export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mF
 export function connectionTransportLabel(
   entry: ConnectionCatalogEntry,
   active: Pick<PreparedConnection, "target" | "relayProviderKind"> | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (active?.target._tag === "RelayConnectionTarget") {
     return active.relayProviderKind === "cloudflare_tunnel"

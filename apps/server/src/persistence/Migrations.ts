@@ -7,15 +7,18 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import {
-  DATABASE_MIGRATION_PROGRESS_MESSAGE,
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
+  formatDatabaseMigrationProgress,
 } from "@t3tools/shared/databaseMigrationLog";
 import {
   reconciledV2PreviewHistory,
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
 
+import { kodeMigrationId } from "./kodeMigrationId.ts";
+import KodeConnectGrantSource from "./Migrations/121_KodeConnectGrantSource.ts";
+import ReversePeerLinks from "./Migrations/128_ReversePeerLinks.ts";
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
 import Migration0002 from "./Migrations/002_OrchestrationCommandReceipts.ts";
 import Migration0003 from "./Migrations/003_CheckpointDiffBlobs.ts";
@@ -136,30 +139,37 @@ import Migration0117 from "./Migrations/117_WorkflowMailSender.ts";
 import Migration0118 from "./Migrations/118_WorkflowPools.ts";
 import Migration0119 from "./Migrations/119_WorkflowRunSubject.ts";
 import Migration0120 from "./Migrations/120_PeerLinkReachabilityErrors.ts";
-import Migration0121 from "./Migrations/121_KodeConnectGrantSource.ts";
-import Migration0122 from "./Migrations/122_AgentFeedbackErrorCode.ts";
-import Migration0123 from "./Migrations/123_WorkflowOpenedRunReceipts.ts";
-import Migration0124 from "./Migrations/124_WorkflowRunTagIndex.ts";
-import Migration0125 from "./Migrations/125_PullRequestThreadIndex.ts";
-import Migration0126 from "./Migrations/126_WorkflowRunReferenceLookup.ts";
-import Migration0127 from "./Migrations/127_ScheduledTaskPendingOutcome.ts";
-import Migration0128 from "./Migrations/128_ReversePeerLinks.ts";
-import Migration0129 from "./Migrations/129_ScheduledRunPromptIndex.ts";
-import Migration0130 from "./Migrations/130_RunRestartContinuationIndex.ts";
-import Migration0131 from "./Migrations/131_PendingSettleScripts.ts";
-import Migration0132 from "./Migrations/132_CleanMessageSearchIndex.ts";
-import Migration0133 from "./Migrations/133_WorkflowRunResultPreviews.ts";
-import Migration0134 from "./Migrations/134_DropCommandReceiptSequenceIndex.ts";
-import Migration0135 from "./Migrations/135_StripStoredToolOutputImageBytes.ts";
-import Migration0136 from "./Migrations/136_RefreshLinkLabelSearchText.ts";
-import Migration0137 from "./Migrations/137_ScheduledTaskGateScript.ts";
-import Migration0138 from "./Migrations/138_DropUnusedNodeAndTurnItemIndexes.ts";
-import Migration0139 from "./Migrations/139_EffectClaimIndex.ts";
-import Migration0140 from "./Migrations/140_ActiveShellIndexDelegatedFrom.ts";
-import Migration0141 from "./Migrations/141_TurnItemFoldPlanningIndexes.ts";
-import Migration0142 from "./Migrations/142_LimitRecoveryWakeIndex.ts";
+import Migration0121 from "./Migrations/121_AgentFeedbackErrorCode.ts";
+import Migration0122 from "./Migrations/122_WorkflowOpenedRunReceipts.ts";
+import Migration0123 from "./Migrations/123_WorkflowRunTagIndex.ts";
+import Migration0124 from "./Migrations/124_PullRequestThreadIndex.ts";
+import Migration0125 from "./Migrations/125_WorkflowRunReferenceLookup.ts";
+import Migration0126 from "./Migrations/126_ScheduledTaskPendingOutcome.ts";
+import Migration0127 from "./Migrations/127_ScheduledRunPromptIndex.ts";
+import Migration0128 from "./Migrations/128_RunRestartContinuationIndex.ts";
+import Migration0129 from "./Migrations/129_PendingSettleScripts.ts";
+import Migration0130 from "./Migrations/130_CleanMessageSearchIndex.ts";
+import Migration0131 from "./Migrations/131_WorkflowRunResultPreviews.ts";
+import Migration0132 from "./Migrations/132_DropCommandReceiptSequenceIndex.ts";
+import Migration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
+import Migration0134 from "./Migrations/134_RefreshLinkLabelSearchText.ts";
+import Migration0135 from "./Migrations/135_ScheduledTaskGateScript.ts";
+import Migration0136 from "./Migrations/136_DropUnusedNodeAndTurnItemIndexes.ts";
+import Migration0137 from "./Migrations/137_EffectClaimIndex.ts";
+import Migration0138 from "./Migrations/138_ActiveShellIndexDelegatedFrom.ts";
+import Migration0139 from "./Migrations/139_TurnItemFoldPlanningIndexes.ts";
+import Migration0140 from "./Migrations/140_LimitRecoveryWakeIndex.ts";
+import Migration0141 from "./Migrations/141_PendingHandoffIndex.ts";
+import Migration0142 from "./Migrations/142_ThreadWorktreeLookupIndex.ts";
+import Migration0143 from "./Migrations/143_IssueThreadIndex.ts";
+import Migration0144 from "./Migrations/144_ScheduledTaskSendMode.ts";
+import Migration0145 from "./Migrations/145_SubagentResultTransferIndex.ts";
+import Migration0146 from "./Migrations/146_EffectOutboxPruneIndex.ts";
+import Migration0147 from "./Migrations/147_WorkflowStepThreadIndex.ts";
+import Migration0148 from "./Migrations/148_HomeWidgets.ts";
+import Migration0149 from "./Migrations/149_HomeWidgetInlineWorkOutput.ts";
 
-const migrationEntries = [
+const upstreamEntries = [
   [1, "OrchestrationEvents", Migration0001],
   [2, "OrchestrationCommandReceipts", Migration0002],
   [3, "CheckpointDiffBlobs", Migration0003],
@@ -281,31 +291,54 @@ const migrationEntries = [
   [118, "WorkflowPools", Migration0118],
   [119, "WorkflowRunSubject", Migration0119],
   [120, "PeerLinkReachabilityErrors", Migration0120],
-  [121, "KodeConnectGrantSource", Migration0121],
-  [122, "AgentFeedbackErrorCode", Migration0122],
-  [123, "WorkflowOpenedRunReceipts", Migration0123],
-  [124, "WorkflowRunTagIndex", Migration0124],
-  [125, "PullRequestThreadIndex", Migration0125],
-  [126, "WorkflowRunReferenceLookup", Migration0126],
-  [127, "ScheduledTaskPendingOutcome", Migration0127],
-  [128, "ReversePeerLinks", Migration0128],
-  [129, "ScheduledRunPromptIndex", Migration0129],
-  [130, "RunRestartContinuationIndex", Migration0130],
-  [131, "PendingSettleScripts", Migration0131],
-  [132, "CleanMessageSearchIndex", Migration0132],
-  [133, "WorkflowRunResultPreviews", Migration0133],
-  [134, "DropCommandReceiptSequenceIndex", Migration0134],
-  [135, "StripStoredToolOutputImageBytes", Migration0135],
-  [136, "RefreshLinkLabelSearchText", Migration0136],
-  [137, "ScheduledTaskGateScript", Migration0137],
-  [138, "DropUnusedNodeAndTurnItemIndexes", Migration0138],
-  [139, "EffectClaimIndex", Migration0139],
-  [140, "ActiveShellIndexDelegatedFrom", Migration0140],
-  [141, "TurnItemFoldPlanningIndexes", Migration0141],
-  [142, "LimitRecoveryWakeIndex", Migration0142],
+  [121, "AgentFeedbackErrorCode", Migration0121],
+  [122, "WorkflowOpenedRunReceipts", Migration0122],
+  [123, "WorkflowRunTagIndex", Migration0123],
+  [124, "PullRequestThreadIndex", Migration0124],
+  [125, "WorkflowRunReferenceLookup", Migration0125],
+  [126, "ScheduledTaskPendingOutcome", Migration0126],
+  [127, "ScheduledRunPromptIndex", Migration0127],
+  [128, "RunRestartContinuationIndex", Migration0128],
+  [129, "PendingSettleScripts", Migration0129],
+  [130, "CleanMessageSearchIndex", Migration0130],
+  [131, "WorkflowRunResultPreviews", Migration0131],
+  [132, "DropCommandReceiptSequenceIndex", Migration0132],
+  [133, "StripStoredToolOutputImageBytes", Migration0133],
+  [134, "RefreshLinkLabelSearchText", Migration0134],
+  [135, "ScheduledTaskGateScript", Migration0135],
+  [136, "DropUnusedNodeAndTurnItemIndexes", Migration0136],
+  [137, "EffectClaimIndex", Migration0137],
+  [138, "ActiveShellIndexDelegatedFrom", Migration0138],
+  [139, "TurnItemFoldPlanningIndexes", Migration0139],
+  [140, "LimitRecoveryWakeIndex", Migration0140],
+  [141, "PendingHandoffIndex", Migration0141],
+  [142, "ThreadWorktreeLookupIndex", Migration0142],
+  [143, "IssueThreadIndex", Migration0143],
+  [144, "ScheduledTaskSendMode", Migration0144],
+  [145, "SubagentResultTransferIndex", Migration0145],
+  [146, "EffectOutboxPruneIndex", Migration0146],
+  [147, "WorkflowStepThreadIndex", Migration0147],
+  [148, "HomeWidgets", Migration0148],
+  [149, "HomeWidgetInlineWorkOutput", Migration0149],
 ] as const;
 
+const migrationEntries = [
+  ...upstreamEntries.map(
+    ([id, name, migration]) => [kodeMigrationId(id), name, migration] as const,
+  ),
+  [121, "KodeConnectGrantSource", KodeConnectGrantSource] as const,
+  [128, "ReversePeerLinks", ReversePeerLinks] as const,
+].sort(([a], [b]) => a - b);
+
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
+
+// Each of these scans or rewrites every turn item, event, or message: 139 took 38s on a 10 GB
+// database while the rest took milliseconds. Startup screens warn before these, so tag new ones.
+const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set(
+  [60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149].map(
+    kodeMigrationId,
+  ),
+);
 
 const makeMigrationLoader = (throughId?: number) =>
   Migrator.fromRecord(
@@ -390,10 +423,20 @@ export const isDatabaseBusy = (cause: unknown) =>
 // Closing a writer can checkpoint a WAL left by a crashed server, even without a single write.
 export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   filename: string,
-  options?: { readonly writerWorker: boolean },
+  options?: {
+    readonly writerWorker?: boolean;
+    readonly sqliteClientLayer?: typeof NodeSqliteClient.layer;
+  },
 ) {
+  const clientLayer = options?.sqliteClientLayer ?? NodeSqliteClient.layer;
   yield* checkMigrations().pipe(
-    Effect.provide(NodeSqliteClient.layer({ ...options, filename, readonly: true })),
+    Effect.provide(
+      clientLayer({
+        ...(options?.writerWorker === undefined ? {} : { writerWorker: options.writerWorker }),
+        filename,
+        readonly: true,
+      }),
+    ),
   );
 });
 
@@ -422,13 +465,16 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
   yield* Effect.gen(function* () {
     for (const [index, [id, name]] of pending.entries()) {
+      const step = {
+        current: index + 1,
+        total: pending.length,
+        ...(LONG_MIGRATION_IDS.has(id) ? { long: true } : {}),
+      };
       if (Option.isSome(progress)) {
-        yield* Ref.set(progress.value.current, { current: index + 1, total: pending.length });
+        yield* Ref.set(progress.value.current, step);
       }
       if (latestRecordedId > 0) {
-        yield* Effect.log(
-          `${DATABASE_MIGRATION_PROGRESS_MESSAGE} (${index + 1} of ${pending.length})`,
-        ).pipe(
+        yield* Effect.log(formatDatabaseMigrationProgress(step)).pipe(
           Effect.annotateLogs({
             migration: `${id}_${name}`,
             progress: `${index + 1} of ${pending.length}`,

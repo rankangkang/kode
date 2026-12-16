@@ -1,7 +1,7 @@
 import { ConnectProofKeyId, ConnectProofKeyStore } from "@t3tools/client-runtime/platform";
 import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
 import * as Option from "effect/Option";
-import { msg, mFallback, type M } from "gt-i18n";
+import { msg, mSource, type M } from "gt-i18n";
 import type { DesktopBridge } from "@t3tools/contracts";
 import { DpopProof } from "@t3tools/client-runtime/relay";
 import { computeDpopJwkThumbprint, DpopPublicJwk } from "@t3tools/shared/dpop";
@@ -29,7 +29,7 @@ export function createBrowserDpop(options: {
   desktopBridge?: () => DesktopBridge | undefined;
 }) {
   const namespace = options.namespace;
-  const m = options.m ?? mFallback;
+  const m = options.m ?? mSource;
   const isConnectProofKeyId = Schema.is(ConnectProofKeyId);
 
   const isBrowserDpopError = Schema.is(BrowserDpopError);

@@ -30,7 +30,7 @@ git merge --no-ff --no-commit upstream/main
 
 Resolve conflicts on the sync branch and stage the resolved files. Check for remaining conflicts with `git diff --name-only --diff-filter=U`. To abandon an in-progress merge, run `git merge --abort` on the sync branch.
 
-- Keep migration IDs already shipped in Kode stable. If upstream reuses an ID, append the incoming migrations after Kode's last ID and update their importers and test fixtures.
+- Keep migration IDs already shipped in Kode stable. Keep upstream filenames, imports and entries at their original IDs. The server and npm launcher use `kodeMigrationId` to account for Kode's two historical insertions. Use the persisted IDs in upgrade fixtures and verify the previous release upgrades without replaying migrations. Never reserve a high ID in the same table because the migrator skips everything below its latest recorded ID.
 - Merge translation catalogs by key. Keep upstream additions, edits, and removals alongside Kode's brand strings. Follow the [i18n guide](../internals/14_i18n.md#regenerating-catalogs) to regenerate catalogs if source strings change during conflict resolution.
 - Review `git diff --cached upstream/main` for Kode's app name, icons, application IDs, local macOS signing, release configuration, SSH runtime home and product marker, and fork attribution.
 - Follow the [client verification guidance](../../AGENTS.md#verifying) for user-visible changes.

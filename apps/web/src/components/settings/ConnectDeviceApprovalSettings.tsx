@@ -5,13 +5,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import * as DateTime from "effect/DateTime";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 import { BotIcon, MonitorIcon, SmartphoneIcon, TabletIcon, LaptopMinimalIcon } from "lucide-react";
 
 import type { ServerPairingLinkRecord } from "~/environments/primary";
 import { authEnvironment } from "~/state/auth";
-import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
@@ -35,7 +34,11 @@ function DeviceIcon({ device: { client } }: { device: Pick<AuthConnectDevice, "c
   return <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />;
 }
 
-function reportFailure(title: string, result: Parameters<typeof isAtomCommandInterrupted>[0]) {
+function reportFailure(
+  title: string,
+  result: Parameters<typeof isAtomCommandInterrupted>[0],
+  m: M,
+) {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
   toastManager.add(
@@ -112,12 +115,13 @@ export function ConnectDeviceApprovalSettings({
                   variant="destructive-outline"
                   disabled={!canWrite || busy}
                   onClick={() =>
-                    void run(request.id, async () =>
-                      reportFailure(
+                    void run(request.id, async () => {
+                      return reportFailure(
                         gt`Could not deny the device`,
                         await deny({ environmentId, input: { id: request.id } }),
-                      ),
-                    )
+                        resolve,
+                      );
+                    })
                   }
                 >
                   <T>Deny</T>
@@ -126,12 +130,13 @@ export function ConnectDeviceApprovalSettings({
                   size="xs"
                   disabled={!canWrite || busy}
                   onClick={() =>
-                    void run(request.id, async () =>
-                      reportFailure(
+                    void run(request.id, async () => {
+                      return reportFailure(
                         gt`Could not approve the device`,
                         await approve({ environmentId, input: { pairingLinkId: request.id } }),
-                      ),
-                    )
+                        resolve,
+                      );
+                    })
                   }
                 >
                   {busy ? gt`Saving…` : gt`Approve`}
@@ -176,15 +181,16 @@ export function ConnectDeviceApprovalSettings({
                   disabled={!canWrite || busy}
                   onClick={() =>
                     requestRevoke(gt`Revoke ${{ name: connectDeviceName(device, resolve) }}?`, () =>
-                      run(device.proofKeyThumbprint, async () =>
-                        reportFailure(
+                      run(device.proofKeyThumbprint, async () => {
+                        return reportFailure(
                           gt`Could not revoke the device`,
                           await revoke({
                             environmentId,
                             input: { proofKeyThumbprint: device.proofKeyThumbprint },
                           }),
-                        ),
-                      ),
+                          resolve,
+                        );
+                      }),
                     )
                   }
                 >
