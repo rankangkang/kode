@@ -1081,7 +1081,9 @@ export function PreviewView({
         }
       />
 
-      {previewBridge ? <BrowserAgentAccess threadRef={threadRef} /> : null}
+      {previewBridge && (!isServerTab || showEmptyState) ? (
+        <BrowserAgentAccess threadRef={threadRef} />
+      ) : null}
       <div ref={serverBodyRef} className="relative min-h-0 flex-1 overflow-hidden">
         {runtimeTabId && snapshot && isServerTab ? (
           <>

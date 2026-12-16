@@ -269,6 +269,25 @@ function setup() {
 }
 
 describe("PreviewView", () => {
+  it("keeps desktop sharing controls off a streamed server page", async () => {
+    setup();
+    mocks.streamedServerTab = true;
+    await using screen = await render(view());
+    await expect.element(page.getByTestId("server-browser-surface")).toBeInTheDocument();
+    expect(screen.container.querySelector("[data-browser-agent-access]")).toBeNull();
+    expect(mocks.remoteSharing).not.toHaveBeenCalled();
+  });
+
+  it.each(["idleServerTab", "idleDesktopTab", "nativeServerTab"] as const)(
+    "keeps desktop sharing available for %s",
+    async (tab) => {
+      setup();
+      mocks[tab] = true;
+      await using _screen = await render(view());
+      await expect.element(page.getByRole("button", { name: "Resume agent access" })).toBeVisible();
+    },
+  );
+
   it("keeps session access visible and revocable with no browser tabs", async () => {
     setup();
     mocks.showEmptyState = true;
