@@ -12,26 +12,10 @@ const publicLink = Schema.String.check(
     return url?.protocol === "https:" && !url.username && !url.password;
   }),
 );
-const DesktopDownloads = Schema.Struct({
-  version: Schema.NonEmptyString,
-  versions: Schema.optionalKey(
-    Schema.Struct({
-      macArm64: Schema.optionalKey(Schema.NonEmptyString),
-      macIntel: Schema.optionalKey(Schema.NonEmptyString),
-      windowsX64: Schema.optionalKey(Schema.NonEmptyString),
-      windowsArm64: Schema.optionalKey(Schema.NonEmptyString),
-    }),
-  ),
-  macArm64: Schema.optionalKey(publicLink),
-  macIntel: Schema.optionalKey(publicLink),
-  windowsX64: Schema.optionalKey(publicLink),
-  windowsArm64: Schema.optionalKey(publicLink),
-});
 const SetupLinks = Schema.Struct({
   guide: Schema.optionalKey(publicLink),
   deployment: Schema.optionalKey(publicLink),
-  stable: Schema.optionalKey(DesktopDownloads),
-  desktop: Schema.optionalKey(DesktopDownloads),
+  download: Schema.optionalKey(publicLink),
 });
 export type SetupLinks = typeof SetupLinks.Type;
 const isSetupLinks = Schema.is(SetupLinks);
@@ -116,7 +100,7 @@ export function takeConnectDestination(callbackUrl: string) {
   const resume = legacyConnectLocation(saved);
   if (!resume?.thread) return null;
   const { service, host, thread } = resume;
-  return "/#" + new URLSearchParams({ service, host, thread });
+  return "/app#" + new URLSearchParams({ service, host, thread });
 }
 
 const draftPrefix = "kode-connect-web:draft:";

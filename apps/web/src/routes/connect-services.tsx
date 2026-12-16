@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { ArrowLeftIcon } from "lucide-react";
 import { createFileRoute, Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -10,8 +9,6 @@ import {
   loadDefaultService,
 } from "../cloud/connectServer";
 import { useEnvironments } from "../state/environments";
-import { connectManagement } from "../connection/connect";
-import { ConnectWelcome } from "../components/ConnectWelcome";
 import { ConnectManagement } from "../components/settings/ConnectManagement";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -34,10 +31,6 @@ function ConnectServicesPage() {
   const navigate = useNavigate();
   const defaultService = Route.useLoaderData();
   const { environments } = useEnvironments();
-  const services = useAtomValue(connectManagement.instances);
-  const available = useAtomValue(connectManagement.managementAvailable);
-  const page = useLocation({ select: (location) => location.searchStr });
-  const publicPage = isConnectServerBuild ? new URLSearchParams(page).get("connectPage") : null;
   const canContinue =
     !isConnectServerBuild ||
     environments.some(
@@ -51,7 +44,7 @@ function ConnectServicesPage() {
   };
 
   // The catalog can be ready before Connect verifies and re-registers the saved hosts.
-  if (isConnectServerBuild && !publicPage && resume && !resumePaused) {
+  if (isConnectServerBuild && resume && !resumePaused) {
     const restored = environments.find(
       ({ entry, connection }) =>
         connection.phase === "connected" &&
@@ -72,24 +65,6 @@ function ConnectServicesPage() {
       }
       return <Navigate to="/" replace />;
     }
-  }
-  if (publicPage === "home" || publicPage === "download") {
-    const configured = services.some(
-      (service) => service.providerId === "kode-connect" || service.account,
-    );
-    return (
-      <ConnectWelcome
-        origin={defaultService?.origin ?? window.location.origin}
-        links={defaultService?.setupLinks}
-        download={publicPage === "download"}
-        signIn={Boolean(
-          defaultService?.sameOrigin && available && !configured && !environments.length,
-        )}
-        hasHost={
-          environments.length > 0 || services.some((service) => service.environments.length > 0)
-        }
-      />
-    );
   }
   return (
     <StandalonePage>
