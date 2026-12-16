@@ -17,6 +17,7 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
+import { kodeMigrationId } from "./kodeMigrationId.ts";
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
@@ -88,9 +89,10 @@ describe("runMigrations", () => {
         v2Migrations,
       );
       assert.deepStrictEqual(
-        steps,
+        steps.map((step) => step && { current: step.current, total: step.total }),
         v2Migrations.map((_, index) => ({ current: index + 1, total: v2Migrations.length })),
       );
+      assert.isTrue(steps.some((step) => step?.long));
       assert.deepStrictEqual(loggedSteps, steps);
       assert.isNull(yield* Ref.get(current));
       assert.deepStrictEqual(
@@ -204,6 +206,21 @@ describe("runMigrations", () => {
   );
 });
 
+it.effect("resumes a Kode 142 database without replaying upstream migrations", () =>
+  Effect.gen(function* () {
+    yield* runMigrations({ toMigrationInclusive: 142 });
+    const before = yield* history;
+    assert.deepStrictEqual(before.slice(-1), [[142, "LimitRecoveryWakeIndex"]]);
+    const applied = yield* runMigrations({ toMigrationInclusive: 151 });
+    assert.deepStrictEqual(
+      applied.map(([id]) => id),
+      [143, 144, 145, 146, 147, 148, 149, 150, 151],
+    );
+    assert.deepStrictEqual((yield* history).slice(0, before.length), before);
+    assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 151 }), []);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 // The npm launcher reads the highest migration id from these file names.
 it.effect("registers every migration file", () =>
   Effect.gen(function* () {
@@ -212,7 +229,10 @@ it.effect("registers every migration file", () =>
     const dir = path.join(import.meta.dirname, "Migrations");
     const files = (yield* fs.readDirectory(dir)).flatMap((name) => {
       const match = /^(\d+)_(\w+)\.ts$/.exec(name);
-      return match ? [[Number(match[1]), match[2]] as const] : [];
+      if (!match) return [];
+      const id = Number(match[1]);
+      const local = match[2] === "KodeConnectGrantSource" || match[2] === "ReversePeerLinks";
+      return [[local ? id : kodeMigrationId(id), match[2]] as const];
     });
     assert.deepStrictEqual(
       files.toSorted(([a], [b]) => a - b),

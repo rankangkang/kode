@@ -28,18 +28,8 @@
     " está disponible. Puede incluir una corrección."
   ],
   "72dea87608e4858d": ["Actualizar a ", ["version"]],
-  "f5d6ce2d99bfd656": [
-    "Descargando ",
-    ["version"],
-    ". T3 Code se reiniciará cuando termine la descarga."
-  ],
-  "0bd4046617777107": [
-    "Descargando ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). T3 Code se reiniciará cuando termine la descarga."
-  ],
+  "6c20f0e321c37953": ["Descargando ", ["version"], "."],
+  "c94fd55a1205c79a": ["Descargando ", ["version"], " (", ["percent"], " %)."],
   "542df728e6d87def": "Busca actualizaciones en la página de versiones.",
   "c53bda742e62e95f": "Abrir versiones",
   "d9798df2bfdb7606": "La política gestionada de tu organización impidió que T3 Code se iniciara. Envía los detalles de abajo a tu administrador de TI.",
@@ -59,38 +49,25 @@
   "1f0546c43b56fda7": "T3 Code usará el backend de Windows en este inicio y volverá a intentar WSL la próxima vez que se abra la app.",
   "1d2cdba7f33a334f": "No se pudo iniciar el backend de WSL",
   "c3833e8fb4e7d79b": "Se usa el backend de Windows para que T3 Code pueda abrirse. Vuelve a activar el backend de WSL en Ajustes > Compartir y acceso cuando la distro de WSL esté arreglada.",
-  "68f8b42f4b4d9059": "Otro servidor, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo. Detén ese servidor o prueba `kode update`. Si el lanzador antiguo no puede actualizarse, ejecuta `kode service uninstall` y, si quieres, reinstálalo con `kode service install` desde una CLI actual. Si falta `kode` o está desactualizado, instala primero la CLI de Kode correspondiente desde las publicaciones de Kode. Pasa `--base-dir` con el directorio de Kode del servicio a cada comando. Si es un servicio antiguo, detén solo el que utiliza este directorio. Vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución.",
-  "283cf1a601cb0d8d": [
-    "El servicio en segundo plano de Kode está usando este directorio de Kode (PID ",
+  "b18dfd17f2285dff": [
+    "The Kode background service is using this Kode home (PID ",
     ["pid"],
-    ", puerto ",
+    ", port ",
     ["port"],
-    ", versión ",
+    ", version ",
     ["version"],
-    "). Detenlo con `kode service uninstall`, indicando este directorio con `--base-dir`, o detén el servicio antiguo que lo utiliza. Vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "659d3e95c9730d91": [
-    "El servicio en segundo plano de Kode está usando este directorio de Kode (PID ",
+  "09aca65d871ee704": [
+    "The Kode background service is using this Kode home (PID ",
     ["pid"],
-    ", puerto ",
+    ", port ",
     ["port"],
-    "). Detenlo con `kode service uninstall`, indicando este directorio con `--base-dir`, o detén el servicio antiguo que lo utiliza. Vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
-  ],
-  "4075ad93b80e3ca2": [
-    "Otro servidor, por ejemplo `kode serve` o uno iniciado por SSH, está usando este directorio de Kode (PID ",
-    ["pid"],
-    ", puerto ",
-    ["port"],
-    ", versión ",
-    ["version"],
-    "). Si una app de T3 Code en otra máquina lo inició por SSH, esa app lo reinicia: elimina o desconecta allí ese entorno SSH, o cierra la app. Después detén el servidor y vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
-  ],
-  "a0294588425ea7e0": [
-    "Otro servidor, por ejemplo `kode serve` o uno iniciado por SSH, está usando este directorio de Kode (PID ",
-    ["pid"],
-    ", puerto ",
-    ["port"],
-    "). Si una app de T3 Code en otra máquina lo inició por SSH, esa app lo reinicia: elimina o desconecta allí ese entorno SSH, o cierra la app. Después detén el servidor y vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "8d0e24a49eef1cd1": "Comprueba el servidor de desarrollo y vuelve a intentarlo.",
   "84da4a267b180590": "Compila la app web en esta carpeta. La ventana se recarga cuando aparece index.html.",
@@ -237,5 +214,27 @@
   "4188ef53a7b02ef1": "Imágenes",
   "c38ec1ad5100c82e": "Se requiere una actualización manual",
   "50423d47fe8e463f": "Esta copia no puede instalar actualizaciones. Ejecuta la AppImage directamente o instala el paquete .deb en Ubuntu o Debian.",
-  "9836bb67559ddebc": "Abrir descargas"
+  "9836bb67559ddebc": "Abrir descargas",
+  "68f8b42f4b4d9059": "Otro servidor, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo. Detén ese servidor o prueba `kode update`. Si el lanzador antiguo no puede actualizarse, ejecuta `kode service uninstall` y, si quieres, reinstálalo con `kode service install` desde una CLI actual. Si falta `kode` o está desactualizado, instala primero la CLI de Kode correspondiente desde las publicaciones de Kode. Pasa `--base-dir` con el directorio de Kode del servicio a cada comando. Si es un servicio antiguo, detén solo el que utiliza este directorio. Vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución.",
+  "3e46f873d4d0cc68": [
+    "Otro servidor, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o prueba `kode update`. Si el lanzador antiguo no puede actualizarse, ejecuta `kode service uninstall` y, si quieres, reinstálalo con `kode service install` desde una CLI actual. Si falta `kode` o está desactualizado, instala primero la CLI de Kode correspondiente desde las publicaciones de Kode, y pasa `",
+    ["flag"],
+    "` a cada comando. Si es un servicio antiguo, detén solo el que utiliza este directorio. Vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+  ],
+  "4075ad93b80e3ca2": [
+    "Otro servidor, por ejemplo `kode serve` o uno iniciado por SSH, está usando este directorio de Kode (PID ",
+    ["pid"],
+    ", puerto ",
+    ["port"],
+    ", versión ",
+    ["version"],
+    "). Si una app de T3 Code en otra máquina lo inició por SSH, esa app lo reinicia: elimina o desconecta allí ese entorno SSH, o cierra la app. Después detén el servidor y vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+  ],
+  "a0294588425ea7e0": [
+    "Otro servidor, por ejemplo `kode serve` o uno iniciado por SSH, está usando este directorio de Kode (PID ",
+    ["pid"],
+    ", puerto ",
+    ["port"],
+    "). Si una app de T3 Code en otra máquina lo inició por SSH, esa app lo reinicia: elimina o desconecta allí ese entorno SSH, o cierra la app. Después detén el servidor y vuelve a abrir Kode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
+  ]
 }

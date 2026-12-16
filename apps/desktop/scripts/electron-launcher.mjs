@@ -18,7 +18,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `com.cmkk.kode.dev.${devBundleIdSuffix || "local"}`
   : "com.cmkk.kode";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["t3code-dev"] : ["t3code"];
-const LAUNCHER_VERSION = 20;
+const LAUNCHER_VERSION = 21;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",
@@ -269,7 +269,9 @@ function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "Kode captures the active window when you use the snapshot shortcut.",
+      "Kode uses screen access for window snapshots and to start chat minimap audio sync. Sync stops video immediately.",
+    NSAudioCaptureUsageDescription:
+      "The chat minimap reacts to system audio, including calls and alerts. Audio stays on this Mac and is never saved.",
     NSDocumentsFolderUsageDescription: "Kode reads project files you open in the desktop app.",
   };
 }

@@ -220,14 +220,26 @@ export const awaitHomeAvailable = Effect.fn("DesktopHomeOwner.awaitHomeAvailable
   return true;
 });
 
-export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
-  Option.match(owner, {
-    onNone: () =>
-      m(
+/**
+ * For a home whose owner is unknown. `baseDir` is the T3 home itself (not its `userdata`), or null
+ * when the backend's home is not known here, as for a WSL distro without an absolute T3CODE_HOME.
+ */
+export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
+  baseDir === null
+    ? m(
         msg(
           "Another server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `kode update`. If the older launcher cannot update, run `kode service uninstall` and optionally reinstall with `kode service install` from a current CLI. If `kode` is missing or outdated, install the matching Kode CLI from Kode releases first. Pass `--base-dir` with the service's Kode home to each command. For a legacy service, stop only the service that owns this home. Then reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.",
         ),
-      ),
+      )
+    : m(
+        msg`Another server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`kode update\`. If the older launcher cannot update, run \`kode service uninstall\` and optionally reinstall with \`kode service install\` from a current CLI. If \`kode\` is missing or outdated, install the matching Kode CLI from Kode releases first, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. For a legacy service, stop only the service that owns this home. Then reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.`,
+      );
+
+/** `baseDir` is the T3 home itself, not its `userdata` state directory. */
+export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: string): string => {
+  const uninstallCommand = `kode service uninstall --base-dir "${baseDir}"`;
+  return Option.match(owner, {
+    onNone: () => unknownHomeOwnerMessage(baseDir),
     onSome: (owner) => {
       const variables = {
         pid: String(owner.pid),
@@ -237,10 +249,10 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg`The Kode background service is using this Kode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`kode service uninstall\`, passing \`--base-dir\` with this Kode home, or stop the legacy service that owns this home. Reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The Kode background service is using this Kode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.`,
             )
           : m(
-              msg`The Kode background service is using this Kode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`kode service uninstall\`, passing \`--base-dir\` with this Kode home, or stop the legacy service that owns this home. Reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The Kode background service is using this Kode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion
@@ -252,3 +264,4 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
           );
     },
   });
+};

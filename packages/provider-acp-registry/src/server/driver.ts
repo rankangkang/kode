@@ -32,9 +32,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
-  makeAcpRegistryAdapterV2Driver,
-  type AcpRegistryAdapterV2DriverEnv,
-  type AcpRegistryAdapterV2Options,
+  makeAcpRegistryAdapterDriver,
+  type AcpRegistryAdapterDriverEnv,
+  type AcpRegistryAdapterOptions,
 } from "./adapter.ts";
 import { makeAcpRegistryTextGeneration } from "./textGeneration.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
@@ -677,12 +677,12 @@ const checkAcpRegistryProviderReadiness = Effect.fn("AcpRegistryDriver.checkProv
 );
 
 export type AcpRegistryDriverEnv =
-  | AcpRegistryAdapterV2DriverEnv
+  | AcpRegistryAdapterDriverEnv
   | Digest.Digest
   | ProviderHost.ProviderHost;
 
 export const makeAcpRegistryDriver = (
-  options: Pick<AcpRegistryAdapterV2Options, "normalizeCommands" | "prepareUserMessage"> & {
+  options: Pick<AcpRegistryAdapterOptions, "normalizeCommands" | "prepareUserMessage"> & {
     readonly driverKind: ProviderDriverKind;
     readonly metadata: ProviderDriverMetadata;
   },
@@ -738,7 +738,7 @@ export const makeAcpRegistryDriver = (
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
     const workspaceProbeSemaphore = yield* Semaphore.make(2);
-    const orchestrationAdapter = yield* makeAcpRegistryAdapterV2Driver(options)
+    const orchestrationAdapter = yield* makeAcpRegistryAdapterDriver(options)
       .create({
         instanceId,
         displayName,

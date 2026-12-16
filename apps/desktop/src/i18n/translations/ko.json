@@ -28,16 +28,8 @@
     "을(를) 사용할 수 있습니다. 문제가 수정되었을 수 있습니다."
   ],
   "72dea87608e4858d": [["version"], "(으)로 업데이트"],
-  "f5d6ce2d99bfd656": [
-    ["version"],
-    "을(를) 다운로드하는 중입니다. 다운로드가 끝나면 T3 Code가 다시 시작됩니다."
-  ],
-  "0bd4046617777107": [
-    ["version"],
-    "을(를) 다운로드하는 중입니다(",
-    ["percent"],
-    "%). 다운로드가 끝나면 T3 Code가 다시 시작됩니다."
-  ],
+  "6c20f0e321c37953": [["version"], "을(를) 다운로드하는 중입니다."],
+  "c94fd55a1205c79a": [["version"], "을(를) 다운로드하는 중입니다(", ["percent"], "%)."],
   "542df728e6d87def": "릴리스 페이지에서 업데이트를 확인하세요.",
   "c53bda742e62e95f": "릴리스 열기",
   "d9798df2bfdb7606": "조직의 관리 정책 때문에 T3 Code를 시작하지 못했습니다. 아래 세부 정보를 IT 관리자에게 보내세요.",
@@ -57,38 +49,25 @@
   "1f0546c43b56fda7": "이번 실행에서는 T3 Code가 Windows 백엔드를 사용하고, 다음에 앱을 시작할 때 WSL을 다시 시도합니다.",
   "1d2cdba7f33a334f": "WSL 백엔드를 시작할 수 없습니다",
   "c3833e8fb4e7d79b": "T3 Code를 열 수 있도록 Windows 백엔드로 전환합니다. WSL 배포판을 고친 후 설정 > 공유 및 액세스에서 WSL 백엔드를 다시 켜세요.",
-  "68f8b42f4b4d9059": "백그라운드 서비스와 같은 다른 서버가 이 데이터 디렉터리를 사용 중이거나 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `kode update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `kode service uninstall`을 실행한 후 필요에 따라 최신 CLI에서 `kode service install`로 다시 설치하세요. `kode`가 없거나 오래되었다면 먼저 Kode 릴리스에서 맞는 CLI를 설치하세요. 각 명령의 `--base-dir`에 서비스의 Kode 홈을 지정하세요. 이전 서비스인 경우 이 홈을 사용하는 서비스만 중지하세요. 이후 Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다.",
-  "283cf1a601cb0d8d": [
-    "Kode 백그라운드 서비스가 이 Kode 홈(PID ",
+  "b18dfd17f2285dff": [
+    "The Kode background service is using this Kode home (PID ",
     ["pid"],
-    ", 포트 ",
+    ", port ",
     ["port"],
-    ", 버전 ",
+    ", version ",
     ["version"],
-    ")을 사용 중입니다. 이 홈을 `--base-dir`로 지정해 `kode service uninstall`로 중지하거나 이 홈을 사용하는 이전 서비스를 중지하세요. Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "659d3e95c9730d91": [
-    "Kode 백그라운드 서비스가 이 Kode 홈(PID ",
+  "09aca65d871ee704": [
+    "The Kode background service is using this Kode home (PID ",
     ["pid"],
-    ", 포트 ",
+    ", port ",
     ["port"],
-    ")을 사용 중입니다. 이 홈을 `--base-dir`로 지정해 `kode service uninstall`로 중지하거나 이 홈을 사용하는 이전 서비스를 중지하세요. Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다."
-  ],
-  "4075ad93b80e3ca2": [
-    "다른 서버(예: `kode serve` 또는 SSH로 시작된 서버)가 이 Kode 홈(PID ",
-    ["pid"],
-    ", 포트 ",
-    ["port"],
-    ", 버전 ",
-    ["version"],
-    ")을 사용 중입니다. 다른 머신의 T3 Code 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 해당 머신에서 SSH 환경을 제거하거나 연결을 끊거나 앱을 종료하세요. 그런 다음 서버를 중지하고 Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다."
-  ],
-  "a0294588425ea7e0": [
-    "다른 서버(예: `kode serve` 또는 SSH로 시작된 서버)가 이 Kode 홈(PID ",
-    ["pid"],
-    ", 포트 ",
-    ["port"],
-    ")을 사용 중입니다. 다른 머신의 T3 Code 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 해당 머신에서 SSH 환경을 제거하거나 연결을 끊거나 앱을 종료하세요. 그런 다음 서버를 중지하고 Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "8d0e24a49eef1cd1": "개발 서버를 확인한 후 다시 시도하세요.",
   "84da4a267b180590": "이 폴더에 웹 앱을 빌드하세요. index.html이 생기면 창이 다시 로드됩니다.",
@@ -235,5 +214,27 @@
   "4188ef53a7b02ef1": "이미지",
   "c38ec1ad5100c82e": "수동 업데이트 필요",
   "50423d47fe8e463f": "이 복사본은 업데이트를 설치할 수 없습니다. AppImage를 직접 실행하거나 Ubuntu 또는 Debian에서 .deb 패키지를 설치하세요.",
-  "9836bb67559ddebc": "다운로드 페이지 열기"
+  "9836bb67559ddebc": "다운로드 페이지 열기",
+  "68f8b42f4b4d9059": "백그라운드 서비스와 같은 다른 서버가 이 데이터 디렉터리를 사용 중이거나 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `kode update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `kode service uninstall`을 실행한 후 필요에 따라 최신 CLI에서 `kode service install`로 다시 설치하세요. `kode`가 없거나 오래되었다면 먼저 Kode 릴리스에서 맞는 CLI를 설치하세요. 각 명령의 `--base-dir`에 서비스의 Kode 홈을 지정하세요. 이전 서비스인 경우 이 홈을 사용하는 서비스만 중지하세요. 이후 Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다.",
+  "3e46f873d4d0cc68": [
+    "백그라운드 서비스와 같은 다른 서버가 이 데이터 디렉터리를 사용 중이거나 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `kode update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `kode service uninstall`을 실행한 후 필요에 따라 최신 CLI에서 `kode service install`로 다시 설치하세요. `kode`가 없거나 오래되었다면 먼저 Kode 릴리스에서 맞는 CLI를 설치하고, 각 명령에 `",
+    ["flag"],
+    "`를 전달하세요. 이전 서비스인 경우 이 홈을 사용하는 서비스만 중지하세요. 이후 Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다."
+  ],
+  "4075ad93b80e3ca2": [
+    "다른 서버(예: `kode serve` 또는 SSH로 시작된 서버)가 이 Kode 홈(PID ",
+    ["pid"],
+    ", 포트 ",
+    ["port"],
+    ", 버전 ",
+    ["version"],
+    ")을 사용 중입니다. 다른 머신의 T3 Code 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 해당 머신에서 SSH 환경을 제거하거나 연결을 끊거나 앱을 종료하세요. 그런 다음 서버를 중지하고 Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다."
+  ],
+  "a0294588425ea7e0": [
+    "다른 서버(예: `kode serve` 또는 SSH로 시작된 서버)가 이 Kode 홈(PID ",
+    ["pid"],
+    ", 포트 ",
+    ["port"],
+    ")을 사용 중입니다. 다른 머신의 T3 Code 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 해당 머신에서 SSH 환경을 제거하거나 연결을 끊거나 앱을 종료하세요. 그런 다음 서버를 중지하고 Kode를 다시 여세요. 별도의 T3CODE_HOME을 설정하여 실행 중인 서버와 페어링할 수도 있습니다."
+  ]
 }

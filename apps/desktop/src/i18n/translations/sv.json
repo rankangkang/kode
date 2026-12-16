@@ -28,18 +28,8 @@
     " är tillgänglig. Den kan innehålla en korrigering."
   ],
   "72dea87608e4858d": ["Uppdatera till ", ["version"]],
-  "f5d6ce2d99bfd656": [
-    "Laddar ner ",
-    ["version"],
-    ". T3 Code startar om när nedladdningen är klar."
-  ],
-  "0bd4046617777107": [
-    "Laddar ner ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). T3 Code startar om när nedladdningen är klar."
-  ],
+  "6c20f0e321c37953": ["Laddar ner ", ["version"], "."],
+  "c94fd55a1205c79a": ["Laddar ner ", ["version"], " (", ["percent"], " %)."],
   "542df728e6d87def": "Sök efter uppdateringar på versionssidan.",
   "c53bda742e62e95f": "Öppna versioner",
   "d9798df2bfdb7606": "Din organisations hanterade policy hindrade T3 Code från att starta. Skicka informationen nedan till din IT-administratör.",
@@ -59,38 +49,25 @@
   "1f0546c43b56fda7": "T3 Code använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
   "c3833e8fb4e7d79b": "Faller tillbaka på Windows-backend så att T3 Code kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
-  "68f8b42f4b4d9059": "En annan server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa servern eller prova `kode update`. Om den äldre startaren inte kan uppdateras, kör `kode service uninstall` och installera vid behov om med `kode service install` från ett aktuellt CLI. Om `kode` saknas eller är inaktuellt, installera först rätt Kode-CLI från Kodes releaser. Ange tjänstens Kode-hemkatalog med `--base-dir` i varje kommando. För en äldre tjänst, stoppa bara tjänsten som använder katalogen. Öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs.",
-  "283cf1a601cb0d8d": [
-    "Kodes bakgrundstjänst använder den här Kode-hemkatalogen (PID ",
+  "b18dfd17f2285dff": [
+    "The Kode background service is using this Kode home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stoppa den med `kode service uninstall` och ange katalogen med `--base-dir`, eller stoppa den äldre tjänst som använder katalogen. Öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "659d3e95c9730d91": [
-    "Kodes bakgrundstjänst använder den här Kode-hemkatalogen (PID ",
+  "09aca65d871ee704": [
+    "The Kode background service is using this Kode home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stoppa den med `kode service uninstall` och ange katalogen med `--base-dir`, eller stoppa den äldre tjänst som använder katalogen. Öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
-  "4075ad93b80e3ca2": [
-    "En annan server (till exempel `kode serve` eller en som startats via SSH) använder den här Kode-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Om en T3 Code-app på en annan dator startade den via SSH, startar den om servern: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
-  "a0294588425ea7e0": [
-    "En annan server (till exempel `kode serve` eller en som startats via SSH) använder den här Kode-hemkatalogen (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Om en T3 Code-app på en annan dator startade den via SSH, startar den om servern: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "8d0e24a49eef1cd1": "Kontrollera utvecklingsservern och försök igen.",
   "84da4a267b180590": "Bygg webbappen till den här mappen. Fönstret laddas om när index.html dyker upp.",
@@ -237,5 +214,27 @@
   "4188ef53a7b02ef1": "Bilder",
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
-  "9836bb67559ddebc": "Öppna nedladdningssidan"
+  "9836bb67559ddebc": "Öppna nedladdningssidan",
+  "68f8b42f4b4d9059": "En annan server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa servern eller prova `kode update`. Om den äldre startaren inte kan uppdateras, kör `kode service uninstall` och installera vid behov om med `kode service install` från ett aktuellt CLI. Om `kode` saknas eller är inaktuellt, installera först rätt Kode-CLI från Kodes releaser. Ange tjänstens Kode-hemkatalog med `--base-dir` i varje kommando. För en äldre tjänst, stoppa bara tjänsten som använder katalogen. Öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs.",
+  "3e46f873d4d0cc68": [
+    "En annan server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa servern eller prova `kode update`. Om den äldre startaren inte kan uppdateras, kör `kode service uninstall` och installera vid behov om med `kode service install` från ett aktuellt CLI. Om `kode` saknas eller är inaktuellt, installera först rätt Kode-CLI från Kodes releaser och skicka med `",
+    ["flag"],
+    "` i varje kommando. För en äldre tjänst, stoppa bara tjänsten som använder katalogen. Öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
+  "4075ad93b80e3ca2": [
+    "En annan server (till exempel `kode serve` eller en som startats via SSH) använder den här Kode-hemkatalogen (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Om en T3 Code-app på en annan dator startade den via SSH, startar den om servern: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
+  "a0294588425ea7e0": [
+    "En annan server (till exempel `kode serve` eller en som startats via SSH) använder den här Kode-hemkatalogen (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Om en T3 Code-app på en annan dator startade den via SSH, startar den om servern: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Kode igen. Du kan också ange ett separat T3CODE_HOME och parkoppla med servern som körs."
+  ]
 }

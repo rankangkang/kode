@@ -23,18 +23,8 @@
   "0d4569fb5cff90e0": "Checking for a newer version…",
   "be924a534cb8ecc5": ["Version ", ["version"], " is available. It can contain a fix."],
   "72dea87608e4858d": ["Update to ", ["version"]],
-  "f5d6ce2d99bfd656": [
-    "Downloading ",
-    ["version"],
-    ". T3 Code restarts when the download is done."
-  ],
-  "0bd4046617777107": [
-    "Downloading ",
-    ["version"],
-    " (",
-    ["percent"],
-    "%). T3 Code restarts when the download is done."
-  ],
+  "6c20f0e321c37953": ["Downloading ", ["version"], "."],
+  "c94fd55a1205c79a": ["Downloading ", ["version"], " (", ["percent"], "%)."],
   "542df728e6d87def": "Check the releases page for updates.",
   "c53bda742e62e95f": "Open releases",
   "d9798df2bfdb7606": "Your organization's managed policy stopped T3 Code from starting. Send the details below to your IT administrator.",
@@ -54,38 +44,25 @@
   "1f0546c43b56fda7": "T3 Code will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
   "c3833e8fb4e7d79b": "Falling back to the Windows backend so T3 Code can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
-  "68f8b42f4b4d9059": "Another server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `kode update`. If the older launcher cannot update, run `kode service uninstall` and optionally reinstall with `kode service install` from a current CLI. If `kode` is missing or outdated, install the matching Kode CLI from Kode releases first. Pass `--base-dir` with the service's Kode home to each command. For a legacy service, stop only the service that owns this home. Then reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.",
-  "283cf1a601cb0d8d": [
+  "b18dfd17f2285dff": [
     "The Kode background service is using this Kode home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `kode service uninstall`, passing `--base-dir` with this Kode home, or stop the legacy service that owns this home. Reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "659d3e95c9730d91": [
+  "09aca65d871ee704": [
     "The Kode background service is using this Kode home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `kode service uninstall`, passing `--base-dir` with this Kode home, or stop the legacy service that owns this home. Reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "4075ad93b80e3ca2": [
-    "Another server (for example `kode serve`, or one started over SSH) is using this Kode home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "a0294588425ea7e0": [
-    "Another server (for example `kode serve`, or one started over SSH) is using this Kode home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "8d0e24a49eef1cd1": "Check the dev server, then try again.",
   "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
@@ -232,5 +209,27 @@
   "4188ef53a7b02ef1": "Images",
   "c38ec1ad5100c82e": "Manual update required",
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
-  "9836bb67559ddebc": "Open downloads"
+  "9836bb67559ddebc": "Open downloads",
+  "68f8b42f4b4d9059": "Another server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `kode update`. If the older launcher cannot update, run `kode service uninstall` and optionally reinstall with `kode service install` from a current CLI. If `kode` is missing or outdated, install the matching Kode CLI from Kode releases first. Pass `--base-dir` with the service's Kode home to each command. For a legacy service, stop only the service that owns this home. Then reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.",
+  "3e46f873d4d0cc68": [
+    "Another server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `kode update`. If the older launcher cannot update, run `kode service uninstall` and optionally reinstall with `kode service install` from a current CLI. If `kode` is missing or outdated, install the matching Kode CLI from Kode releases first, and pass `",
+    ["flag"],
+    "` to each command. For a legacy service, stop only the service that owns this home. Then reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "4075ad93b80e3ca2": [
+    "Another server (for example `kode serve`, or one started over SSH) is using this Kode home (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "a0294588425ea7e0": [
+    "Another server (for example `kode serve`, or one started over SSH) is using this Kode home (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server."
+  ]
 }

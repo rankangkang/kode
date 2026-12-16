@@ -50,9 +50,13 @@ export function subscribeFileWriteAccess(
   { environmentId }: FileSaveTarget,
   onWritable: () => void,
 ) {
-  let writable = readEnvironmentScope(environmentId, AuthFilesystemWriteScope);
-  return appAtomRegistry.subscribe(environmentSession.sessionStateAtom(environmentId), (state) => {
-    const next = sessionHasScope(state, AuthFilesystemWriteScope);
+  const session = environmentSession.sessionStateAtom(environmentId);
+  // A reconnect can return the same grant retained while the socket was offline.
+  const settledWritable = (state: Parameters<typeof sessionHasScope>[0]) =>
+    !state.waiting && sessionHasScope(state, AuthFilesystemWriteScope);
+  let writable = settledWritable(appAtomRegistry.get(session));
+  return appAtomRegistry.subscribe(session, (state) => {
+    const next = settledWritable(state);
     const regained = next && !writable;
     writable = next;
     if (regained) onWritable();
