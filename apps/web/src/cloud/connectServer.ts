@@ -18,6 +18,14 @@ const SetupLinks = Schema.Struct({
   desktop: Schema.optionalKey(
     Schema.Struct({
       version: Schema.NonEmptyString,
+      versions: Schema.optionalKey(
+        Schema.Struct({
+          macArm64: Schema.NonEmptyString,
+          macIntel: Schema.NonEmptyString,
+          windowsX64: Schema.NonEmptyString,
+          windowsArm64: Schema.NonEmptyString,
+        }),
+      ),
       macArm64: publicLink,
       macIntel: publicLink,
       windowsX64: publicLink,

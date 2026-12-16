@@ -254,19 +254,28 @@ function ConnectSetupLinks({
             </MenuTrigger>
             <MenuPopup align="start">
               <MenuGroup>
-                <MenuGroupLabel>{desktop.version}</MenuGroupLabel>
-                {[
-                  ["macOS · Apple Silicon", desktop.macArm64],
-                  ["macOS · Intel", desktop.macIntel],
-                  ["Windows · x64", desktop.windowsX64],
-                  ["Windows · ARM64", desktop.windowsArm64],
-                ].map(([label, href]) => (
+                {desktop.versions ? null : <MenuGroupLabel>{desktop.version}</MenuGroupLabel>}
+                {(
+                  [
+                    ["macOS · Apple Silicon", "macArm64"],
+                    ["macOS · Intel", "macIntel"],
+                    ["Windows · x64", "windowsX64"],
+                    ["Windows · ARM64", "windowsArm64"],
+                  ] as const
+                ).map(([label, platform]) => (
                   <MenuItem
                     key={label}
                     nativeButton={false}
-                    render={<a href={href} target="_blank" rel="noreferrer" />}
+                    render={<a href={desktop[platform]} target="_blank" rel="noreferrer" />}
                   >
-                    {label}
+                    <span>
+                      {label}
+                      {desktop.versions ? (
+                        <span className="block text-xs text-muted-foreground tabular-nums">
+                          {desktop.versions[platform]}
+                        </span>
+                      ) : null}
+                    </span>
                   </MenuItem>
                 ))}
               </MenuGroup>
