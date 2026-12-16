@@ -77,7 +77,9 @@ describe("hostedPairing", () => {
     expect(takeConnectDestination(callback)).toBeNull();
     rememberConnectDestination("private", "login");
     expect(takeConnectDestination(callback.replace("login", "other"))).toBeNull();
-    expect(takeConnectDestination(callback)).toBe("/#service=private&host=mac&thread=thread%3A42");
+    expect(takeConnectDestination(callback)).toBe(
+      "/app#service=private&host=mac&thread=thread%3A42",
+    );
     expect(takeConnectDestination(callback)).toBeNull();
   });
 

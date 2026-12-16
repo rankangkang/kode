@@ -9,7 +9,6 @@ import {
 import { useGT, useMessages, T } from "gt-react";
 import { useId, useState } from "react";
 import {
-  ArrowRightIcon,
   ClipboardPasteIcon,
   DownloadIcon,
   EllipsisIcon,
@@ -58,15 +57,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import {
-  Menu,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuPopup,
-  MenuSeparator,
-  MenuTrigger,
-} from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
@@ -244,94 +235,21 @@ export function ConnectManagement({
   );
 }
 
-export const downloadPlatforms = [
-  ["macOS · Apple Silicon", "macArm64"],
-  ["macOS · Intel", "macIntel"],
-  ["Windows · x64", "windowsX64"],
-  ["Windows · ARM64", "windowsArm64"],
-] as const;
-
-function DesktopDownloadGroup({
-  downloads,
-  stable = false,
-}: {
-  readonly downloads: NonNullable<SetupLinks["desktop"]>;
-  readonly stable?: boolean;
-}) {
-  return (
-    <MenuGroup>
-      <MenuGroupLabel>
-        <span>{stable ? <T>Stable (recommended)</T> : <T>Nightly (early access)</T>}</span>
-        {downloads.versions ? null : (
-          <span className="block tabular-nums">{downloads.version}</span>
-        )}
-      </MenuGroupLabel>
-      {downloadPlatforms.map(([label, platform]) => {
-        const href = downloads[platform];
-        if (!href)
-          return (
-            <MenuItem key={platform} disabled>
-              {label} <T>Unavailable</T>
-            </MenuItem>
-          );
-        return (
-          <MenuItem
-            key={platform}
-            nativeButton={false}
-            render={<a href={href} target="_blank" rel="noreferrer" />}
-          >
-            <span>
-              {label}
-              {downloads.versions ? (
-                <span className="block text-xs text-muted-foreground tabular-nums">
-                  {downloads.versions[platform]}
-                </span>
-              ) : null}
-            </span>
-          </MenuItem>
-        );
-      })}
-    </MenuGroup>
-  );
-}
-
-function DesktopDownloadMenu({ links: { stable, desktop } }: { readonly links: SetupLinks }) {
-  if (!stable && !desktop) return null;
-  return (
-    <Menu>
-      <MenuTrigger render={<Button size="xs" variant="outline" />}>
-        <DownloadIcon aria-hidden />
-        <T>Download Kode</T>
-      </MenuTrigger>
-      <MenuPopup align="start">
-        {stable ? (
-          <DesktopDownloadGroup downloads={stable} stable />
-        ) : (
-          <MenuGroup>
-            <MenuGroupLabel>
-              <T>Stable release unavailable</T>
-            </MenuGroupLabel>
-          </MenuGroup>
-        )}
-        {desktop ? (
-          <>
-            <MenuSeparator />
-            <DesktopDownloadGroup downloads={desktop} />
-          </>
-        ) : null}
-      </MenuPopup>
-    </Menu>
-  );
-}
-
 function ConnectSetupLinks({ links }: { readonly links: SetupLinks }) {
-  const { stable, desktop, guide, deployment } = links;
-  if (!stable && !desktop && !guide && !deployment) return null;
+  const { download, guide, deployment } = links;
+  if (!download && !guide && !deployment) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs text-muted-foreground">
-      {stable || desktop ? (
+      {download ? (
         <div className="order-last sm:order-first">
-          <DesktopDownloadMenu links={links} />
+          <Button
+            size="xs"
+            variant="outline"
+            render={<a href={download} target="_blank" rel="noreferrer" />}
+          >
+            <DownloadIcon aria-hidden />
+            <T>Download Kode</T>
+          </Button>
         </div>
       ) : null}
       {guide ? (
@@ -348,13 +266,7 @@ function ConnectSetupLinks({ links }: { readonly links: SetupLinks }) {
   );
 }
 
-export function DefaultServiceSignIn({
-  origin,
-  prominent = false,
-}: {
-  readonly origin: string;
-  readonly prominent?: boolean;
-}) {
+function DefaultServiceSignIn({ origin }: { readonly origin: string }) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
   const signIn = async () => {
@@ -380,10 +292,9 @@ export function DefaultServiceSignIn({
     }
   };
   return (
-    <Button size={prominent ? "xl" : "default"} disabled={busy} onClick={() => void signIn()}>
+    <Button disabled={busy} onClick={() => void signIn()}>
       {busy ? <Spinner /> : null}
       <T>Sign in</T>
-      {prominent && !busy ? <ArrowRightIcon aria-hidden /> : null}
     </Button>
   );
 }
