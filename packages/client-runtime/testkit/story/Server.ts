@@ -384,6 +384,8 @@ export const Server = {
     return Host.define(id, {
       label: `Update Host (${id})`,
       httpBaseUrl: `https://${id}.example.test`,
+      // Kode's update atoms refuse hosts without the Kode product marker.
+      product: "kode",
       serverVersion: "0.0.30",
       capabilities: {
         repositoryIdentity: true,

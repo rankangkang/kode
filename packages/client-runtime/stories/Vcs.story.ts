@@ -403,6 +403,7 @@ describe("Spec: VCS Subscriptions, Cached Refs, and Stacked Actions", () => {
             actionId: Vcs.transportActionId(box, cwd, "invalidate-success"),
             cwd,
             action,
+            commitScope: "staged",
             threadId,
             projectId,
           },
