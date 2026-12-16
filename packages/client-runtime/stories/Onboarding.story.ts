@@ -74,6 +74,8 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
       });
       const selfUpdatable = Story.Host.define("env-self-update", {
         label: "Older Self-Updatable",
+        product: "kode",
+        serverVersion: "0.1.15",
         httpBaseUrl: "https://older.example.test",
         orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION - 1,
         capabilities: {

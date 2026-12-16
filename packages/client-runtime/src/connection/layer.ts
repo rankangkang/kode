@@ -113,7 +113,10 @@ const wakeBackedOffDiscoveredEnvironments = Effect.fn(
               EnvironmentNotRegisteredError: () => Effect.undefined,
             }),
           );
-          if (connectionState?.phase === "backoff") {
+          if (
+            connectionState?.phase === "backoff" &&
+            connectionState.lastFailure?.reason !== "approval-pending"
+          ) {
             yield* registry.retryNow(environmentId);
           }
         }

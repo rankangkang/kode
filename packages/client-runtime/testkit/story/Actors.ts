@@ -251,6 +251,7 @@ export const Client = {
   registerBearer(
     ref: HostRef,
     options?: {
+      readonly authorization?: "t3-connect";
       readonly connectionId?: string;
       readonly httpBaseUrl?: string;
       readonly wsBaseUrl?: string;
@@ -276,6 +277,7 @@ export const Client = {
               connectionId,
             }),
             profile: new BearerConnectionProfile({
+              ...(options?.authorization ? { authorization: options.authorization } : {}),
               connectionId,
               environmentId: host.environmentId,
               label,

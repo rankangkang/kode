@@ -289,6 +289,7 @@ export interface FakeHostOptions {
   readonly wsBaseUrl?: string;
   /** Additional HTTP/WS origins routed to this same host (e.g. LAN, tailnet, tunnel). */
   readonly aliasOrigins?: ReadonlyArray<string>;
+  readonly product?: "kode";
   readonly serverVersion?: string;
   readonly orchestrationProtocolVersion?: number;
   readonly alwaysOn?: boolean;
@@ -529,6 +530,7 @@ export const makeFakeHost = Effect.fn("ClientTestkit.makeFakeHost")(function* (
     environmentId: options.environmentId,
     label: options.label ?? `Host ${options.environmentId}`,
     platform: { os: "darwin", arch: "arm64" },
+    ...(options.product === undefined ? {} : { product: options.product }),
     serverVersion: options.serverVersion ?? "0.0.0-test",
     orchestrationProtocolVersion:
       options.orchestrationProtocolVersion ?? ORCHESTRATION_PROTOCOL_VERSION,

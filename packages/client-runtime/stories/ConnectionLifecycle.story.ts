@@ -214,7 +214,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         }),
         Story.Client.registerBearer(box, {
           httpBaseUrl: "http://100.101.102.20:3773",
-          connectionId: "bearer:tailnet",
+          connectionId: "learned:tailnet@bearer:lan",
         }),
         Story.Client.awaitConnected(box, { minGeneration: 1 }),
 
@@ -236,6 +236,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
     () => {
       const box = Story.Host.define("env-routes", {
         label: "Multi-route Box",
+        dpopEnabled: true,
         httpBaseUrl: "http://192.168.1.50:3773",
         aliasOrigins: ["https://tunnel-routes.example.test", "http://100.101.102.50:3773"],
       });
@@ -255,6 +256,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Story.Client.registerBearer(box, {
           httpBaseUrl: "http://192.168.1.50:3773",
           connectionId: "bearer:lan-routes",
+          authorization: "t3-connect",
         }),
         Story.Client.registerRelay(box),
         Story.advance("600 millis"),
@@ -271,7 +273,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
           },
         }),
         Story.Network.wakeup("network-changed"),
-        Story.advance("1 second"),
+        Story.Client.awaitPhase(box, "connected", (state) => state.refusedRouteIds.length > 0),
         Connection.expectState(box, {
           phase: "connected",
           generation: 1,
@@ -282,7 +284,6 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         // Restored LAN auth switches back to preferred LAN and clears refusedRouteIds.
         Auth.setHostFault(box, { wsTicket: null }),
         Story.Network.wakeup("network-changed"),
-        Story.advance("1 second"),
         Story.Client.awaitConnected(box, { minGeneration: 2 }),
         Connection.expectState(box, {
           hasRefusedRoutes: false,
@@ -336,6 +337,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Story.Client.registerBearer(publishOnly, {
           httpBaseUrl: "http://192.168.1.51:3773",
           connectionId: "bearer:publish-only-lan",
+          authorization: "t3-connect",
         }),
         Story.advance("1 second"),
         Story.advance("5 seconds"),
@@ -366,6 +368,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Story.Client.registerBearer(box, {
           httpBaseUrl: "http://192.168.1.50:3773",
           connectionId: "bearer:lan-routes",
+          authorization: "t3-connect",
         }),
         Story.Client.registerRelay(box),
         Story.Client.awaitConnected(box, { minGeneration: 1 }),
@@ -511,7 +514,7 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         aliasOrigins: ["http://192.168.1.52:3773"],
       });
       const dualRoute1 = `bearer:${dualDirect.environmentId}:1`;
-      const dualRoute2 = `bearer:${dualDirect.environmentId}:2`;
+      const dualRoute2 = `learned:second@${dualRoute1}`;
 
       return Story.make({ name: "direct-refusal-priority-and-route-removal", hosts: [dualDirect] })(
         Auth.setHostFault(dualDirect, {
@@ -660,6 +663,8 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Connection.expectEntry(followBox, { prRoutingPermission: "read" }),
 
         Connection.removeRoute(followBox, followRoute1),
+        Connection.expectStorage(followBox, { disabled: true }),
+        Story.Client.setEnabled(followBox, true),
         Story.Client.awaitConnected(followBox),
         Connection.expectFollowStreamObserved(followBox, "https://follow-2.example.test"),
       );
