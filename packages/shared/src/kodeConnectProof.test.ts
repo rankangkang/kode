@@ -27,6 +27,9 @@ const schemas = {
   KodeConnectLinkChallengeClaims,
 };
 
+const { proxy: unavailableWebCrypto, revoke } = Proxy.revocable(globalThis.crypto, {});
+revoke();
+
 describe("Kode Connect public Ed25519 vectors", () => {
   it.effect("verifies independent request and receipt vectors, not a shared signer roundtrip", () =>
     Effect.gen(function* () {
@@ -118,14 +121,7 @@ describe("Kode Connect public Ed25519 vectors", () => {
           ),
         ).toMatchObject({ reason: "signature" });
       }).pipe(
-        Effect.provideService(
-          WebCrypto.WebCrypto,
-          new Proxy(globalThis.crypto, {
-            get() {
-              throw new Error("WebCrypto is unavailable in Hermes");
-            },
-          }),
-        ),
+        Effect.provideService(WebCrypto.WebCrypto, unavailableWebCrypto),
         Effect.provide(Layer.merge(NodeCrypto.layerDigest, Ed25519Verification.layer)),
       ),
   );
