@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   # Skips jobs a pull request cannot affect: a web change does not run the
-  # server shards, a server change does not run the mobile tests, and the macOS
-  # lint (~6.7x a Linux minute) runs only for native mobile sources.
+  # server shards, a server change does not run the mobile tests, and the mobile
+  # native lint runs only for native mobile sources.
   # .github/scripts/ci-changes.cjs maps changed files to workspace packages and
   # their dependents. Pushes to main still run every Linux job. Detection fails
   # open: if the diff cannot be resolved, everything runs.
@@ -681,7 +681,7 @@ jobs:
     name: Mobile Native Static Analysis
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -702,10 +702,24 @@ jobs:
               - --filter=@t3tools/scripts...
 
       - name: Install mobile native static analysis tools
-        run: brew bundle install --file apps/mobile/Brewfile
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          brew bundle install --file apps/mobile/Brewfile
+          # SwiftLint loads SourceKit at runtime; pin it so SourceKit rules cannot be skipped silently.
+          swift_path=$(readlink -f "$(command -v swift)")
+          sourcekit_lib="$(dirname "$(dirname "$swift_path")")/lib/libsourcekitdInProc.so"
+          test -f "$sourcekit_lib"
+          echo "LINUX_SOURCEKIT_LIB_PATH=$sourcekit_lib" >> "$GITHUB_ENV"
 
       - name: Lint mobile native sources
-        run: vp run lint:mobile
+        run: |
+          set -o pipefail
+          vp run lint:mobile 2>&1 | tee "$RUNNER_TEMP/lint-mobile.log"
+          if grep -Eq "SourceKit-based rules will be skipped|Skipping enabled rule" "$RUNNER_TEMP/lint-mobile.log"; then
+            echo "SwiftLint skipped a SourceKit-dependent rule" >&2
+            exit 1
+          fi
 
   release_smoke:
     permissions:
@@ -764,7 +778,7 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # A job may skip only when `changes` said every gate it represents was
           # not needed. Gates are keyed by job name, except merged Build and the
-          # macOS lint.
+          # mobile native lint.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
             | {build: ["build", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
             | all(to_entries[];
