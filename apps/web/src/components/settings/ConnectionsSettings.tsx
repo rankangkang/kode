@@ -1,3 +1,4 @@
+import { isConnectServerBuild } from "../../cloud/connectServer";
 import { DesktopPeerBridgeSettings } from "./DesktopPeerBridgeSettings";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
@@ -1902,6 +1903,19 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         <SettingsSection id="this-app" title={gt`This app`}>
           <LocalEnvironmentSetting />
         </SettingsSection>
+      ) : null}
+      {isConnectServerBuild ? (
+        <nav className="flex flex-wrap gap-4 text-sm text-primary">
+          <a href="/" target="_blank" rel="noreferrer">
+            <T>Home</T>
+          </a>
+          <a href="/docs" target="_blank" rel="noreferrer">
+            <T>Setup guide</T>
+          </a>
+          <a href="/download" target="_blank" rel="noreferrer">
+            <T>Download Kode</T>
+          </a>
+        </nav>
       ) : null}
       <DesktopPeerBridgeSettings />
       <SettingsSection

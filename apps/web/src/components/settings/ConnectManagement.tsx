@@ -9,7 +9,9 @@ import {
 import { useGT, useMessages, T } from "gt-react";
 import { useId, useState } from "react";
 import {
+  ArrowRightIcon,
   ClipboardPasteIcon,
+  DownloadIcon,
   EllipsisIcon,
   InfoIcon,
   LogOutIcon,
@@ -18,6 +20,7 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
+import type { SetupLinks } from "../../cloud/connectServer";
 import { connectManagement } from "../../connection/connect";
 import {
   cancelConnectSignIn,
@@ -55,7 +58,15 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
@@ -106,7 +117,11 @@ export function ConnectManagement({
   onManageSavedConnection,
 }: {
   readonly standalone?: boolean;
-  readonly defaultService?: { readonly origin: string; readonly sameOrigin: boolean } | null;
+  readonly defaultService?: {
+    readonly origin: string;
+    readonly sameOrigin: boolean;
+    readonly setupLinks?: SetupLinks;
+  } | null;
   readonly onSelectHost?: HostSelection;
   readonly onManageSavedConnection?: (environmentId: ConnectDirectoryView["environmentId"]) => void;
 } = {}) {
@@ -117,6 +132,8 @@ export function ConnectManagement({
   const [addAddress, setAddAddress] = useState<string | null>(null);
   const [hostReference, setHostReference] = useState<HostReference | null>(null);
   const hasPrivateService = instances.some((instance) => instance.providerId === "kode-connect");
+  const setupLinks =
+    defaultService?.sameOrigin && !hostReference ? defaultService.setupLinks : undefined;
   const offerDefault =
     defaultService?.sameOrigin &&
     !hostReference &&
@@ -181,11 +198,19 @@ export function ConnectManagement({
             }
           />
         ) : null}
-        {available && offerDefault ? <DefaultServiceSignIn origin={defaultService.origin} /> : null}
+        {available && offerDefault ? (
+          <SettingsRow
+            title={<T>Kode Connect</T>}
+            description={defaultService.origin}
+            control={<DefaultServiceSignIn origin={defaultService.origin} />}
+          />
+        ) : null}
+        {available && offerDefault && setupLinks ? <ConnectSetupLinks links={setupLinks} /> : null}
         {visibleInstances.map((instance) => (
           <ConnectInstanceRow
             key={instance.id}
             instance={instance}
+            setupLinks={instance.serviceId === defaultService?.origin ? setupLinks : undefined}
             environmentId={hostReference?.environmentId}
             onSelectHost={onSelectHost}
             onManageSavedConnection={onManageSavedConnection}
@@ -219,7 +244,117 @@ export function ConnectManagement({
   );
 }
 
-function DefaultServiceSignIn({ origin }: { readonly origin: string }) {
+export const downloadPlatforms = [
+  ["macOS · Apple Silicon", "macArm64"],
+  ["macOS · Intel", "macIntel"],
+  ["Windows · x64", "windowsX64"],
+  ["Windows · ARM64", "windowsArm64"],
+] as const;
+
+function DesktopDownloadGroup({
+  downloads,
+  stable = false,
+}: {
+  readonly downloads: NonNullable<SetupLinks["desktop"]>;
+  readonly stable?: boolean;
+}) {
+  return (
+    <MenuGroup>
+      <MenuGroupLabel>
+        <span>{stable ? <T>Stable (recommended)</T> : <T>Nightly (early access)</T>}</span>
+        {downloads.versions ? null : (
+          <span className="block tabular-nums">{downloads.version}</span>
+        )}
+      </MenuGroupLabel>
+      {downloadPlatforms.map(([label, platform]) => {
+        const href = downloads[platform];
+        if (!href)
+          return (
+            <MenuItem key={platform} disabled>
+              {label} <T>Unavailable</T>
+            </MenuItem>
+          );
+        return (
+          <MenuItem
+            key={platform}
+            nativeButton={false}
+            render={<a href={href} target="_blank" rel="noreferrer" />}
+          >
+            <span>
+              {label}
+              {downloads.versions ? (
+                <span className="block text-xs text-muted-foreground tabular-nums">
+                  {downloads.versions[platform]}
+                </span>
+              ) : null}
+            </span>
+          </MenuItem>
+        );
+      })}
+    </MenuGroup>
+  );
+}
+
+function DesktopDownloadMenu({ links: { stable, desktop } }: { readonly links: SetupLinks }) {
+  if (!stable && !desktop) return null;
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="xs" variant="outline" />}>
+        <DownloadIcon aria-hidden />
+        <T>Download Kode</T>
+      </MenuTrigger>
+      <MenuPopup align="start">
+        {stable ? (
+          <DesktopDownloadGroup downloads={stable} stable />
+        ) : (
+          <MenuGroup>
+            <MenuGroupLabel>
+              <T>Stable release unavailable</T>
+            </MenuGroupLabel>
+          </MenuGroup>
+        )}
+        {desktop ? (
+          <>
+            <MenuSeparator />
+            <DesktopDownloadGroup downloads={desktop} />
+          </>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function ConnectSetupLinks({ links }: { readonly links: SetupLinks }) {
+  const { stable, desktop, guide, deployment } = links;
+  if (!stable && !desktop && !guide && !deployment) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs text-muted-foreground">
+      {stable || desktop ? (
+        <div className="order-last sm:order-first">
+          <DesktopDownloadMenu links={links} />
+        </div>
+      ) : null}
+      {guide ? (
+        <a className="hover:underline" href={guide} target="_blank" rel="noreferrer">
+          <T>Setup guide</T>
+        </a>
+      ) : null}
+      {deployment ? (
+        <a className="hover:underline" href={deployment} target="_blank" rel="noreferrer">
+          <T>Host your own Connect service</T>
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+export function DefaultServiceSignIn({
+  origin,
+  prominent = false,
+}: {
+  readonly origin: string;
+  readonly prominent?: boolean;
+}) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
   const signIn = async () => {
@@ -245,16 +380,11 @@ function DefaultServiceSignIn({ origin }: { readonly origin: string }) {
     }
   };
   return (
-    <SettingsRow
-      title={<T>Kode Connect</T>}
-      description={origin}
-      control={
-        <Button disabled={busy} onClick={() => void signIn()}>
-          {busy ? <Spinner /> : null}
-          <T>Sign in</T>
-        </Button>
-      }
-    />
+    <Button size={prominent ? "xl" : "default"} disabled={busy} onClick={() => void signIn()}>
+      {busy ? <Spinner /> : null}
+      <T>Sign in</T>
+      {prominent && !busy ? <ArrowRightIcon aria-hidden /> : null}
+    </Button>
   );
 }
 
@@ -449,11 +579,13 @@ function AddConnectServiceDialog({
 
 function ConnectInstanceRow({
   instance,
+  setupLinks,
   environmentId,
   onSelectHost,
   onManageSavedConnection,
 }: {
   readonly instance: ConnectInstanceView;
+  readonly setupLinks: SetupLinks | undefined;
   readonly environmentId: string | undefined;
   readonly onSelectHost: HostSelection | undefined;
   readonly onManageSavedConnection:
@@ -486,6 +618,15 @@ function ConnectInstanceRow({
   const environments = environmentId
     ? instance.environments.filter((record) => record.environmentId === environmentId)
     : instance.environments;
+  const emptyDirectory =
+    !official &&
+    !environmentId &&
+    instance.enabled &&
+    instance.account &&
+    instance.listed &&
+    !instance.refreshing &&
+    !instance.error &&
+    environments.length === 0;
   const status = !instance.enabled
     ? { text: gt`Disabled`, dot: "bg-muted-foreground/40" }
     : instance.loginPending
@@ -643,19 +784,20 @@ function ConnectInstanceRow({
           <T>This host is not available to the signed-in account.</T>
         </p>
       ) : null}
-      {!official &&
-      !environmentId &&
-      instance.enabled &&
-      instance.account &&
-      instance.listed &&
-      !instance.refreshing &&
-      !instance.error &&
-      environments.length === 0 ? (
+      {emptyDirectory ? (
         <p className="px-4 pb-3 text-xs text-muted-foreground">
           {instance.scopes?.includes("environments:connect")
             ? gt`No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.`
             : gt`This account is signed in, but this service does not provide environment access.`}
         </p>
+      ) : null}
+      {setupLinks &&
+      !official &&
+      instance.enabled &&
+      !instance.loginPending &&
+      (!instance.account ||
+        (emptyDirectory && instance.scopes?.includes("environments:connect"))) ? (
+        <ConnectSetupLinks links={setupLinks} />
       ) : null}
       {!official && environments.length > 0 ? (
         <div className="mx-3 border-t sm:mx-4 sm:ms-11">
