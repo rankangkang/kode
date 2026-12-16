@@ -15,7 +15,7 @@ import { Button } from "./ui/button";
 
 function ConnectWorkspacePreview({ host }: { readonly host: string }) {
   return (
-    <section aria-hidden className="mt-12 w-full sm:mt-14">
+    <section aria-hidden className="mt-12 w-full max-w-4xl text-start sm:mt-14">
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="grid sm:grid-cols-[224px_1fr]">
           <aside className="hidden flex-col justify-between border-r border-border/70 bg-muted/25 p-3.5 sm:flex">
@@ -96,7 +96,7 @@ function ConnectWorkspacePreview({ host }: { readonly host: string }) {
 
 function ConnectHighlights() {
   return (
-    <section className="mt-12 w-full border-t border-border/70 pt-9 sm:mt-16 sm:pt-11">
+    <section className="mt-12 w-full max-w-4xl border-t border-border/70 pt-9 text-start sm:mt-16 sm:pt-11">
       <div className="grid gap-8 sm:grid-cols-3 sm:gap-10">
         <div>
           <span className="font-mono text-xs text-muted-foreground tabular-nums">01</span>
@@ -216,14 +216,14 @@ export function ConnectWelcome({
           </div>
         </header>
 
-        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 pt-12 pb-16 sm:px-10 sm:pt-16 sm:pb-24">
+        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center px-6 pt-12 pb-16 text-center sm:px-10 sm:pt-16 sm:pb-24">
           {download ? (
             <>
               <div className="max-w-xl">
                 <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
                   <T>Download Kode</T>
                 </h1>
-                <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+                <p className="mt-3 text-base leading-relaxed text-balance text-muted-foreground">
                   <T>
                     Install Kode on the computer where your coding agents run, then sign in to
                     connect from any browser.
@@ -239,15 +239,15 @@ export function ConnectWelcome({
               <div
                 className={
                   links?.stable && links.desktop
-                    ? "mt-8 grid w-full max-w-3xl gap-6 sm:grid-cols-2"
-                    : "mt-8 w-full max-w-lg"
+                    ? "mt-8 grid w-full max-w-2xl gap-6 text-start sm:grid-cols-2"
+                    : "mt-8 w-full max-w-md text-start"
                 }
               >
                 {links?.stable ? <Downloads builds={links.stable} stable /> : null}
                 {links?.desktop ? <Downloads builds={links.desktop} /> : null}
               </div>
 
-              <div className="mt-8 flex flex-wrap items-center gap-3">
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                 <Button render={<a href="/app" />} size="xl">
                   <T>Open Web App</T>
                   <ArrowRightIcon aria-hidden />
@@ -260,17 +260,17 @@ export function ConnectWelcome({
             </>
           ) : (
             <>
-              <div className="max-w-xl">
+              <div className="flex max-w-xl flex-col items-center">
                 <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
                   <T>Kode Connect</T>
                 </h1>
-                <p className="mt-4 text-base leading-relaxed text-muted-foreground sm:text-lg">
+                <p className="mt-4 text-base leading-relaxed text-balance text-muted-foreground sm:text-lg">
                   <T>
                     Continue your coding sessions in any browser. Your agents keep running on your
                     computer.
                   </T>
                 </p>
-                <div className="mt-7 flex flex-wrap items-center gap-3">
+                <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
                   {signIn ? (
                     <DefaultServiceSignIn prominent origin={origin} />
                   ) : (
@@ -285,6 +285,8 @@ export function ConnectWelcome({
                       <T>Download Kode</T>
                     </Button>
                   ) : null}
+                </div>
+                <div className="mt-3">
                   <Button
                     render={<a href="/connect-services" />}
                     size="sm-touch"
