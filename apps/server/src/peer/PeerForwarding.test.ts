@@ -53,6 +53,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as ReversePeerRegistry from "./ReversePeerRegistry.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
@@ -448,6 +449,7 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
     });
     const layerBoxPeerLinks = PeerMcpClient.layer.pipe(
       Layer.provideMerge(PeerLinks.layer),
+      Layer.provideMerge(ReversePeerRegistry.layer),
       Layer.provide(FetchHttpClient.layer),
     );
     const layerBoxSupport = McpToolkitSupport.layerMcpToolkitSupport.pipe(

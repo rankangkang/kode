@@ -224,12 +224,12 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
           if (!isLatest()) return;
           // An older copy of a thread now too large to keep would paint stale on reopen.
           yield* Option.match(payload, {
-            onNone: () => database.removeCache(environmentId, "thread", threadId),
+            onNone: () => database.removeCache(environmentId, "thread", "v2:" + threadId),
             onSome: (encoded) =>
               database.saveCache(
                 environmentId,
                 "thread",
-                threadId,
+                "v2:" + threadId,
                 COMPACT_THREAD_CACHE_SCHEMA_VERSION,
                 encoded,
               ),
