@@ -36,12 +36,8 @@ function ConnectServicesPage() {
   const { environments } = useEnvironments();
   const services = useAtomValue(connectManagement.instances);
   const available = useAtomValue(connectManagement.managementAvailable);
-  const [manage, setManage] = useState(false);
-  const welcome =
-    defaultService?.sameOrigin &&
-    available &&
-    environments.length === 0 &&
-    !services.some((service) => service.providerId === "kode-connect" || service.account);
+  const page = useLocation({ select: (location) => location.searchStr });
+  const publicPage = isConnectServerBuild ? new URLSearchParams(page).get("connectPage") : null;
   const canContinue =
     !isConnectServerBuild ||
     environments.some(
@@ -55,7 +51,7 @@ function ConnectServicesPage() {
   };
 
   // The catalog can be ready before Connect verifies and re-registers the saved hosts.
-  if (isConnectServerBuild && resume && !resumePaused) {
+  if (isConnectServerBuild && !publicPage && resume && !resumePaused) {
     const restored = environments.find(
       ({ entry, connection }) =>
         connection.phase === "connected" &&
@@ -77,15 +73,21 @@ function ConnectServicesPage() {
       return <Navigate to="/" replace />;
     }
   }
-  if (welcome && !manage) {
+  if (publicPage === "home" || publicPage === "download") {
+    const configured = services.some(
+      (service) => service.providerId === "kode-connect" || service.account,
+    );
     return (
       <ConnectWelcome
-        origin={defaultService.origin}
-        links={defaultService.setupLinks}
-        onManage={() => {
-          pauseDefaultResume();
-          setManage(true);
-        }}
+        origin={defaultService?.origin ?? window.location.origin}
+        links={defaultService?.setupLinks}
+        download={publicPage === "download"}
+        signIn={Boolean(
+          defaultService?.sameOrigin && available && !configured && !environments.length,
+        )}
+        hasHost={
+          environments.length > 0 || services.some((service) => service.environments.length > 0)
+        }
       />
     );
   }
@@ -93,10 +95,10 @@ function ConnectServicesPage() {
     <StandalonePage>
       <StandalonePageHeader
         context={
-          welcome ? (
-            <Button variant="ghost-muted" size="sm" onClick={() => setManage(false)}>
+          isConnectServerBuild ? (
+            <Button render={<a href="/" />} variant="ghost-muted" size="sm">
               <ArrowLeftIcon aria-hidden />
-              <T>Back</T>
+              <T>Home</T>
             </Button>
           ) : null
         }

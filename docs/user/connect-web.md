@@ -1,6 +1,8 @@
 # Kode Connect Web
 
-Open your Connect service’s website and choose **Sign in**. The bundled Kode Web client already knows the service address. When using a separately hosted website, add a trusted Connect service and confirm its identity first. Select **Use this connection** for your computer. If the browser shows a verification code, approve it in Kode on that computer after checking that the codes match. Once connected, select **Continue to workspace**. You can then open projects and conversations, send messages and attachments, answer requests, stop tasks and inspect changes.
+The service homepage (`/`) stays open even when you’re signed in. Bookmark `/app` to resume your workspace directly. Use `/download` for desktop installers, `/docs` for setup instructions, and `/deploy` for self-hosting. You can also open the homepage, guide, and downloads from connection settings.
+
+To get started, open your Connect service’s website and choose **Sign in**. The bundled Kode Web client already knows the service address. When using a separately hosted website, add a trusted Connect service and confirm its identity first. Select **Use this connection** for your computer. If the browser shows a verification code, approve it in Kode on that computer after checking that the codes match. Once connected, select **Continue to workspace**. You can then open projects and conversations, send messages and attachments, answer requests, stop tasks and inspect changes.
 
 Each visitor signs in to their own Connect account. The website does not run agents or store a shared account for visitors. Tasks continue on the selected computer when the browser is closed. Your phone still needs network access, including a VPN when the service is private.
 
@@ -30,9 +32,9 @@ Keep the original tab open and reload it after the upgrade. Open the same conver
 
 ## Hosting
 
-The recommended deployment is the complete `kode-connect-server` installer. It includes this client, serves `/` and `/connect-callback`, supplies its own address in `/config.json`, and registers same-origin browser login automatically. The original setup page remains at `/onboarding`. Updates preserve service identity and host bindings.
+The recommended deployment is the complete `kode-connect-server` installer. It includes this client, serves the homepage, workspace, downloads and `/connect-callback`, supplies its own address in `/config.json`, and registers same-origin browser login automatically. The original setup page remains at `/onboarding`. Installed web apps start at `/app`. Updates preserve service identity and host bindings.
 
-For a separately hosted static website, run `vp run build:connect` in `apps/web` after installing the workspace dependencies. Serve the contents of `apps/web/dist-connect` at the root of an HTTPS website. The static site connects to remote hosts and needs no local Kode server. Route unknown page paths, including `/connect-callback`, to `index.html`. Serve existing assets normally. Use revalidation for HTML, the manifest and `config.json`; hashed files in `assets/` can be cached long term. Keep the site's code and deployment under your control: it holds visitors' browser credentials.
+For a separately hosted static website, run `vp run build:connect` in `apps/web` after installing the workspace dependencies. Serve the contents of `apps/web/dist-connect` at the root of an HTTPS website. The static site connects to remote hosts and needs no local Kode server. Route unknown page paths, including `/app`, `/download`, `/connect-services` and `/connect-callback`, to `index.html`. Serve existing assets normally. For a standalone site, set the manifest’s `start_url` to `/app` and point `/docs` and `/deploy` at your guides. Use revalidation for HTML, the manifest and `config.json`; hashed files in `assets/` can be cached long term. Keep the site's code and deployment under your control: it holds visitors' browser credentials.
 
 To prefill the service address, create `config.json` at the root of the deployed site.
 

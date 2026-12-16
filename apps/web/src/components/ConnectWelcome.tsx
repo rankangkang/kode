@@ -1,8 +1,15 @@
 import { T } from "gt-react";
-import { ArrowUpRightIcon, BookOpenIcon, GlobeIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  BookOpenIcon,
+  GlobeIcon,
+  SlidersHorizontalIcon,
+  DownloadIcon,
+  ArrowRightIcon,
+} from "lucide-react";
 import type { SetupLinks } from "../cloud/connectServer";
 import { T3Wordmark } from "./T3Wordmark";
-import { DefaultServiceSignIn, DesktopDownloadMenu } from "./settings/ConnectManagement";
+import { DefaultServiceSignIn, downloadPlatforms } from "./settings/ConnectManagement";
 import { Button } from "./ui/button";
 
 function ConnectArtwork() {
@@ -54,24 +61,28 @@ function ConnectArtwork() {
 export function ConnectWelcome({
   origin,
   links,
-  onManage,
+  download,
+  signIn,
+  hasHost,
 }: {
   readonly origin: string;
   readonly links: SetupLinks | undefined;
-  readonly onManage: () => void;
+  readonly download: boolean;
+  readonly signIn: boolean;
+  readonly hasHost: boolean;
 }) {
   return (
     <div className="h-full overflow-y-auto scrollbar-gutter-both bg-background text-foreground">
       <div className="mx-auto flex min-h-full max-w-6xl flex-col px-6 sm:px-10">
         <header className="flex items-center justify-between gap-4 py-6 sm:py-8">
-          <span
+          <a
+            href="/"
             className="flex items-center gap-2 text-xl font-semibold tracking-tight"
-            role="img"
             aria-label="Kode"
           >
             <T3Wordmark className="h-4 w-auto" aria-hidden />
             Kode
-          </span>
+          </a>
           {links?.guide ? (
             <a
               href={links.guide}
@@ -85,22 +96,65 @@ export function ConnectWelcome({
           ) : null}
         </header>
         <main className="flex flex-1 flex-col items-center justify-center py-10 text-center sm:pb-20">
-          <ConnectArtwork />
-          <h1 className="mt-7 text-4xl font-semibold tracking-tight sm:text-5xl">
-            <T>Kode Connect</T>
-          </h1>
-          <p className="mt-4 max-w-md text-base leading-relaxed text-balance text-muted-foreground sm:text-lg">
-            <T>
-              Continue your coding sessions in any browser. Your agents keep running on your
-              computer.
-            </T>
-          </p>
+          {download ? (
+            <>
+              <h1 className="text-3xl font-semibold tracking-tight">
+                <T>Download Kode</T>
+              </h1>
+              {!links?.stable ? (
+                <p className="mt-3 text-sm text-muted-foreground">
+                  {links?.desktop ? <T>Stable release unavailable</T> : <T>Unavailable</T>}
+                </p>
+              ) : null}
+              <div
+                className={
+                  links?.stable && links.desktop
+                    ? "mt-6 grid w-full max-w-2xl gap-5 text-start sm:grid-cols-2"
+                    : "mt-6 w-full max-w-sm text-start"
+                }
+              >
+                {links?.stable ? <Downloads builds={links.stable} stable /> : null}
+                {links?.desktop ? <Downloads builds={links.desktop} /> : null}
+              </div>
+            </>
+          ) : (
+            <>
+              <ConnectArtwork />
+              <h1 className="mt-7 text-4xl font-semibold tracking-tight sm:text-5xl">
+                <T>Kode Connect</T>
+              </h1>
+              <p className="mt-4 max-w-md text-base leading-relaxed text-balance text-muted-foreground sm:text-lg">
+                <T>
+                  Continue your coding sessions in any browser. Your agents keep running on your
+                  computer.
+                </T>
+              </p>
+            </>
+          )}
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <DefaultServiceSignIn prominent origin={origin} />
-            {links ? <DesktopDownloadMenu links={links} prominent /> : null}
+            {signIn && !download ? (
+              <DefaultServiceSignIn prominent origin={origin} />
+            ) : (
+              <Button render={<a href="/app" />} size="xl">
+                {download ? (
+                  <T>Open Web App</T>
+                ) : hasHost ? (
+                  <T>Open workspace</T>
+                ) : (
+                  <T>Connect a computer</T>
+                )}
+                <ArrowRightIcon aria-hidden />
+              </Button>
+            )}
+            {!download && (links?.stable || links?.desktop) ? (
+              <Button render={<a href="/download" />} size="xl" variant="outline">
+                <DownloadIcon aria-hidden />
+                <T>Download Kode</T>
+              </Button>
+            ) : null}
           </div>
           <div className="mt-4">
-            <Button size="sm-touch" variant="ghost-muted" onClick={onManage}>
+            <Button render={<a href="/connect-services" />} size="sm-touch" variant="ghost-muted">
               <SlidersHorizontalIcon aria-hidden />
               <T>Other connection options</T>
             </Button>
@@ -125,5 +179,46 @@ export function ConnectWelcome({
         </footer>
       </div>
     </div>
+  );
+}
+
+function Downloads({
+  builds,
+  stable = false,
+}: {
+  readonly builds: NonNullable<SetupLinks["desktop"]>;
+  readonly stable?: boolean;
+}) {
+  return (
+    <section className="rounded-2xl border bg-card p-5">
+      <h2 className="font-semibold">
+        {stable ? <T>Stable (recommended)</T> : <T>Nightly (early access)</T>}
+      </h2>
+      <ul className="mt-3 divide-y">
+        {downloadPlatforms.map(([label, key]) => (
+          <li key={key}>
+            {builds[key] ? (
+              <a
+                href={builds[key]}
+                rel="noreferrer"
+                className="flex items-center justify-between gap-2 py-3 text-sm hover:text-primary"
+              >
+                <span>
+                  {label}
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    {builds.versions?.[key] ?? builds.version}
+                  </span>
+                </span>
+                <DownloadIcon aria-hidden className="size-4" />
+              </a>
+            ) : (
+              <span className="block py-3 text-sm text-muted-foreground">
+                {label} <T>Unavailable</T>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

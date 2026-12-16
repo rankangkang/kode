@@ -244,7 +244,7 @@ export function ConnectManagement({
   );
 }
 
-const downloadPlatforms = [
+export const downloadPlatforms = [
   ["macOS · Apple Silicon", "macArm64"],
   ["macOS · Intel", "macIntel"],
   ["Windows · x64", "windowsX64"],
