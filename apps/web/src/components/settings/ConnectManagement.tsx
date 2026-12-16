@@ -9,6 +9,7 @@ import {
 import { useGT, useMessages, T } from "gt-react";
 import { useId, useState } from "react";
 import {
+  ArrowRightIcon,
   ClipboardPasteIcon,
   DownloadIcon,
   EllipsisIcon,
@@ -197,7 +198,13 @@ export function ConnectManagement({
             }
           />
         ) : null}
-        {available && offerDefault ? <DefaultServiceSignIn origin={defaultService.origin} /> : null}
+        {available && offerDefault ? (
+          <SettingsRow
+            title={<T>Kode Connect</T>}
+            description={defaultService.origin}
+            control={<DefaultServiceSignIn origin={defaultService.origin} />}
+          />
+        ) : null}
         {available && offerDefault && setupLinks ? <ConnectSetupLinks links={setupLinks} /> : null}
         {visibleInstances.map((instance) => (
           <ConnectInstanceRow
@@ -288,39 +295,49 @@ function DesktopDownloadGroup({
   );
 }
 
-function ConnectSetupLinks({
-  links: { stable, desktop, guide, deployment },
+export function DesktopDownloadMenu({
+  links: { stable, desktop },
+  prominent = false,
 }: {
   readonly links: SetupLinks;
+  readonly prominent?: boolean;
 }) {
+  if (!stable && !desktop) return null;
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size={prominent ? "xl" : "xs"} variant="outline" />}>
+        <DownloadIcon aria-hidden />
+        <T>Download Kode</T>
+      </MenuTrigger>
+      <MenuPopup align="start">
+        {stable ? (
+          <DesktopDownloadGroup downloads={stable} stable />
+        ) : (
+          <MenuGroup>
+            <MenuGroupLabel>
+              <T>Stable release unavailable</T>
+            </MenuGroupLabel>
+          </MenuGroup>
+        )}
+        {desktop ? (
+          <>
+            <MenuSeparator />
+            <DesktopDownloadGroup downloads={desktop} />
+          </>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function ConnectSetupLinks({ links }: { readonly links: SetupLinks }) {
+  const { stable, desktop, guide, deployment } = links;
   if (!stable && !desktop && !guide && !deployment) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs text-muted-foreground">
       {stable || desktop ? (
         <div className="order-last sm:order-first">
-          <Menu>
-            <MenuTrigger render={<Button size="xs" variant="outline" />}>
-              <DownloadIcon aria-hidden />
-              <T>Download Kode</T>
-            </MenuTrigger>
-            <MenuPopup align="start">
-              {stable ? (
-                <DesktopDownloadGroup downloads={stable} stable />
-              ) : (
-                <MenuGroup>
-                  <MenuGroupLabel>
-                    <T>Stable release unavailable</T>
-                  </MenuGroupLabel>
-                </MenuGroup>
-              )}
-              {desktop ? (
-                <>
-                  <MenuSeparator />
-                  <DesktopDownloadGroup downloads={desktop} />
-                </>
-              ) : null}
-            </MenuPopup>
-          </Menu>
+          <DesktopDownloadMenu links={links} />
         </div>
       ) : null}
       {guide ? (
@@ -337,7 +354,13 @@ function ConnectSetupLinks({
   );
 }
 
-function DefaultServiceSignIn({ origin }: { readonly origin: string }) {
+export function DefaultServiceSignIn({
+  origin,
+  prominent = false,
+}: {
+  readonly origin: string;
+  readonly prominent?: boolean;
+}) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
   const signIn = async () => {
@@ -363,16 +386,11 @@ function DefaultServiceSignIn({ origin }: { readonly origin: string }) {
     }
   };
   return (
-    <SettingsRow
-      title={<T>Kode Connect</T>}
-      description={origin}
-      control={
-        <Button disabled={busy} onClick={() => void signIn()}>
-          {busy ? <Spinner /> : null}
-          <T>Sign in</T>
-        </Button>
-      }
-    />
+    <Button size={prominent ? "xl" : "default"} disabled={busy} onClick={() => void signIn()}>
+      {busy ? <Spinner /> : null}
+      <T>Sign in</T>
+      {prominent && !busy ? <ArrowRightIcon aria-hidden /> : null}
+    </Button>
   );
 }
 

@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { ArrowLeftIcon } from "lucide-react";
 import { createFileRoute, Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
@@ -8,6 +10,8 @@ import {
   loadDefaultService,
 } from "../cloud/connectServer";
 import { useEnvironments } from "../state/environments";
+import { connectManagement } from "../connection/connect";
+import { ConnectWelcome } from "../components/ConnectWelcome";
 import { ConnectManagement } from "../components/settings/ConnectManagement";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -30,6 +34,14 @@ function ConnectServicesPage() {
   const navigate = useNavigate();
   const defaultService = Route.useLoaderData();
   const { environments } = useEnvironments();
+  const services = useAtomValue(connectManagement.instances);
+  const available = useAtomValue(connectManagement.managementAvailable);
+  const [manage, setManage] = useState(false);
+  const welcome =
+    defaultService?.sameOrigin &&
+    available &&
+    environments.length === 0 &&
+    !services.some((service) => service.providerId === "kode-connect" || service.account);
   const canContinue =
     !isConnectServerBuild ||
     environments.some(
@@ -65,9 +77,29 @@ function ConnectServicesPage() {
       return <Navigate to="/" replace />;
     }
   }
+  if (welcome && !manage) {
+    return (
+      <ConnectWelcome
+        origin={defaultService.origin}
+        links={defaultService.setupLinks}
+        onManage={() => {
+          pauseDefaultResume();
+          setManage(true);
+        }}
+      />
+    );
+  }
   return (
     <StandalonePage>
       <StandalonePageHeader
+        context={
+          welcome ? (
+            <Button variant="ghost-muted" size="sm" onClick={() => setManage(false)}>
+              <ArrowLeftIcon aria-hidden />
+              <T>Back</T>
+            </Button>
+          ) : null
+        }
         title={<T>Connect services</T>}
         description={<T>Sign in to a trusted Connect service and select an environment.</T>}
       />
