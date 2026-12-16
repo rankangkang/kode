@@ -237,15 +237,66 @@ export function ConnectManagement({
   );
 }
 
+const downloadPlatforms = [
+  ["macOS · Apple Silicon", "macArm64"],
+  ["macOS · Intel", "macIntel"],
+  ["Windows · x64", "windowsX64"],
+  ["Windows · ARM64", "windowsArm64"],
+] as const;
+
+function DesktopDownloadGroup({
+  downloads,
+  stable = false,
+}: {
+  readonly downloads: NonNullable<SetupLinks["desktop"]>;
+  readonly stable?: boolean;
+}) {
+  return (
+    <MenuGroup>
+      <MenuGroupLabel>
+        <span>{stable ? <T>Stable (recommended)</T> : <T>Nightly (early access)</T>}</span>
+        {downloads.versions ? null : (
+          <span className="block tabular-nums">{downloads.version}</span>
+        )}
+      </MenuGroupLabel>
+      {downloadPlatforms.map(([label, platform]) => {
+        const href = downloads[platform];
+        if (!href)
+          return (
+            <MenuItem key={platform} disabled>
+              {label} <T>Unavailable</T>
+            </MenuItem>
+          );
+        return (
+          <MenuItem
+            key={platform}
+            nativeButton={false}
+            render={<a href={href} target="_blank" rel="noreferrer" />}
+          >
+            <span>
+              {label}
+              {downloads.versions ? (
+                <span className="block text-xs text-muted-foreground tabular-nums">
+                  {downloads.versions[platform]}
+                </span>
+              ) : null}
+            </span>
+          </MenuItem>
+        );
+      })}
+    </MenuGroup>
+  );
+}
+
 function ConnectSetupLinks({
-  links: { desktop, guide, deployment },
+  links: { stable, desktop, guide, deployment },
 }: {
   readonly links: SetupLinks;
 }) {
-  if (!desktop && !guide && !deployment) return null;
+  if (!stable && !desktop && !guide && !deployment) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs text-muted-foreground">
-      {desktop ? (
+      {stable || desktop ? (
         <div className="order-last sm:order-first">
           <Menu>
             <MenuTrigger render={<Button size="xs" variant="outline" />}>
@@ -253,32 +304,21 @@ function ConnectSetupLinks({
               <T>Download Kode</T>
             </MenuTrigger>
             <MenuPopup align="start">
-              <MenuGroup>
-                {desktop.versions ? null : <MenuGroupLabel>{desktop.version}</MenuGroupLabel>}
-                {(
-                  [
-                    ["macOS · Apple Silicon", "macArm64"],
-                    ["macOS · Intel", "macIntel"],
-                    ["Windows · x64", "windowsX64"],
-                    ["Windows · ARM64", "windowsArm64"],
-                  ] as const
-                ).map(([label, platform]) => (
-                  <MenuItem
-                    key={label}
-                    nativeButton={false}
-                    render={<a href={desktop[platform]} target="_blank" rel="noreferrer" />}
-                  >
-                    <span>
-                      {label}
-                      {desktop.versions ? (
-                        <span className="block text-xs text-muted-foreground tabular-nums">
-                          {desktop.versions[platform]}
-                        </span>
-                      ) : null}
-                    </span>
-                  </MenuItem>
-                ))}
-              </MenuGroup>
+              {stable ? (
+                <DesktopDownloadGroup downloads={stable} stable />
+              ) : (
+                <MenuGroup>
+                  <MenuGroupLabel>
+                    <T>Stable release unavailable</T>
+                  </MenuGroupLabel>
+                </MenuGroup>
+              )}
+              {desktop ? (
+                <>
+                  <MenuSeparator />
+                  <DesktopDownloadGroup downloads={desktop} />
+                </>
+              ) : null}
             </MenuPopup>
           </Menu>
         </div>

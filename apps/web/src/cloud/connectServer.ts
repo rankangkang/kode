@@ -12,26 +12,26 @@ const publicLink = Schema.String.check(
     return url?.protocol === "https:" && !url.username && !url.password;
   }),
 );
+const DesktopDownloads = Schema.Struct({
+  version: Schema.NonEmptyString,
+  versions: Schema.optionalKey(
+    Schema.Struct({
+      macArm64: Schema.optionalKey(Schema.NonEmptyString),
+      macIntel: Schema.optionalKey(Schema.NonEmptyString),
+      windowsX64: Schema.optionalKey(Schema.NonEmptyString),
+      windowsArm64: Schema.optionalKey(Schema.NonEmptyString),
+    }),
+  ),
+  macArm64: Schema.optionalKey(publicLink),
+  macIntel: Schema.optionalKey(publicLink),
+  windowsX64: Schema.optionalKey(publicLink),
+  windowsArm64: Schema.optionalKey(publicLink),
+});
 const SetupLinks = Schema.Struct({
   guide: Schema.optionalKey(publicLink),
   deployment: Schema.optionalKey(publicLink),
-  desktop: Schema.optionalKey(
-    Schema.Struct({
-      version: Schema.NonEmptyString,
-      versions: Schema.optionalKey(
-        Schema.Struct({
-          macArm64: Schema.NonEmptyString,
-          macIntel: Schema.NonEmptyString,
-          windowsX64: Schema.NonEmptyString,
-          windowsArm64: Schema.NonEmptyString,
-        }),
-      ),
-      macArm64: publicLink,
-      macIntel: publicLink,
-      windowsX64: publicLink,
-      windowsArm64: publicLink,
-    }),
-  ),
+  stable: Schema.optionalKey(DesktopDownloads),
+  desktop: Schema.optionalKey(DesktopDownloads),
 });
 export type SetupLinks = typeof SetupLinks.Type;
 const isSetupLinks = Schema.is(SetupLinks);
