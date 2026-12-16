@@ -6,6 +6,28 @@ export const isConnectServerBuild = import.meta.env.MODE === "connect-server";
 // Keep the bundled client's catalog and non-extractable proof keys together across upgrades.
 export const connectStorageNamespace = isConnectServerBuild ? "kode-connect-web" : "t3code";
 
+const publicLink = Schema.String.check(
+  Schema.makeFilter((value) => {
+    const url = URL.parse(value);
+    return url?.protocol === "https:" && !url.username && !url.password;
+  }),
+);
+const SetupLinks = Schema.Struct({
+  guide: Schema.optionalKey(publicLink),
+  deployment: Schema.optionalKey(publicLink),
+  desktop: Schema.optionalKey(
+    Schema.Struct({
+      version: Schema.NonEmptyString,
+      macArm64: publicLink,
+      macIntel: publicLink,
+      windowsX64: publicLink,
+      windowsArm64: publicLink,
+    }),
+  ),
+});
+export type SetupLinks = typeof SetupLinks.Type;
+const isSetupLinks = Schema.is(SetupLinks);
+
 export async function loadDefaultService() {
   if (window.location.protocol !== "https:") return null;
   try {
@@ -27,7 +49,14 @@ export async function loadDefaultService() {
     }
     const reference = parseKodeConnectReference(config.defaultService);
     if (!reference || reference.origin !== config.defaultService) return null;
-    return { origin: reference.origin, sameOrigin: reference.origin === window.location.origin };
+    const sameOrigin = reference.origin === window.location.origin;
+    return {
+      origin: reference.origin,
+      sameOrigin,
+      ...(sameOrigin && "setupLinks" in config && isSetupLinks(config.setupLinks)
+        ? { setupLinks: config.setupLinks }
+        : {}),
+    };
   } catch {
     return null;
   }
