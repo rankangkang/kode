@@ -1,6 +1,6 @@
 {
   "name": "t3",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "description": "Kode server for coding agents (unofficial fork).",
   "license": "MIT",
@@ -117,5 +117,6 @@
   },
   "engines": {
     "node": "^22.16 || ^23.11 || >=24.10"
-  }
+  },
+  "t3codeUpstreamVersion": "0.1.15"
 }

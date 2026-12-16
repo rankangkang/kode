@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/desktop",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "description": "Kode desktop client (unofficial fork).",
   "homepage": "https://github.com/rankangkang/kode",
@@ -46,5 +46,6 @@
     "tailwindcss": "^4.0.0",
     "vite-plus": "catalog:"
   },
-  "productName": "Kode (Beta)"
+  "productName": "Kode (Beta)",
+  "t3codeUpstreamVersion": "0.1.15"
 }

@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/web",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "description": "Kode web client (unofficial fork).",
   "type": "module",
@@ -117,5 +117,6 @@
     "tailwindcss": "^4.0.0",
     "vite": "catalog:",
     "vite-plus": "catalog:"
-  }
+  },
+  "t3codeUpstreamVersion": "0.1.15"
 }
