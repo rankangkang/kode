@@ -14,11 +14,14 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
+  PrimaryConnectionRegistration,
 } from "../../src/connection/catalog.ts";
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
   ConnectionTransientError,
+  KodeConnectConnectionTarget,
+  PrimaryConnectionTarget,
   type ConnectionBlockedReason,
   type ConnectionFailureCause,
   type ConnectionTarget,
@@ -272,6 +275,87 @@ export const Connection = {
         ]);
         yield* Effect.yieldNow;
         yield* Effect.yieldNow;
+      }),
+    );
+  },
+
+  setPlatformPrimaryAndBearer(
+    primaryBox: HostRef,
+    bearerBox: HostRef,
+    options: {
+      readonly token: string;
+      readonly httpBaseUrl?: string;
+      readonly connectionId?: string;
+    },
+  ): StoryStep {
+    return doStep(
+      `platform publishes primary ${primaryBox.environmentId} and bearer ${bearerBox.environmentId}`,
+      (state) =>
+        Effect.gen(function* () {
+          const primaryHost = state.host(primaryBox);
+          const bearerHost = state.host(bearerBox);
+          const httpBaseUrl = options.httpBaseUrl ?? bearerHost.httpBaseUrl;
+          const parsed = new URL(httpBaseUrl);
+          const wsBaseUrl = `${parsed.protocol === "https:" ? "wss:" : "ws:"}//${parsed.host}`;
+          const connectionId = options.connectionId ?? `local:${bearerHost.environmentId}`;
+          yield* state.platform.setPlatformRegistrations([
+            new PrimaryConnectionRegistration({
+              target: new PrimaryConnectionTarget({
+                environmentId: primaryHost.environmentId,
+                label: primaryHost.descriptor.label,
+                httpBaseUrl: primaryHost.httpBaseUrl,
+                wsBaseUrl: primaryHost.wsBaseUrl,
+              }),
+            }),
+            new BearerConnectionRegistration({
+              target: new BearerConnectionTarget({
+                environmentId: bearerHost.environmentId,
+                label: bearerHost.descriptor.label,
+                connectionId,
+              }),
+              profile: new BearerConnectionProfile({
+                connectionId,
+                environmentId: bearerHost.environmentId,
+                label: bearerHost.descriptor.label,
+                httpBaseUrl,
+                wsBaseUrl,
+              }),
+              credential: new BearerConnectionCredential({ token: options.token }),
+            }),
+          ]);
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+        }),
+    );
+  },
+
+  expectKodeConnectRegistrationIgnored(box: HostRef): StoryStep {
+    return expectStep(`Kode Connect registration ignored for ${box.environmentId}`, (state) =>
+      Effect.gen(function* () {
+        const host = state.host(box);
+        const applied = yield* state.registry().register({
+          _tag: "KodeConnectConnectionRegistration",
+          target: new KodeConnectConnectionTarget({
+            environmentId: host.environmentId,
+            label: "Self-hosted Override",
+            endpoint: {
+              httpBaseUrl: "https://connect.example.test/host",
+              wsBaseUrl: "wss://connect.example.test/host",
+            },
+            source: {
+              instanceId: "inst-1",
+              serviceId: "https://connect.example.test",
+              serviceKeyId: "svc-key",
+              issuer: "https://connect.example.test",
+              subject: "user-1",
+              bindingId: "bnd-1",
+              hostKeyId: "host-key",
+              proofKeyThumbprint: "proof-1",
+            },
+            generation: "gen-1",
+          }),
+        });
+        expect(applied).toBe(false);
       }),
     );
   },
@@ -552,6 +636,7 @@ export const Connection = {
       readonly present?: boolean;
       readonly enabled?: boolean;
       readonly pinned?: boolean;
+      readonly platformManaged?: boolean;
       readonly label?: string;
       readonly targetTag?: ConnectionTarget["_tag"];
       readonly profileHttpBaseUrl?: string;
@@ -572,6 +657,8 @@ export const Connection = {
         if (entry === undefined) return;
         if (expected.enabled !== undefined) expect(entry.enabled).toBe(expected.enabled);
         if (expected.pinned !== undefined) expect(entry.pinned).toBe(expected.pinned);
+        if (expected.platformManaged !== undefined)
+          expect(entry.platformManaged).toBe(expected.platformManaged);
         if (expected.label !== undefined) expect(entry.target.label).toBe(expected.label);
         if (expected.targetTag !== undefined) expect(entry.target._tag).toBe(expected.targetTag);
         if (expected.profileHttpBaseUrl !== undefined) {

@@ -55,7 +55,9 @@ export function WelcomeRouteScreen() {
   useEffect(
     () =>
       navigation.addListener("transitionEnd", (event) => {
-        if (!event.data.closing) releaseLaunchSplashForWelcome();
+        if (event.data.closing) return;
+        releaseLaunchSplashForWelcome();
+        uncoverSignOut?.();
       }),
     [navigation],
   );

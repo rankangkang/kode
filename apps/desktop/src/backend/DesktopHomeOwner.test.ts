@@ -202,15 +202,17 @@ describe("DesktopHomeOwner.homeOwnedMessage", () => {
       Option.some({ pid: 24684, port: 3773, serviceManaged: true, serverVersion: "0.1.16" }),
       "C:\\Users\\me\\.t3",
     );
-    assert.match(message, /t3 service uninstall --base-dir \S+/);
-    assert.include(message, 't3 service uninstall --base-dir "C:\\Users\\me\\.t3"');
+    assert.match(message, /kode service uninstall --base-dir \S+/);
+    assert.include(message, 'kode service uninstall --base-dir "C:\\Users\\me\\.t3"');
   });
 
   it("names a known home when no owner is recorded, and stays generic when the home is unknown", () => {
-    assert.include(
-      DesktopHomeOwner.unknownHomeOwnerMessage("/home/me/.t3"),
-      '`--base-dir "/home/me/.t3"`',
-    );
+    const knownHomeMessage = DesktopHomeOwner.unknownHomeOwnerMessage("/home/me/.t3");
+    assert.include(knownHomeMessage, '`--base-dir "/home/me/.t3"`');
+    assert.include(knownHomeMessage, "`kode update`");
+    assert.include(knownHomeMessage, "`kode service uninstall`");
+    assert.notInclude(knownHomeMessage, "`t3 ");
+    assert.notInclude(knownHomeMessage, "npx t3@latest");
     assert.notInclude(DesktopHomeOwner.unknownHomeOwnerMessage(null), '--base-dir "');
   });
 });

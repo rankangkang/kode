@@ -935,4 +935,52 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
       Connection.expectState(approvalBox, { minAttempt: 4 }),
     );
   });
+
+  it.effect(
+    "marks platform-reconciled primary and bearer entries as platformManaged and ignores Kode Connect registration for them",
+    () => {
+      const localPrimary = Story.Host.define("env-local-primary", {
+        label: "Local Mac",
+        httpBaseUrl: "http://127.0.0.1:3773",
+      });
+      const localWsl = Story.Host.define("env-local-wsl", {
+        label: "Local WSL",
+        httpBaseUrl: "http://127.0.0.1:4773",
+      });
+
+      return Story.make({
+        name: "platform-managed-ignores-kode-connect-registration",
+        hosts: [localPrimary, localWsl],
+      })(
+        Connection.setPlatformPrimaryAndBearer(localPrimary, localWsl, {
+          token: "wsl-token",
+          connectionId: "local:wsl",
+        }),
+        Story.Client.awaitConnected(localPrimary, { minGeneration: 1 }),
+        Story.Client.awaitConnected(localWsl, { minGeneration: 1 }),
+        Connection.expectEntry(localPrimary, {
+          platformManaged: true,
+          targetTag: "PrimaryConnectionTarget",
+          label: "Local Mac",
+        }),
+        Connection.expectEntry(localWsl, {
+          platformManaged: true,
+          targetTag: "BearerConnectionTarget",
+          label: "Local WSL",
+        }),
+        Connection.expectKodeConnectRegistrationIgnored(localPrimary),
+        Connection.expectKodeConnectRegistrationIgnored(localWsl),
+        Connection.expectEntry(localPrimary, {
+          platformManaged: true,
+          targetTag: "PrimaryConnectionTarget",
+          label: "Local Mac",
+        }),
+        Connection.expectEntry(localWsl, {
+          platformManaged: true,
+          targetTag: "BearerConnectionTarget",
+          label: "Local WSL",
+        }),
+      );
+    },
+  );
 });

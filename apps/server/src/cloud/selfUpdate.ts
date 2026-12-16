@@ -28,7 +28,7 @@ import {
 } from "@t3tools/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { resolveMirrorVersion } from "./npmRelease.ts";
+import { configuredReleaseMirror, resolveMirrorVersion } from "./npmRelease.ts";
 import { resolveNewestVersion } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
@@ -36,7 +36,6 @@ import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
-import { configuredReleaseMirror } from "./npmRelease.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
@@ -160,11 +159,12 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const arch = yield* HostProcess.Architecture;
   const httpClient = yield* HttpClient.HttpClient;
   const installing = yield* Ref.make(false);
-  const mirror = managedUpdateMirror(policy.document);
-  const releaseBaseUrl = configuredReleaseMirror(
+  const policyMirror = managedUpdateMirror(policy.document);
+  const mirror = configuredReleaseMirror(
     policy.document,
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option)),
-  )?.feedUrl;
+  );
+  const releaseBaseUrl = mirror?.feedUrl;
 
   yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
     Effect.forkScoped,
@@ -247,7 +247,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         platform,
         arch,
         releaseBaseUrl,
-        requirePublishedRelease: mirror !== undefined,
+        requirePublishedRelease: policyMirror !== undefined,
         validate: (runtime) =>
           runStagedServicePreflight({
             runner,

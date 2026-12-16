@@ -232,12 +232,12 @@ export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
         ),
       )
     : m(
-        msg`Another T3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
+        msg`Another server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`kode update\`. If the older launcher cannot update, run \`kode service uninstall\` and optionally reinstall with \`kode service install\` from a current CLI. If \`kode\` is missing or outdated, install the matching Kode CLI from Kode releases first, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. For a legacy service, stop only the service that owns this home. Then reopen Kode. You can also set a separate T3CODE_HOME and pair with the running server.`,
       );
 
 /** `baseDir` is the T3 home itself, not its `userdata` state directory. */
 export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: string): string => {
-  const uninstallCommand = `t3 service uninstall --base-dir "${baseDir}"`;
+  const uninstallCommand = `kode service uninstall --base-dir "${baseDir}"`;
   return Option.match(owner, {
     onNone: () => unknownHomeOwnerMessage(baseDir),
     onSome: (owner) => {

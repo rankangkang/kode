@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { ManagedPolicyDocument } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -35,6 +36,7 @@ interface HarnessOptions {
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
   readonly policy?: ManagedPolicyDocument;
+  readonly env?: Record<string, string>;
 }
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
@@ -170,9 +172,10 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.Architecture, "x64"),
     Effect.provide(
-      Layer.merge(
+      Layer.mergeAll(
         ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
         ManagedPolicy.layerTest(options.policy),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: options.env ?? {} })),
       ),
     ),
   );
@@ -409,6 +412,42 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         });
         yield* Deferred.succeed(release, undefined);
         expect((yield* Fiber.join(install)).updateId).toBe("launcher-id");
+        expect(transfers).toEqual(["download"]);
+        expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
+      }),
+  );
+
+  it.effect(
+    "stages background updates from the T3CODE_RELEASE_BASE_URL mirror without hitting GitHub",
+    () =>
+      Effect.gen(function* () {
+        const preflightStarted = yield* Deferred.make<void>();
+        const mirrorUrls: string[] = [];
+        const transfers: string[] = [];
+        const { selfUpdate, order } = yield* makeHarness({
+          env: { T3CODE_RELEASE_BASE_URL: "https://mirror.example.test/kode/" },
+          preflightStarted,
+          httpClient: releaseHttpClient(transfers, mirrorUrls).pipe(
+            HttpClient.transform((response, request) => {
+              if (!request.url.startsWith("https://mirror.example.test/kode/latest")) {
+                return response;
+              }
+              mirrorUrls.push(request.url);
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(request, new Response("version: 1.1.0\n")),
+              );
+            }),
+          ),
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* Deferred.await(preflightStarted);
+        expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
+        expect(
+          mirrorUrls.some((url) => url.startsWith("https://mirror.example.test/kode/latest")),
+        ).toBe(true);
+        for (const url of mirrorUrls) {
+          expect(url).toMatch(/^https:\/\/mirror\.example\.test\/kode\//);
+        }
         expect(transfers).toEqual(["download"]);
         expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
       }),
