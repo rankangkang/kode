@@ -295,17 +295,11 @@ function DesktopDownloadGroup({
   );
 }
 
-export function DesktopDownloadMenu({
-  links: { stable, desktop },
-  prominent = false,
-}: {
-  readonly links: SetupLinks;
-  readonly prominent?: boolean;
-}) {
+function DesktopDownloadMenu({ links: { stable, desktop } }: { readonly links: SetupLinks }) {
   if (!stable && !desktop) return null;
   return (
     <Menu>
-      <MenuTrigger render={<Button size={prominent ? "xl" : "xs"} variant="outline" />}>
+      <MenuTrigger render={<Button size="xs" variant="outline" />}>
         <DownloadIcon aria-hidden />
         <T>Download Kode</T>
       </MenuTrigger>
