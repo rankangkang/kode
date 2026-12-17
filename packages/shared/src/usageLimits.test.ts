@@ -69,7 +69,7 @@ describe("HTTP quota helpers", () => {
         amount: { unit: "currency", currency: "CNY", used: 152.3, limit: 140 },
       }),
     ).toBe(100);
-    expect(safeHttpUrl("https://token.woa.com")).toBe("https://token.woa.com");
+    expect(safeHttpUrl("https://quota.example.com")).toBe("https://quota.example.com");
     expect(safeHttpUrl("javascript:alert(1)")).toBeUndefined();
     expect(safeHttpUrl("https://user:pass@quota.test")).toBeUndefined();
   });

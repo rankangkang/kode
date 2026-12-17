@@ -227,7 +227,7 @@ it.effect(
         id: "personal",
         label: "Token board",
         subtitle: "zhangsan",
-        externalUrl: "https://token.woa.test/dashboard",
+        externalUrl: "https://quota.example.test/dashboard",
         windows: [
           {
             id: "monthly",
@@ -288,7 +288,7 @@ it.effect(
       const [initial] = yield* sources.current;
       expect(initial?.quotaAccounts?.[0]).toMatchObject({
         subtitle: "zhangsan",
-        externalUrl: "https://token.woa.test/dashboard",
+        externalUrl: "https://quota.example.test/dashboard",
         windows: [
           {
             usedPercent: 17.25,
