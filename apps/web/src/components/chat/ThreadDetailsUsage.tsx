@@ -165,7 +165,9 @@ export function ThreadDetailsUsage({
       title={gt`Usage limits`}
       showHeading={false}
       data-thread-details-compact-rows={
-        limits?.needsUsageAccess || rows.length === 0 ? true : undefined
+        limits?.needsUsageAccess || (rows.length === 0 && quotaGroups.length === 0)
+          ? true
+          : undefined
       }
     >
       <div

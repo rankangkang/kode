@@ -34,6 +34,7 @@ import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { openUrl } from "../../platform/native.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { OpenLink } from "../../ui/OpenLink.tsx";
@@ -597,6 +598,18 @@ const QuotaWindowView = memo(function QuotaWindowView(props: {
   );
 });
 
+function QuotaManageLink(props: { readonly url: string }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      onPress={() => openUrl(props.url)}
+      layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+    >
+      <Icon name="arrow.up.right" size={16} color={theme.primary} />
+    </Pressable>
+  );
+}
+
 const QuotaAccountView = memo(function QuotaAccountView(props: {
   readonly account: HttpQuotaAccount;
   readonly now: number;
@@ -605,7 +618,6 @@ const QuotaAccountView = memo(function QuotaAccountView(props: {
 }) {
   const { account, now, showUsed, showExternalLink } = props;
   const theme = useTheme();
-  const m = useMessages();
   const externalUrl = safeHttpUrl(account.externalUrl);
   return (
     <View layout={{ gap: 12 }}>
@@ -620,9 +632,7 @@ const QuotaAccountView = memo(function QuotaAccountView(props: {
             </Text>
           ) : null}
         </View>
-        {showExternalLink && externalUrl ? (
-          <OpenLink url={externalUrl} label={m(msg("Manage usage"))} />
-        ) : null}
+        {showExternalLink && externalUrl ? <QuotaManageLink url={externalUrl} /> : null}
       </View>
       <View layout={{ gap: 16 }}>
         {account.windows.map((window) => (
@@ -640,7 +650,6 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
   const { source, now } = props;
   const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
   const theme = useTheme();
-  const m = useMessages();
   const accounts = source.quotaAccounts ?? [];
   const single = accounts.length === 1 ? accounts[0] : undefined;
   const externalUrls = accounts
@@ -674,7 +683,7 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
                   </Text>
                 ) : null}
               </View>
-              {sharedUrl ? <OpenLink url={sharedUrl} label={m(msg("Manage usage"))} /> : null}
+              {sharedUrl ? <QuotaManageLink url={sharedUrl} /> : null}
             </View>
             {single.windows.map((window) => (
               <QuotaWindowView key={window.id} window={window} now={now} showUsed={showUsed} />
@@ -687,7 +696,7 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
               <Text fontSize={16} fontWeight="medium" color={theme.foreground} layout={{ flex: 1 }}>
                 {source.label}
               </Text>
-              {sharedUrl ? <OpenLink url={sharedUrl} label={m(msg("Manage usage"))} /> : null}
+              {sharedUrl ? <QuotaManageLink url={sharedUrl} /> : null}
             </View>
             <View layout={{ gap: 20 }}>
               {accounts.map((account) => (
