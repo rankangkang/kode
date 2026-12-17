@@ -539,6 +539,27 @@ function PoolWindowRow({
   );
 }
 
+function QuotaManageLink({ url }: { readonly url: string }) {
+  const gt = useGT();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={gt`Manage usage`}
+      className="items-center justify-center active:opacity-60"
+      style={{ width: 44, height: 44 }}
+      onPress={() => void tryOpenExternalUrl(url)}
+    >
+      <SymbolView name="arrow.up.right" size={16} tintColorClassName="accent-primary-text" />
+    </Pressable>
+  );
+}
+
+function quotaAccountMeta(account: HttpQuotaAccount, sourceLabel: string) {
+  return [account.label !== sourceLabel ? account.label : null, account.subtitle]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
+}
+
 function QuotaWindowView({
   window,
   now,
@@ -548,58 +569,67 @@ function QuotaWindowView({
   readonly now: number;
   readonly showUsed: boolean;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
+  const colors = useProviderColors();
   const display = httpQuotaDisplay(window, showUsed, locale, m);
   const reset = resetLabels(window, now, m)?.full;
-  const percent = display.percent;
-  const barTone =
-    display.remainingPercent === null
-      ? "bg-foreground"
+  const remaining = display.remainingPercent === null ? null : Math.round(display.remainingPercent);
+  const hasProgress = remaining !== null;
+  const quotaLabel =
+    display.percent === null
+      ? null
+      : showUsed
+        ? gt`${{ used: display.percent }}% used`
+        : gt`${{ remaining: display.percent }}% left`;
+  const headlineValue = hasProgress ? quotaLabel : display.amountValue;
+  const showStatusBadge = Boolean(display.status) && (hasProgress || Boolean(display.amountValue));
+  const statusBadge =
+    showStatusBadge && display.status ? (
+      <View className="self-start rounded-md bg-subtle px-2 py-0.5">
+        <Text className="text-xs font-t3-medium text-foreground-muted">{display.status}</Text>
+      </View>
+    ) : null;
+  const hasDetails = Boolean(
+    (hasProgress && (display.amountValue || display.amountDetail)) ||
+    display.amountDetail ||
+    statusBadge ||
+    window.description,
+  );
+  const barColor =
+    display.remainingPercent === null || display.remainingPercent > 30
+      ? colors.codex
       : display.remainingPercent <= 10
-        ? "bg-red-500"
-        : display.remainingPercent <= 30
-          ? "bg-amber-500"
-          : "bg-foreground";
+        ? "#ef4444"
+        : "#f59e0b";
   return (
-    <View className="gap-2">
-      <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">
+    <View className="gap-1.5">
+      <View className="flex-row items-center gap-2">
+        <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
           {window.label}
         </Text>
-        {percent !== null ? (
-          <View className="shrink-0 flex-row items-baseline gap-1">
-            <Text className="text-2xl font-t3-semibold tabular-nums text-foreground">
-              {percent}%
-            </Text>
-            <Text className="text-xs text-foreground-muted">
-              {showUsed ? (
-                <T context="consumed usage percentage">used</T>
-              ) : (
-                <T context="remaining usage percentage">left</T>
-              )}
-            </Text>
-          </View>
-        ) : display.amountValue ? (
-          <Text className="shrink-0 text-sm font-t3-medium tabular-nums text-foreground">
-            {display.amountValue}
+        {headlineValue ? (
+          <Text className="shrink-0 text-base font-t3-medium tabular-nums text-foreground">
+            {headlineValue}
           </Text>
+        ) : display.status ? (
+          <View className="rounded-md bg-subtle px-2 py-0.5">
+            <Text className="text-xs font-t3-medium text-foreground-muted">{display.status}</Text>
+          </View>
         ) : null}
       </View>
-      {percent !== null ? (
-        <>
-          <View className="h-2.5 overflow-hidden rounded-full bg-subtle">
-            <View
-              className={`h-full rounded-full ${barTone}`}
-              style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
-            />
-          </View>
-          {display.amountValue || display.amountDetail ? (
-            <View className="flex-row flex-wrap items-baseline gap-x-2">
+      {hasDetails ? (
+        <View className="gap-1">
+          {hasProgress && (display.amountValue || display.amountDetail) ? (
+            <View className="flex-row flex-wrap items-baseline gap-x-2 gap-y-0.5">
               {display.amountValue ? (
                 <Text className="text-sm font-t3-medium tabular-nums text-foreground">
                   {display.amountValue}
                 </Text>
+              ) : null}
+              {display.amountValue && display.amountDetail ? (
+                <Text className="text-sm text-foreground-muted">·</Text>
               ) : null}
               {display.amountDetail ? (
                 <Text className="text-sm tabular-nums text-foreground-muted">
@@ -607,26 +637,28 @@ function QuotaWindowView({
                 </Text>
               ) : null}
             </View>
-          ) : null}
-        </>
-      ) : display.amountDetail ? (
-        <Text className="text-sm tabular-nums text-foreground-muted">{display.amountDetail}</Text>
-      ) : null}
-      {display.status || reset ? (
-        <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          {display.status ? (
-            <Text className="rounded-md bg-subtle px-2 py-0.5 text-xs font-t3-medium text-foreground-muted">
-              {display.status}
+          ) : display.amountDetail ? (
+            <Text className="text-sm tabular-nums text-foreground-muted">
+              {display.amountDetail}
             </Text>
           ) : null}
-          {reset ? (
-            <Text className="text-xs tabular-nums text-foreground-muted">{reset}</Text>
+          {statusBadge}
+          {window.description ? (
+            <Text className="text-sm text-foreground-muted">{window.description}</Text>
           ) : null}
         </View>
       ) : null}
-      {window.description ? (
-        <Text className="text-xs text-foreground-muted">{window.description}</Text>
+      {remaining !== null ? (
+        <View className="h-2.5 overflow-hidden rounded-full bg-subtle">
+          <AccountSegment
+            remaining={remaining}
+            color={barColor}
+            refillPercent={reset ? 100 - remaining : 0}
+            solid
+          />
+        </View>
       ) : null}
+      {reset ? <Text className="text-sm tabular-nums text-foreground-muted">{reset}</Text> : null}
     </View>
   );
 }
@@ -635,38 +667,28 @@ function QuotaAccountView({
   account,
   now,
   showUsed,
+  showExternalLink,
 }: {
   readonly account: HttpQuotaAccount;
   readonly now: number;
   readonly showUsed: boolean;
+  readonly showExternalLink: boolean;
 }) {
   const externalUrl = safeHttpUrl(account.externalUrl);
   return (
-    <View className="gap-3">
-      <View className="flex-row items-start justify-between gap-3">
-        <View className="min-w-0 flex-1 gap-0.5">
-          <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
+    <View className="gap-4">
+      <View className="min-w-0 flex-row items-center justify-between gap-3">
+        <View className="min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <Text className="text-base font-t3-medium text-foreground">{account.label}</Text>
           {account.subtitle ? (
-            <Text className="text-xs text-foreground-muted">{account.subtitle}</Text>
+            <Text className="text-sm text-foreground-muted">{account.subtitle}</Text>
           ) : null}
         </View>
-        {externalUrl ? (
-          <Pressable
-            accessibilityRole="link"
-            className="min-h-11 justify-center active:opacity-60"
-            onPress={() => void tryOpenExternalUrl(externalUrl)}
-          >
-            <Text className="text-sm font-t3-medium text-primary">
-              <T>Manage usage</T>
-            </Text>
-          </Pressable>
-        ) : null}
+        {showExternalLink && externalUrl ? <QuotaManageLink url={externalUrl} /> : null}
       </View>
-      <View className="gap-4">
-        {account.windows.map((window) => (
-          <QuotaWindowView key={window.id} window={window} now={now} showUsed={showUsed} />
-        ))}
-      </View>
+      {account.windows.map((window) => (
+        <QuotaWindowView key={window.id} window={window} now={now} showUsed={showUsed} />
+      ))}
     </View>
   );
 }
@@ -680,14 +702,61 @@ function QuotaSourceCard({
   readonly now: number;
   readonly showUsed: boolean;
 }) {
+  const accounts = source.quotaAccounts ?? [];
+  const single = accounts.length === 1 ? accounts[0] : undefined;
+  const externalUrls = accounts
+    .map((account) => safeHttpUrl(account.externalUrl))
+    .filter((url): url is string => url !== undefined);
+  const sharedUrl =
+    single !== undefined
+      ? safeHttpUrl(single.externalUrl)
+      : externalUrls.length === accounts.length &&
+          externalUrls.length > 1 &&
+          externalUrls.every((url) => url === externalUrls[0])
+        ? externalUrls[0]
+        : undefined;
   return (
-    <View className="gap-4 rounded-[24px] bg-grouped-card p-4">
-      <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
-      <View className="gap-5">
-        {source.quotaAccounts?.map((account) => (
-          <QuotaAccountView key={account.id} account={account} now={now} showUsed={showUsed} />
-        ))}
-      </View>
+    <View className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4">
+      {single ? (
+        <>
+          <View className="min-w-0 flex-row items-center gap-1">
+            <SymbolView name="globe" size={20} tintColorClassName="accent-foreground" />
+            <View className="min-w-0 flex-1">
+              <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
+              {quotaAccountMeta(single, source.label) ? (
+                <Text numberOfLines={1} className="text-sm text-foreground-muted">
+                  {quotaAccountMeta(single, source.label)}
+                </Text>
+              ) : null}
+            </View>
+            {sharedUrl ? <QuotaManageLink url={sharedUrl} /> : null}
+          </View>
+          {single.windows.map((window) => (
+            <QuotaWindowView key={window.id} window={window} now={now} showUsed={showUsed} />
+          ))}
+        </>
+      ) : (
+        <>
+          <View className="min-w-0 flex-row items-center gap-2">
+            <SymbolView name="globe" size={20} tintColorClassName="accent-foreground" />
+            <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
+              {source.label}
+            </Text>
+            {sharedUrl ? <QuotaManageLink url={sharedUrl} /> : null}
+          </View>
+          <View className="gap-5">
+            {accounts.map((account) => (
+              <QuotaAccountView
+                key={account.id}
+                account={account}
+                now={now}
+                showUsed={showUsed}
+                showExternalLink={!sharedUrl}
+              />
+            ))}
+          </View>
+        </>
+      )}
     </View>
   );
 }

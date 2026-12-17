@@ -4009,7 +4009,6 @@
   "552e139c0166cffe": "On pace",
   "e9a32d3bc6c4b17d": "Under pace",
   "b6ce3d3b43671157": "Account",
-  "7a394a97cf7b831e": "used",
   "748868c96e771b99": "Select an environment to see limits.",
   "51aa0219340d940c": "No provider on the selected environments reports subscription limits.",
   "0feee62454e0bc13": [["labels"], " could not refresh limits. Showing the last known values."],
@@ -12925,8 +12924,6 @@
   ],
   "d0fa717d49d42313": "Hide account email",
   "9028c87074e02483": "Reveal account email",
-  "8df7cab528d61531": "used",
-  "a00e74aaa421c524": "left",
   "ef6f24ec951d5f6b": [
     {
       "i": 1,
