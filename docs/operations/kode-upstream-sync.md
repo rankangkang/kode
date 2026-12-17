@@ -2,6 +2,8 @@
 
 The local `main` tracks Kode's `origin/main`. `upstream/main` tracks T3 Code. Start Kode feature branches from the local `main` and bring upstream updates through a dedicated sync branch.
 
+Sync regularly, roughly every 1-2 weeks or 100-150 upstream commits, instead of accumulating a large merge. Keep Kode-only logic and tests in separate files, and do not replace upstream-owned files with re-exports; both keep future merges small. When upstream edits a feature Kode deliberately removed, such as feedback or `GitHubStarPrompt`, keep it removed instead of restoring dead files.
+
 ## Prepare the sync
 
 Confirm `git remote get-url origin` points to `rankangkang/kode`. Add the upstream remote once per clone.
@@ -31,7 +33,7 @@ git merge --no-ff --no-commit upstream/main
 Resolve conflicts on the sync branch and stage the resolved files. Check for remaining conflicts with `git diff --name-only --diff-filter=U`. To abandon an in-progress merge, run `git merge --abort` on the sync branch.
 
 - Keep migration IDs already shipped in Kode stable. Keep upstream filenames, imports and entries at their original IDs. The server and npm launcher use `kodeMigrationId` to account for Kode's two historical insertions. Use the persisted IDs in upgrade fixtures and verify the previous release upgrades without replaying migrations. Never reserve a high ID in the same table because the migrator skips everything below its latest recorded ID.
-- Merge translation catalogs by key. Keep upstream additions, edits, and removals alongside Kode's brand strings. Follow the [i18n guide](../internals/14_i18n.md#regenerating-catalogs) to regenerate catalogs if source strings change during conflict resolution.
+- Run `vp run i18n:merge` to merge unmerged translation catalogs by key, keep upstream additions, edits, and removals alongside Kode's brand strings, format the results, and stage them. If both sides changed the same key, the command leaves that catalog untouched and exits non-zero with the conflicting keys for manual resolution. Follow the [i18n guide](../internals/14_i18n.md#regenerating-catalogs) to regenerate catalogs if source strings change during conflict resolution.
 - Review `git diff --cached upstream/main` for Kode's app name, icons, application IDs, local macOS signing, release configuration, SSH runtime home and product marker, and fork attribution.
 - Follow the [client verification guidance](../../AGENTS.md#verifying) for user-visible changes.
 

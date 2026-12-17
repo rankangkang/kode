@@ -107,6 +107,30 @@ describe("check:changed", () => {
     // A script-only change still builds the app it opens.
     assert.isTrue(decide(["scripts/smoke-desktop-app.ts"], packages, false).outputs.build);
   });
+
+  it("runs mobile native lint for native inputs, not root manifests or change detectors", () => {
+    const packages = readWorkspace();
+    const mobileNative = (file: string) => decide([file], packages, false).outputs.mobile_native;
+    for (const file of [
+      "apps/mobile/modules/t3-terminal/ios/T3TerminalView.swift",
+      "apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/T3TerminalView.kt",
+      "apps/mobile/.swiftlint.yml",
+      "apps/mobile/detekt.yml",
+      "apps/mobile/.editorconfig",
+      "apps/mobile/Brewfile",
+      "scripts/mobile-native-static-check.ts",
+      ".github/workflows/ci.yml",
+    ]) {
+      assert.isTrue(mobileNative(file), file);
+    }
+    for (const file of [
+      "package.json",
+      ".github/scripts/ci-changes.cjs",
+      ".github/actions/ci-changes/action.yml",
+    ]) {
+      assert.isFalse(mobileNative(file), file);
+    }
+  });
 });
 
 // Hooks export GIT_DIR and GIT_INDEX_FILE, and user config or the default
