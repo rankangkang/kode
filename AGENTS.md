@@ -96,9 +96,13 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 - One request is one PR. Split only when asked. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md#one-problem).
 - When babysitting: call `watch_pull_request` and end your turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new; stop when bots are green on the latest commit.
 
-## Upstream sync
+## Upstream sync & fork hygiene
 
-Follow the [Kode upstream sync runbook](docs/operations/kode-upstream-sync.md) when integrating updates from T3 Code.
+Kode regularly syncs from upstream T3 Code—treat merge friction as a design constraint, not a rigid rule:
+
+- Prefer editing upstream files directly when the change is small, general, or cleaner in place; do not invent wrapper layers just to avoid touching a file.
+- For substantial Kode-only features, internal integrations, or tests, keep new code in separate files or services and leave thin wiring in upstream files; avoid incidental refactors or replacing upstream files with re-exports.
+- Follow the [Kode upstream sync runbook](docs/operations/kode-upstream-sync.md) for fork boundaries, sync workflow, migration IDs, and `vp run i18n:merge`.
 
 ## Documentation
 
