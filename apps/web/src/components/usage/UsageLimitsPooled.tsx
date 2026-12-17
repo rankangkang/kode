@@ -10,13 +10,15 @@ import {
   type LimitPoolWindow,
   paceRemainingPercent,
   remainingPercent,
+  safeHttpUrl,
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
+import type { HttpQuotaAccount, HttpQuotaWindow } from "@t3tools/contracts";
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, InfoIcon, TicketIcon } from "lucide-react";
+import { AlertTriangleIcon, ExternalLinkIcon, GlobeIcon, InfoIcon, TicketIcon } from "lucide-react";
 import {
   createContext,
   Fragment,
@@ -46,8 +48,10 @@ import {
   cursorUsageWindowDetails,
   formatDuration,
   formatResetsIn,
+  httpQuotaDisplay,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimitsCopy";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 
 export function accountInitials(email: string): string {
   const [local = "", domain = ""] = email.split("@");
@@ -800,6 +804,156 @@ function PoolSection({
   );
 }
 
+function quotaBarTone(remainingPercent: number | null) {
+  if (remainingPercent === null) return "bg-foreground/75";
+  if (remainingPercent <= 10) return "bg-error";
+  if (remainingPercent <= 30) return "bg-warning";
+  return "bg-foreground/75";
+}
+
+function HttpQuotaWindowCard({
+  window,
+  now,
+  showUsed,
+}: {
+  readonly window: HttpQuotaWindow;
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const display = httpQuotaDisplay(window, showUsed, locale, m);
+  const reset = formatResetsIn(window, now, m);
+  const percent = display.percent;
+  const hasProgress = percent !== null;
+  return (
+    <div
+      className={cn(
+        "grid gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4",
+        hasProgress && "md:grid-cols-[11rem_minmax(0,1fr)]",
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-sm font-medium text-foreground">{window.label}</span>
+        {hasProgress ? (
+          <span className="flex items-baseline gap-2">
+            <span className="text-3xl font-semibold text-foreground tabular-nums">{percent}%</span>
+            <span className="text-sm text-muted-foreground">
+              {showUsed ? (
+                <T context="consumed usage percentage">used</T>
+              ) : (
+                <T context="remaining usage percentage">left</T>
+              )}
+            </span>
+          </span>
+        ) : null}
+        {display.status ? (
+          <span className="w-fit rounded-md bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">
+            {display.status}
+          </span>
+        ) : null}
+        {!hasProgress && display.amountValue ? (
+          <span className="text-base font-medium text-foreground tabular-nums">
+            {display.amountValue}
+          </span>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-col justify-center gap-2">
+        {hasProgress ? (
+          <>
+            <div aria-hidden className="h-2.5 overflow-hidden rounded-full bg-muted">
+              <div
+                className={cn("h-full rounded-full", quotaBarTone(display.remainingPercent))}
+                style={{ width: `${Math.max(0, Math.min(100, percent ?? 0))}%` }}
+              />
+            </div>
+            {display.amountValue || display.amountDetail ? (
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm tabular-nums">
+                {display.amountValue ? (
+                  <span className="font-medium text-foreground">{display.amountValue}</span>
+                ) : null}
+                {display.amountDetail ? (
+                  <span className="text-muted-foreground">{display.amountDetail}</span>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : display.amountDetail ? (
+          <span className="text-sm text-muted-foreground tabular-nums">{display.amountDetail}</span>
+        ) : null}
+        {reset ? <span className="text-xs text-muted-foreground tabular-nums">{reset}</span> : null}
+      </div>
+      {window.description ? (
+        <p className="text-xs text-muted-foreground md:col-span-2">{window.description}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function HttpQuotaAccountBlock({
+  account,
+  now,
+  showUsed,
+}: {
+  readonly account: HttpQuotaAccount;
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  const gt = useGT();
+  const externalUrl = safeHttpUrl(account.externalUrl);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="text-sm font-medium text-foreground">{account.label}</h3>
+          {account.subtitle ? (
+            <p className="text-xs break-words text-muted-foreground">{account.subtitle}</p>
+          ) : null}
+        </div>
+        {externalUrl ? (
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            onClick={() => void ensureLocalApi().shell.openExternal(externalUrl)}
+          >
+            {gt`Manage usage`}
+            <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-3">
+        {account.windows.map((window) => (
+          <HttpQuotaWindowCard key={window.id} window={window} now={now} showUsed={showUsed} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function HttpQuotaSourceSection({
+  source,
+  now,
+  showUsed,
+}: {
+  readonly source: ReturnType<typeof collectHttpQuotaSources>[number];
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <GlobeIcon className="size-5 text-foreground/70" aria-hidden="true" />
+        <h2 className="text-sm font-medium text-foreground">{source.label}</h2>
+      </div>
+      <div className="flex flex-col gap-5">
+        {source.quotaAccounts?.map((account) => (
+          <HttpQuotaAccountBlock key={account.id} account={account} now={now} showUsed={showUsed} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function UsageLimitsPooled({
   presentations,
   now,
@@ -808,7 +962,6 @@ export function UsageLimitsPooled({
   readonly now: number;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const gt = useGT();
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
@@ -854,32 +1007,7 @@ export function UsageLimitsPooled({
         }
       </Popover>
       {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
-          {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
-              {account.windows.map((window) => {
-                const remaining = remainingPercent(window);
-                const reset = formatResetsIn(window, now, m);
-                return (
-                  <div
-                    key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
-                  >
-                    <span>{window.label}</span>
-                    <span>
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
-                      {reset ? ` · ${reset}` : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </section>
+        <HttpQuotaSourceSection key={source.key} source={source} now={now} showUsed={showUsed} />
       ))}
       {unplacedLinks.map((link) => (
         <section

@@ -4198,6 +4198,7 @@
   "552e139c0166cffe": "W tempie",
   "e9a32d3bc6c4b17d": "Poniżej tempa",
   "b6ce3d3b43671157": "Konto",
+  "7a394a97cf7b831e": "used",
   "748868c96e771b99": "Wybierz środowisko, aby zobaczyć limity.",
   "51aa0219340d940c": "Żaden dostawca w wybranych środowiskach nie zgłasza limitów subskrypcji.",
   "0feee62454e0bc13": [["labels"], " could not refresh limits. Showing the last known values."],
@@ -11075,6 +11076,16 @@
     "."
   ],
   "ae26cde57e70ff51": [["source"], ": Brak zgłoszonych kont."],
+  "948d499a346d6f97": "tokens",
+  "cbc167f237e83663": "credits",
+  "68b21f4189a3fc14": "requests",
+  "7f88e5129457d769": [["amount"], " ", ["unit"]],
+  "b2e726ef35875612": [["amount"], " left"],
+  "f2c4254dacf3c2d2": [["amount"], " over limit"],
+  "749bae7955a62c45": [["amount"], " limit"],
+  "0cab7100a4e11e16": [["amount"], " used"],
+  "51b7a4502718bb66": "Unlimited",
+  "24842a39a0074c09": "Quota unavailable",
   "b8b564f4038a8c82": [["days"], " dni ", ["hours"], " godz."],
   "f721d8b0131c9d36": [["label"], " · pozostało ", ["count"], " · wygasa za ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · pozostało ", ["count"]],
@@ -14188,6 +14199,8 @@
   ],
   "d0fa717d49d42313": "Ukryj adres e-mail konta",
   "9028c87074e02483": "Odkryj adres e-mail konta",
+  "8df7cab528d61531": "used",
+  "a00e74aaa421c524": "left",
   "ef6f24ec951d5f6b": [
     {
       "i": 1,

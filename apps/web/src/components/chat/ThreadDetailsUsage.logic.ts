@@ -63,7 +63,11 @@ export function resolveThreadHttpQuotas(
           account.providerInstanceId === providerInstanceId
             ? account.windows.map((window) => ({
                 key: JSON.stringify([source.id, account.id, window.id]),
+                sourceId: source.id,
+                sourceLabel: source.label,
+                accountId: account.id,
                 accountLabel: account.label,
+                subtitle: account.subtitle,
                 window,
               }))
             : [],

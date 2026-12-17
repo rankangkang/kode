@@ -4037,6 +4037,7 @@
   "552e139c0166cffe": "I takt",
   "e9a32d3bc6c4b17d": "Under takten",
   "b6ce3d3b43671157": "Konto",
+  "7a394a97cf7b831e": "used",
   "748868c96e771b99": "Välj en miljö för att se gränser.",
   "51aa0219340d940c": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "0feee62454e0bc13": [
@@ -10226,6 +10227,16 @@
     "."
   ],
   "ae26cde57e70ff51": [["source"], ": inga konton rapporterades."],
+  "948d499a346d6f97": "tokens",
+  "cbc167f237e83663": "credits",
+  "68b21f4189a3fc14": "requests",
+  "7f88e5129457d769": [["amount"], " ", ["unit"]],
+  "b2e726ef35875612": [["amount"], " left"],
+  "f2c4254dacf3c2d2": [["amount"], " over limit"],
+  "749bae7955a62c45": [["amount"], " limit"],
+  "0cab7100a4e11e16": [["amount"], " used"],
+  "51b7a4502718bb66": "Unlimited",
+  "24842a39a0074c09": "Quota unavailable",
   "b8b564f4038a8c82": [["days"], " d ", ["hours"], " h"],
   "f721d8b0131c9d36": [["label"], " · ", ["count"], " kvar · går ut om ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · ", ["count"], " kvar"],
@@ -13012,6 +13023,8 @@
   ],
   "d0fa717d49d42313": "Dölj kontots e-postadress",
   "9028c87074e02483": "Visa kontots e-postadress",
+  "8df7cab528d61531": "used",
+  "a00e74aaa421c524": "left",
   "ef6f24ec951d5f6b": [
     {
       "i": 1,

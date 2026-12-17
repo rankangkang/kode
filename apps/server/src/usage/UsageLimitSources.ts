@@ -1,5 +1,6 @@
 import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
+  type HttpQuotaAccount,
   HttpQuotaResponse,
   UsageLimitSourceError,
   type UsageLimitSourceConsumeResetCreditInput,
@@ -12,7 +13,8 @@ import {
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
-import { hubRoutes } from "@t3tools/shared/usageLimits";
+import { hubRoutes, safeHttpUrl } from "@t3tools/shared/usageLimits";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -62,6 +64,41 @@ const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResp
   return yield* decodeHttpQuotaJson(text);
 });
 
+function sanitizeHttpQuotaAccounts(accounts: ReadonlyArray<HttpQuotaAccount>) {
+  return accounts.map((account) => {
+    const { externalUrl, ...rest } = account;
+    return externalUrl !== undefined && safeHttpUrl(externalUrl) === undefined ? rest : account;
+  });
+}
+
+// Responses can contain credentials, so only a safe failure category reaches clients.
+function describeHttpQuotaFailure(error: unknown): string {
+  if (Cause.isTimeoutError(error)) return "The HTTP quota source timed out.";
+  if (error instanceof HttpClientError.DecodeError) {
+    return "The HTTP quota source returned an invalid response.";
+  }
+  if (HttpClientError.isHttpClientError(error)) {
+    const reason = error.reason;
+    if (reason._tag === "StatusCodeError") {
+      const status = reason.response.status;
+      if (status === 401 || status === 403) {
+        return "The HTTP quota source rejected its bearer token.";
+      }
+      if (status === 429) return "The HTTP quota source is rate limited.";
+      if (status >= 500) return "The HTTP quota source is temporarily unavailable.";
+      return `The HTTP quota source answered with HTTP ${status}.`;
+    }
+    if (reason._tag === "TransportError") {
+      return "Could not connect to the HTTP quota source.";
+    }
+    if (reason._tag === "DecodeError") {
+      return "The HTTP quota source returned an invalid response.";
+    }
+  }
+  if (Schema.isSchemaError(error)) return "The HTTP quota source returned an invalid response.";
+  return "Could not read the HTTP quota source.";
+}
+
 export class UsageLimitSources extends Context.Service<
   UsageLimitSources,
   {
@@ -98,25 +135,37 @@ function keepLastGoodReadings(
       (candidate) => candidate.id === source.id && candidate.endpoint === source.endpoint,
     );
     if (!before) return source;
+    const accounts = source.accounts.map((account) => {
+      if (account.usageLimits.unavailable?.reason !== "probeFailed") return account;
+      // Without a listed login, a reused auth file name cannot be told apart from the old one.
+      if (account.email === undefined && account.workspaceId === undefined) return account;
+      const last = before.accounts.find(
+        (candidate) =>
+          candidate.id === account.id &&
+          candidate.driver === account.driver &&
+          // Fingerprinted Antigravity readings omit the listed identity, so they are never lent.
+          candidate.usageLimits.credentialFingerprint === undefined &&
+          candidate.email === account.email &&
+          candidate.workspaceId === account.workspaceId,
+      );
+      if (!last || last.usageLimits.unavailable) return account;
+      // Only the reading is lent; an unread model list stays unknown.
+      return { ...last, models: account.models };
+    });
+    const retainedQuotaAccounts =
+      source.kind === "http" &&
+      source.error !== undefined &&
+      source.quotaAccounts === undefined &&
+      before.kind === "http" &&
+      before.quotaAccounts?.length
+        ? before.quotaAccounts
+        : source.quotaAccounts;
     return {
       ...source,
-      accounts: source.accounts.map((account) => {
-        if (account.usageLimits.unavailable?.reason !== "probeFailed") return account;
-        // Without a listed login, a reused auth file name cannot be told apart from the old one.
-        if (account.email === undefined && account.workspaceId === undefined) return account;
-        const last = before.accounts.find(
-          (candidate) =>
-            candidate.id === account.id &&
-            candidate.driver === account.driver &&
-            // Fingerprinted Antigravity readings omit the listed identity, so they are never lent.
-            candidate.usageLimits.credentialFingerprint === undefined &&
-            candidate.email === account.email &&
-            candidate.workspaceId === account.workspaceId,
-        );
-        if (!last || last.usageLimits.unavailable) return account;
-        // Only the reading is lent; an unread model list stays unknown.
-        return { ...last, models: account.models };
-      }),
+      checkedAt:
+        retainedQuotaAccounts !== source.quotaAccounts ? before.checkedAt : source.checkedAt,
+      accounts,
+      ...(retainedQuotaAccounts !== undefined ? { quotaAccounts: retainedQuotaAccounts } : {}),
     };
   });
 }
@@ -238,9 +287,16 @@ export const make = Effect.gen(function* () {
           Effect.timeout("10 seconds"),
           Effect.result,
         );
-      return result._tag === "Success"
-        ? { ...base, accounts: [], quotaAccounts: result.success.accounts }
-        : { ...base, accounts: [], error: "Could not read the HTTP quota source." };
+      if (result._tag === "Success") {
+        return {
+          ...base,
+          accounts: [],
+          quotaAccounts: sanitizeHttpQuotaAccounts(result.success.accounts),
+        };
+      }
+      const error = describeHttpQuotaFailure(result.failure);
+      yield* Effect.logDebug("HTTP quota source read failed", { id, error });
+      return { ...base, accounts: [], error };
     }
     if (managementKey.length === 0) {
       return { ...base, accounts: [], error: missingManagementKey(config) };

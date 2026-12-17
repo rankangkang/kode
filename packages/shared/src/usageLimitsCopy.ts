@@ -1,4 +1,5 @@
 import type {
+  HttpQuotaWindow,
   ProviderConsumeResetCreditInput,
   ServerProviderResetCredits,
   ServerProviderUsageLimits,
@@ -7,9 +8,11 @@ import type {
 import { mSource, msg, plural, part, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { formatQuotaAmount } from "./usageFormat.ts";
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
+  httpQuotaUsedPercent,
   type LimitPool,
   type LimitPresentations,
   providersWithLimits,
@@ -128,6 +131,68 @@ export function collectLimitNotices(
   return [...notices];
 }
 
+export interface HttpQuotaDisplay {
+  readonly percent: number | null;
+  readonly remainingPercent: number | null;
+  readonly amountValue: string | null;
+  readonly amountDetail: string | null;
+  readonly status: string | null;
+}
+
+/** @public */
+export function httpQuotaDisplay(
+  window: HttpQuotaWindow,
+  showUsed: boolean,
+  locale: string | undefined,
+  resolve: M = mSource,
+): HttpQuotaDisplay {
+  const usedPercent = httpQuotaUsedPercent(window);
+  const remainingPercent = usedPercent === null ? null : Math.max(0, 100 - usedPercent);
+  const percent =
+    usedPercent === null || remainingPercent === null
+      ? null
+      : Math.round(showUsed ? usedPercent : remainingPercent);
+  const amount = window.amount;
+  const used = amount?.used;
+  const limit = amount?.limit;
+  const isCurrency = amount?.unit === "currency";
+  const formatValue = (value: number) => formatQuotaAmount(amount, value, locale);
+  const withUnit = (value: number) => {
+    const formatted = formatValue(value);
+    if (!amount || isCurrency) return formatted;
+    const unit =
+      amount.unit === "tokens"
+        ? resolve(msg({ context: "quota amount unit" })`tokens`)
+        : amount.unit === "credits"
+          ? resolve(msg({ context: "quota amount unit" })`credits`)
+          : resolve(msg({ context: "quota amount unit" })`requests`);
+    return resolve(msg`${{ amount: formatted }} ${{ unit }}`);
+  };
+
+  let amountValue: string | null = null;
+  let amountDetail: string | null = null;
+  if (used !== undefined && limit !== undefined) {
+    amountValue = `${formatValue(used)} / ${withUnit(limit)}`;
+    amountDetail =
+      used <= limit
+        ? resolve(msg`${{ amount: withUnit(limit - used) }} left`)
+        : resolve(msg`${{ amount: withUnit(used - limit) }} over limit`);
+  } else if (limit !== undefined) {
+    amountValue = resolve(msg`${{ amount: withUnit(limit) }} limit`);
+  } else if (used !== undefined) {
+    amountValue = resolve(msg`${{ amount: withUnit(used) }} used`);
+  }
+
+  const status =
+    window.statusMessage ??
+    (window.status === "unlimited"
+      ? resolve(msg("Unlimited"))
+      : window.status === "unavailable"
+        ? resolve(msg("Quota unavailable"))
+        : null);
+  return { percent, remainingPercent, amountValue, amountDetail, status };
+}
+
 /** @public */
 export function formatDuration(ms: number, resolve: M = mSource): string {
   const remaining = Math.max(0, ms);
@@ -218,7 +283,7 @@ export function resetCreditChoices(
  * @public
  */
 export function formatResetsIn(
-  window: ServerProviderUsageWindow,
+  window: Pick<ServerProviderUsageWindow, "resetsAt">,
   now: number,
   resolve: M = mSource,
   style: "full" | "in" | "refill" = "full",

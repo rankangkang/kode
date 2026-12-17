@@ -1,7 +1,7 @@
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type HttpQuotaAccount, type HttpQuotaWindow } from "@t3tools/contracts";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -11,6 +11,7 @@ import {
   displayLimitWindows,
   paceRemainingPercent,
   remainingPercent,
+  safeHttpUrl,
   usageLimitDisplayPercent,
   type LimitAccount,
   type LimitPoolWindow,
@@ -19,11 +20,13 @@ import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
+  httpQuotaDisplay,
 } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react-native";
 import { type ReactNode, use, useId, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useNowMinuteMs } from "../../lib/clock";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { Defs, Path, Pattern, Rect, Svg } from "react-native-svg";
@@ -536,6 +539,159 @@ function PoolWindowRow({
   );
 }
 
+function QuotaWindowView({
+  window,
+  now,
+  showUsed,
+}: {
+  readonly window: HttpQuotaWindow;
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const display = httpQuotaDisplay(window, showUsed, locale, m);
+  const reset = resetLabels(window, now, m)?.full;
+  const percent = display.percent;
+  const barTone =
+    display.remainingPercent === null
+      ? "bg-foreground"
+      : display.remainingPercent <= 10
+        ? "bg-red-500"
+        : display.remainingPercent <= 30
+          ? "bg-amber-500"
+          : "bg-foreground";
+  return (
+    <View className="gap-2">
+      <View className="flex-row items-baseline justify-between gap-3">
+        <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">
+          {window.label}
+        </Text>
+        {percent !== null ? (
+          <View className="shrink-0 flex-row items-baseline gap-1">
+            <Text className="text-2xl font-t3-semibold tabular-nums text-foreground">
+              {percent}%
+            </Text>
+            <Text className="text-xs text-foreground-muted">
+              {showUsed ? (
+                <T context="consumed usage percentage">used</T>
+              ) : (
+                <T context="remaining usage percentage">left</T>
+              )}
+            </Text>
+          </View>
+        ) : display.amountValue ? (
+          <Text className="shrink-0 text-sm font-t3-medium tabular-nums text-foreground">
+            {display.amountValue}
+          </Text>
+        ) : null}
+      </View>
+      {percent !== null ? (
+        <>
+          <View className="h-2.5 overflow-hidden rounded-full bg-subtle">
+            <View
+              className={`h-full rounded-full ${barTone}`}
+              style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+            />
+          </View>
+          {display.amountValue || display.amountDetail ? (
+            <View className="flex-row flex-wrap items-baseline gap-x-2">
+              {display.amountValue ? (
+                <Text className="text-sm font-t3-medium tabular-nums text-foreground">
+                  {display.amountValue}
+                </Text>
+              ) : null}
+              {display.amountDetail ? (
+                <Text className="text-sm tabular-nums text-foreground-muted">
+                  {display.amountDetail}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </>
+      ) : display.amountDetail ? (
+        <Text className="text-sm tabular-nums text-foreground-muted">{display.amountDetail}</Text>
+      ) : null}
+      {display.status || reset ? (
+        <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          {display.status ? (
+            <Text className="rounded-md bg-subtle px-2 py-0.5 text-xs font-t3-medium text-foreground-muted">
+              {display.status}
+            </Text>
+          ) : null}
+          {reset ? (
+            <Text className="text-xs tabular-nums text-foreground-muted">{reset}</Text>
+          ) : null}
+        </View>
+      ) : null}
+      {window.description ? (
+        <Text className="text-xs text-foreground-muted">{window.description}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function QuotaAccountView({
+  account,
+  now,
+  showUsed,
+}: {
+  readonly account: HttpQuotaAccount;
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  const externalUrl = safeHttpUrl(account.externalUrl);
+  return (
+    <View className="gap-3">
+      <View className="flex-row items-start justify-between gap-3">
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
+          {account.subtitle ? (
+            <Text className="text-xs text-foreground-muted">{account.subtitle}</Text>
+          ) : null}
+        </View>
+        {externalUrl ? (
+          <Pressable
+            accessibilityRole="link"
+            className="min-h-11 justify-center active:opacity-60"
+            onPress={() => void tryOpenExternalUrl(externalUrl)}
+          >
+            <Text className="text-sm font-t3-medium text-primary">
+              <T>Manage usage</T>
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <View className="gap-4">
+        {account.windows.map((window) => (
+          <QuotaWindowView key={window.id} window={window} now={now} showUsed={showUsed} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function QuotaSourceCard({
+  source,
+  now,
+  showUsed,
+}: {
+  readonly source: ReturnType<typeof collectHttpQuotaSources>[number];
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  return (
+    <View className="gap-4 rounded-[24px] bg-grouped-card p-4">
+      <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
+      <View className="gap-5">
+        {source.quotaAccounts?.map((account) => (
+          <QuotaAccountView key={account.id} account={account} now={now} showUsed={showUsed} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export function UsageLimitsSection({
   now,
   failedLabels,
@@ -577,29 +733,7 @@ export function UsageLimitsSection({
         </Text>
       ) : null}
       {quotaSources.map((source) => (
-        <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
-          <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
-          {source.quotaAccounts?.map((account) => (
-            <View key={account.id} className="gap-1">
-              <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
-              {account.windows.map((window) => {
-                const remaining = remainingPercent(window);
-                const reset = resetLabels(window, now, m);
-                return (
-                  <View key={window.id} className="flex-row justify-between gap-3">
-                    <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
-                    <Text className="text-sm text-foreground-muted">
-                      {showUsed
-                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
-                        : gt`${{ remaining }}% left`}
-                      {reset ? ` · ${reset.compact}` : ""}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          ))}
-        </View>
+        <QuotaSourceCard key={source.key} source={source} now={now} showUsed={showUsed} />
       ))}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);

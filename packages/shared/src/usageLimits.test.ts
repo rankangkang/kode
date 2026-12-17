@@ -18,8 +18,10 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  httpQuotaUsedPercent,
   paceOf,
   paceRemainingPercent,
+  safeHttpUrl,
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
@@ -35,6 +37,43 @@ const window = {
   windowDurationMins: 300,
   resetsAt: "2026-09-03T14:00:00.000Z",
 } as const;
+
+describe("HTTP quota helpers", () => {
+  it("derives percentages only for finite limits and ignores unsafe links", () => {
+    const base = { id: "monthly", kind: "monthly" as const, label: "Monthly" };
+    expect(
+      httpQuotaUsedPercent({
+        ...base,
+        status: "normal",
+        amount: { unit: "currency", currency: "CNY", used: 24.15, limit: 140 },
+      }),
+    ).toBeCloseTo(17.25, 2);
+    expect(
+      httpQuotaUsedPercent({
+        ...base,
+        status: "unlimited",
+        amount: { unit: "currency", currency: "CNY", used: 24.15 },
+      }),
+    ).toBeNull();
+    expect(
+      httpQuotaUsedPercent({
+        ...base,
+        amount: { unit: "currency", currency: "CNY", limit: 20 },
+      }),
+    ).toBeNull();
+    expect(
+      httpQuotaUsedPercent({
+        ...base,
+        status: "normal",
+        usedPercent: 100,
+        amount: { unit: "currency", currency: "CNY", used: 152.3, limit: 140 },
+      }),
+    ).toBe(100);
+    expect(safeHttpUrl("https://token.woa.com")).toBe("https://token.woa.com");
+    expect(safeHttpUrl("javascript:alert(1)")).toBeUndefined();
+    expect(safeHttpUrl("https://user:pass@quota.test")).toBeUndefined();
+  });
+});
 
 function provider(overrides: Partial<ServerProvider>): ServerProvider {
   return {

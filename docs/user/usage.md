@@ -58,14 +58,24 @@ Open **Settings → Providers → Usage providers → Add HTTP source** with a G
     {
       "id": "primary",
       "label": "My coding plan",
+      "subtitle": "Monthly allowance",
+      "externalUrl": "https://quota.example.com",
       "providerInstanceId": "work-codex",
       "windows": [
         {
           "id": "monthly",
           "kind": "monthly",
           "label": "Monthly budget",
-          "usedPercent": 35,
-          "resetsAt": "2026-12-01T00:00:00Z"
+          "usedPercent": 17.25,
+          "resetsAt": "2027-01-01T00:00:00+08:00",
+          "status": "normal",
+          "amount": {
+            "unit": "currency",
+            "currency": "CNY",
+            "used": 24.15,
+            "limit": 140
+          },
+          "description": "Shared monthly allowance"
         }
       ]
     }
@@ -74,3 +84,5 @@ Open **Settings → Providers → Usage providers → Add HTTP source** with a G
 ```
 
 `kind` is `session`, `weekly`, `monthly`, or `other`. Setting `providerInstanceId` binds the quota windows to that instance's thread details card.
+
+`usedPercent` is optional when there is no finite limit. `amount` supports `currency` (with an ISO 4217 `currency` code), `tokens`, `credits`, and `requests`; include `used`, `limit`, or both. Unknown or unlimited windows can omit `usedPercent` and set `status` to `unlimited` or `unavailable`, with an optional `statusMessage`. Invalid `externalUrl` values are ignored.

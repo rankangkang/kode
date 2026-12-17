@@ -2,7 +2,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, HttpQuotaAccount, HttpQuotaWindow } from "@t3tools/contracts";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -10,6 +10,7 @@ import {
   displayLimitWindows,
   paceRemainingPercent,
   remainingPercent,
+  safeHttpUrl,
   usageLimitDisplayPercent,
   type LimitAccount,
   type LimitPool,
@@ -19,6 +20,7 @@ import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
+  httpQuotaDisplay,
 } from "@t3tools/shared/usageLimitsCopy";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -27,7 +29,7 @@ import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { type MessageResolver, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
@@ -450,6 +452,172 @@ const LimitPoolCard = memo(function LimitPoolCard(props: {
   );
 });
 
+const QuotaWindowView = memo(function QuotaWindowView(props: {
+  readonly window: HttpQuotaWindow;
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  const { window, now, showUsed } = props;
+  const theme = useTheme();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const display = httpQuotaDisplay(window, showUsed, locale, m);
+  const reset = resetLabels(window, now, m)?.full;
+  const percent = display.percent;
+  const fillColor =
+    display.remainingPercent === null
+      ? theme.foreground
+      : display.remainingPercent <= 10
+        ? theme.danger
+        : display.remainingPercent <= 30
+          ? theme.warning
+          : theme.foreground;
+  return (
+    <View layout={{ gap: 8 }}>
+      <View
+        layout={{
+          flexDirection: "row",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <Text
+          fontSize={14}
+          fontWeight="medium"
+          color={theme.foreground}
+          numberOfLines={0}
+          layout={{ flex: 1 }}
+        >
+          {window.label}
+        </Text>
+        {percent !== null ? (
+          <View layout={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
+            <Text fontSize={22} fontWeight="bold" color={theme.foreground}>
+              {`${percent}%`}
+            </Text>
+            <Text fontSize={12} color={theme.secondary}>
+              {showUsed
+                ? m(msg({ context: "follows a bold percentage, as in 40% used" })`used`)
+                : m(msg({ context: "follows a bold percentage, as in 40% left" })`left`)}
+            </Text>
+          </View>
+        ) : display.amountValue ? (
+          <Text fontSize={14} fontWeight="medium" color={theme.foreground} numberOfLines={0}>
+            {display.amountValue}
+          </Text>
+        ) : null}
+      </View>
+      {percent !== null ? (
+        <>
+          <View
+            layout={{ height: 8, overflow: "hidden" }}
+            style={{ background: theme.subtle, cornerRadius: 4 }}
+          >
+            {percent > 0 ? (
+              <View layout={{ ...FILL, flexDirection: "row" }} isUserInteractionEnabled={false}>
+                <View layout={{ flex: percent }} style={{ background: fillColor }} />
+                {percent < 100 ? <View layout={{ flex: 100 - percent }} /> : null}
+              </View>
+            ) : null}
+          </View>
+          {display.amountValue || display.amountDetail ? (
+            <View
+              layout={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "baseline",
+                gap: 8,
+              }}
+            >
+              {display.amountValue ? (
+                <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
+                  {display.amountValue}
+                </Text>
+              ) : null}
+              {display.amountDetail ? (
+                <Text fontSize={14} color={theme.secondary}>
+                  {display.amountDetail}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </>
+      ) : display.amountDetail ? (
+        <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+          {display.amountDetail}
+        </Text>
+      ) : null}
+      {display.status || reset ? (
+        <View
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          {display.status ? (
+            <View
+              layout={{ paddingHorizontal: 8, paddingVertical: 3 }}
+              style={{ background: theme.subtle, cornerRadius: 6 }}
+            >
+              <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
+                {display.status}
+              </Text>
+            </View>
+          ) : (
+            <View />
+          )}
+          {reset ? (
+            <Text fontSize={12} color={theme.secondary} layout={{ flex: 1 }} textAlign="end">
+              {reset}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      {window.description ? (
+        <Text fontSize={12} color={theme.secondary} numberOfLines={0}>
+          {window.description}
+        </Text>
+      ) : null}
+    </View>
+  );
+});
+
+const QuotaAccountView = memo(function QuotaAccountView(props: {
+  readonly account: HttpQuotaAccount;
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  const { account, now, showUsed } = props;
+  const theme = useTheme();
+  const m = useMessages();
+  const externalUrl = safeHttpUrl(account.externalUrl);
+  return (
+    <View layout={{ gap: 12 }}>
+      <View layout={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
+        <View layout={{ flex: 1, gap: 2 }}>
+          <Text fontSize={14} fontWeight="medium" color={theme.foreground} numberOfLines={0}>
+            {account.label}
+          </Text>
+          {account.subtitle ? (
+            <Text fontSize={12} color={theme.secondary} numberOfLines={0}>
+              {account.subtitle}
+            </Text>
+          ) : null}
+        </View>
+        {externalUrl ? <OpenLink url={externalUrl} label={m(msg("Manage usage"))} /> : null}
+      </View>
+      <View layout={{ gap: 16 }}>
+        {account.windows.map((window) => (
+          <QuotaWindowView key={window.id} window={window} now={now} showUsed={showUsed} />
+        ))}
+      </View>
+    </View>
+  );
+});
+
 const QuotaSourceCard = memo(function QuotaSourceCard(props: {
   readonly source: ReturnType<typeof collectHttpQuotaSources>[number];
   readonly now: number;
@@ -457,44 +625,23 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
   const { source, now } = props;
   const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
   const theme = useTheme();
-  const m = useMessages();
   return (
     <View layout={CARD_SLOT_LAYOUT}>
       <View
-        layout={{ gap: 12, padding: 16 }}
+        layout={{ gap: 16, padding: 16 }}
         style={{ background: theme.groupedCard, cornerRadius: 24 }}
       >
-        <Text fontSize={16} fontWeight="medium" color={theme.foreground}>
-          {source.label}
-        </Text>
-        {source.quotaAccounts?.map((account) => (
-          <View key={account.id} layout={{ gap: 4 }}>
-            <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-              {account.label}
-            </Text>
-            {account.windows.map((window) => {
-              const remaining = remainingPercent(window);
-              const reset = resetLabels(window, now, m);
-              return (
-                <View
-                  key={window.id}
-                  layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
-                >
-                  <Text fontSize={14} color={theme.secondary} layout={{ flexShrink: 1 }}>
-                    {window.label}
-                  </Text>
-                  <Text fontSize={14} color={theme.secondary}>
-                    {`${
-                      showUsed
-                        ? m(msg`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`)
-                        : m(msg`${{ remaining }}% left`)
-                    }${reset ? ` · ${reset.compact}` : ""}`}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        ))}
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Icon name="globe" size={18} color={theme.foreground} />
+          <Text fontSize={16} fontWeight="medium" color={theme.foreground} layout={{ flex: 1 }}>
+            {source.label}
+          </Text>
+        </View>
+        <View layout={{ gap: 20 }}>
+          {source.quotaAccounts?.map((account) => (
+            <QuotaAccountView key={account.id} account={account} now={now} showUsed={showUsed} />
+          ))}
+        </View>
       </View>
     </View>
   );

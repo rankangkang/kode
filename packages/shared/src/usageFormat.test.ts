@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { UsageSource } from "@t3tools/contracts";
 
-import { formatTokens, makeWindow, usageSourceMessages } from "./usageFormat.ts";
+import { formatQuotaAmount, formatTokens, makeWindow, usageSourceMessages } from "./usageFormat.ts";
 
 function malformedSource(count: number, overrides: Partial<UsageSource> = {}): UsageSource {
   return {
@@ -32,6 +32,18 @@ describe("usage source messages", () => {
     expect(usageSourceMessages([codex, claude])).toEqual([
       "12 malformed or inconsistent usage record(s) were skipped; usage may be incomplete.",
     ]);
+  });
+});
+
+describe("quota amount formatting", () => {
+  it("formats currency, token, and fallback amounts", () => {
+    expect(formatQuotaAmount({ unit: "currency", currency: "CNY" }, 24.15, "zh-CN")).toContain(
+      "24.15",
+    );
+    expect(formatQuotaAmount({ unit: "tokens" }, 1_500, "en-US")).toBe("1.50K");
+    expect(formatQuotaAmount({ unit: "currency", currency: "not-a-code" }, 24.15, "en-US")).toBe(
+      "24.15",
+    );
   });
 });
 
