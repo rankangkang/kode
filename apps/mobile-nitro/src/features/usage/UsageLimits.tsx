@@ -8,6 +8,7 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  paceOf,
   paceRemainingPercent,
   remainingPercent,
   safeHttpUrl,
@@ -484,6 +485,8 @@ const QuotaWindowView = memo(function QuotaWindowView(props: {
   const remaining = display.remainingPercent === null ? null : Math.round(display.remainingPercent);
   const displayed = remaining === null ? null : usageLimitDisplayPercent(remaining, showUsed);
   const refillPercent = remaining === null || !reset ? 0 : 100 - remaining;
+  const timeLeft = paceRemainingPercent(window, now);
+  const pace = percent !== null ? paceOf(window, now) : null;
   const barColor =
     display.remainingPercent === null || display.remainingPercent > 30
       ? theme.foreground
@@ -585,14 +588,21 @@ const QuotaWindowView = memo(function QuotaWindowView(props: {
             color={barColor}
             showUsed={showUsed}
             opacity={0.85}
-            timeLeft={null}
+            timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
           />
         </View>
       ) : null}
-      {reset ? (
-        <Text fontSize={12} color={theme.secondary} numberOfLines={0}>
-          {reset}
-        </Text>
+      {reset || pace ? (
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text fontSize={12} color={theme.secondary} layout={{ flex: 1 }} numberOfLines={0}>
+            {reset ?? ""}
+          </Text>
+          {pace ? (
+            <Text fontSize={12} color={theme.secondary}>
+              {m(PACE_LABEL[pace])}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );

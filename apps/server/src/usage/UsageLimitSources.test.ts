@@ -235,6 +235,7 @@ it.effect(
             label: "Monthly",
             usedPercent: 17.25,
             resetsAt: "2027-01-01T00:00:00+08:00",
+            windowDurationMins: 43_200,
             status: "normal",
             amount: { unit: "currency", currency: "CNY", used: 24.15, limit: 140 },
             description: "All internal AI tools this month",
@@ -292,6 +293,7 @@ it.effect(
         windows: [
           {
             usedPercent: 17.25,
+            windowDurationMins: 43_200,
             status: "normal",
             amount: { unit: "currency", currency: "CNY", used: 24.15, limit: 140 },
           },

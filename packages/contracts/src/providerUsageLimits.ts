@@ -105,6 +105,7 @@ export const HttpQuotaWindow = Schema.Struct({
   label: ServerProviderUsageWindow.fields.label,
   usedPercent: Schema.optional(ServerProviderUsageWindow.fields.usedPercent),
   resetsAt: ServerProviderUsageWindow.fields.resetsAt,
+  windowDurationMins: ServerProviderUsageWindow.fields.windowDurationMins,
   amount: Schema.optional(HttpQuotaAmount),
   status: Schema.optional(HttpQuotaStatus),
   statusMessage: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(160))),

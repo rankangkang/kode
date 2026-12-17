@@ -1,5 +1,11 @@
 import type { HttpQuotaAccount, HttpQuotaWindow } from "@t3tools/contracts";
-import { collectHttpQuotaSources, safeHttpUrl } from "@t3tools/shared/usageLimits";
+import {
+  collectHttpQuotaSources,
+  paceOf,
+  paceRemainingPercent,
+  safeHttpUrl,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
 import {
   formatResetsIn,
   httpQuotaDisplay,
@@ -12,6 +18,7 @@ import { Fragment, type ReactNode } from "react";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { ensureLocalApi } from "../../localApi";
 import { Button } from "../ui/button";
+import { usePaceMark } from "./UsageLimits";
 import { UsageWindowCard } from "./UsageWindowCard";
 
 function quotaAccentColor(remainingPercent: number | null) {
@@ -39,10 +46,12 @@ function HttpQuotaBar({
   display,
   reset,
   showUsed,
+  timeLeft,
 }: {
   readonly display: HttpQuotaDisplay;
   readonly reset: string | null;
   readonly showUsed: boolean;
+  readonly timeLeft: number | null;
 }) {
   const percent = Math.max(0, Math.min(100, display.percent ?? 0));
   const remaining = Math.max(0, Math.min(100, display.remainingPercent ?? 0));
@@ -52,23 +61,36 @@ function HttpQuotaBar({
     backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
     backgroundSize: "7px 7px",
   };
+  const [barRef, paceMark] = usePaceMark(
+    timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
+  );
   return (
     <div className="@container/pool min-w-0">
-      <div className="relative h-5 min-w-0 overflow-hidden rounded-md bg-muted @2xl/pool:h-8">
+      <div ref={barRef} className="relative h-5 min-w-0 rounded-md @2xl/pool:h-8">
         <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
-          <div
-            className="absolute inset-y-0 left-0 overflow-hidden rounded-md"
-            style={{ width: `${percent}%` }}
-          >
-            <div className="absolute inset-0 opacity-35" style={{ backgroundColor: color }} />
-          </div>
-          {showHatch ? (
+          <div className="absolute inset-0" style={paceMark?.gap}>
+            <div className="absolute inset-0 bg-muted" />
             <div
-              className="absolute inset-y-0 right-0 opacity-20"
-              style={{ width: `${100 - remaining}%`, ...hatchPattern }}
-            />
-          ) : null}
+              className="absolute inset-y-0 left-0 overflow-hidden rounded-md"
+              style={{ width: `${percent}%` }}
+            >
+              <div className="absolute inset-0 opacity-35" style={{ backgroundColor: color }} />
+            </div>
+            {showHatch ? (
+              <div
+                className="absolute inset-y-0 right-0 opacity-20"
+                style={{ width: `${100 - remaining}%`, ...hatchPattern }}
+              />
+            ) : null}
+          </div>
         </div>
+        {paceMark ? (
+          <span
+            aria-hidden
+            className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+            style={paceMark.tick}
+          />
+        ) : null}
         {reset ? (
           <div className="relative flex h-full min-w-0 items-center justify-end px-2">
             <span className="flex min-w-0 items-center overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
@@ -153,6 +175,7 @@ function HttpQuotaWindowRow({
   const display = httpQuotaDisplay(window, showUsed, locale, m);
   const reset = formatResetsIn(window, now, m, "refill");
   const hasProgress = display.percent !== null;
+  const timeLeft = paceRemainingPercent(window, now);
   const remainingPercent =
     display.remainingPercent === null ? null : Math.round(display.remainingPercent);
   const hasStaticBar = Boolean(reset || display.amountDetail);
@@ -171,12 +194,12 @@ function HttpQuotaWindowRow({
       label={window.label}
       remainingPercent={remainingPercent}
       headline={headline}
-      pace={null}
+      pace={hasProgress ? paceOf(window, now) : null}
       now={now}
       description={description}
     >
       {hasProgress ? (
-        <HttpQuotaBar display={display} reset={reset} showUsed={showUsed} />
+        <HttpQuotaBar display={display} reset={reset} showUsed={showUsed} timeLeft={timeLeft} />
       ) : hasStaticBar ? (
         <HttpQuotaStaticBar detail={display.amountDetail} reset={reset} />
       ) : null}

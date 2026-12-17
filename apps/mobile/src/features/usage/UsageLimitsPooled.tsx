@@ -9,6 +9,7 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  paceOf,
   paceRemainingPercent,
   remainingPercent,
   safeHttpUrl,
@@ -577,6 +578,8 @@ function QuotaWindowView({
   const reset = resetLabels(window, now, m)?.full;
   const remaining = display.remainingPercent === null ? null : Math.round(display.remainingPercent);
   const hasProgress = remaining !== null;
+  const timeLeft = paceRemainingPercent(window, now);
+  const pace = hasProgress ? paceOf(window, now) : null;
   const quotaLabel =
     display.percent === null
       ? null
@@ -649,16 +652,31 @@ function QuotaWindowView({
         </View>
       ) : null}
       {remaining !== null ? (
-        <View className="h-2.5 overflow-hidden rounded-full bg-subtle">
-          <AccountSegment
-            remaining={remaining}
-            color={barColor}
-            refillPercent={reset ? 100 - remaining : 0}
-            solid
-          />
+        <View className="h-2.5">
+          <PaceGap
+            timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+          >
+            <View className="absolute inset-0 overflow-hidden rounded-full bg-subtle">
+              <AccountSegment
+                remaining={remaining}
+                color={barColor}
+                refillPercent={reset ? 100 - remaining : 0}
+                solid
+              />
+            </View>
+          </PaceGap>
         </View>
       ) : null}
-      {reset ? <Text className="text-sm tabular-nums text-foreground-muted">{reset}</Text> : null}
+      {reset || pace ? (
+        <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          {reset ? (
+            <Text className="text-sm tabular-nums text-foreground-muted">{reset}</Text>
+          ) : null}
+          {pace ? (
+            <Text className="text-sm text-foreground-muted">{m(PACE_LABEL[pace])}</Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

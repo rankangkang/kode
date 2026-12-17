@@ -899,7 +899,12 @@ function resetMillis(window: Pick<ServerProviderUsageWindow, "resetsAt">): numbe
   return Number.isFinite(at) ? at : null;
 }
 
-export function elapsedShare(window: ServerProviderUsageWindow, now: number): number | null {
+type UsageWindowClock = Pick<
+  ServerProviderUsageWindow,
+  "id" | "kind" | "label" | "resetsAt" | "windowDurationMins"
+>;
+
+export function elapsedShare(window: UsageWindowClock, now: number): number | null {
   const resetsAt = resetMillis(window);
   if (resetsAt === null || window.windowDurationMins === undefined) return null;
   const length = window.windowDurationMins * MINUTE;
@@ -908,19 +913,22 @@ export function elapsedShare(window: ServerProviderUsageWindow, now: number): nu
 }
 
 // The remaining view places even pace at time remaining.
-export function paceRemainingPercent(
-  window: ServerProviderUsageWindow,
-  now: number,
-): number | null {
+export function paceRemainingPercent(window: UsageWindowClock, now: number): number | null {
   const elapsed = elapsedShare(window, now);
   return elapsed === null ? null : Math.round((1 - elapsed) * 100);
 }
 
 export type LimitPace = "ahead" | "on" | "under";
 
-export function paceOf(window: ServerProviderUsageWindow, now: number): LimitPace | null {
+type UsagePaceWindow = UsageWindowClock &
+  Pick<HttpQuotaWindow, "usedPercent" | "amount" | "status">;
+
+export function paceOf(window: UsagePaceWindow, now: number): LimitPace | null {
   const elapsed = elapsedShare(window, now);
-  return elapsed === null ? null : paceOfShares(window.usedPercent, elapsed);
+  if (elapsed === null) return null;
+  const usedPercent = httpQuotaUsedPercent(window);
+  if (usedPercent === null) return null;
+  return paceOfShares(usedPercent, elapsed);
 }
 
 function paceOfShares(usedPercent: number, elapsed: number): LimitPace {
