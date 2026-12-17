@@ -18,8 +18,10 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  httpQuotaUsedPercent,
   paceOf,
   paceRemainingPercent,
+  safeHttpUrl,
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
@@ -35,6 +37,43 @@ const window = {
   windowDurationMins: 300,
   resetsAt: "2026-09-03T14:00:00.000Z",
 } as const;
+
+describe("HTTP quota helpers", () => {
+  it("derives percentages only for finite limits and ignores unsafe links", () => {
+    const base = { id: "monthly", kind: "monthly" as const, label: "Monthly" };
+    expect(
+      httpQuotaUsedPercent({
+        ...base,
+        status: "normal",
+        amount: { unit: "currency", currency: "CNY", used: 24.15, limit: 140 },
+      }),
+    ).toBeCloseTo(17.25, 2);
+    expect(
+      httpQuotaUsedPercent({
+        ...base,
+        status: "unlimited",
+        amount: { unit: "currency", currency: "CNY", used: 24.15 },
+      }),
+    ).toBeNull();
+    expect(
+      httpQuotaUsedPercent({
+        ...base,
+        amount: { unit: "currency", currency: "CNY", limit: 20 },
+      }),
+    ).toBeNull();
+    expect(
+      httpQuotaUsedPercent({
+        ...base,
+        status: "normal",
+        usedPercent: 100,
+        amount: { unit: "currency", currency: "CNY", used: 152.3, limit: 140 },
+      }),
+    ).toBe(100);
+    expect(safeHttpUrl("https://quota.example.com")).toBe("https://quota.example.com");
+    expect(safeHttpUrl("javascript:alert(1)")).toBeUndefined();
+    expect(safeHttpUrl("https://user:pass@quota.test")).toBeUndefined();
+  });
+});
 
 function provider(overrides: Partial<ServerProvider>): ServerProvider {
   return {
@@ -195,6 +234,46 @@ describe("pace", () => {
     expect(paceOf(window, now)).toBe("under");
     expect(paceOf({ ...window, usedPercent: 62 }, now)).toBe("on");
     expect(paceOf({ ...window, usedPercent: 80 }, now)).toBe("ahead");
+  });
+
+  it("paces an HTTP quota window and skips one missing used percent or duration", () => {
+    const quota = {
+      id: "monthly",
+      kind: "monthly" as const,
+      label: "Monthly",
+      usedPercent: 40,
+      windowDurationMins: 300,
+      resetsAt: window.resetsAt,
+    };
+    const clock = {
+      id: quota.id,
+      kind: quota.kind,
+      label: quota.label,
+      resetsAt: quota.resetsAt,
+      windowDurationMins: quota.windowDurationMins,
+    };
+    expect(elapsedShare(quota, now)).toBeCloseTo(0.6);
+    expect(paceRemainingPercent(quota, now)).toBe(40);
+    expect(paceOf(quota, now)).toBe("under");
+    expect(paceOf({ ...quota, usedPercent: 80 }, now)).toBe("ahead");
+    expect(paceOf(clock, now)).toBeNull();
+    expect(paceRemainingPercent(clock, now)).toBe(40);
+    expect(paceOf({ ...quota, windowDurationMins: undefined }, now)).toBeNull();
+    expect(paceRemainingPercent({ ...clock, windowDurationMins: undefined }, now)).toBeNull();
+  });
+
+  it("uses the amount ratio for HTTP pace when used percent is omitted", () => {
+    const quota = {
+      id: "monthly",
+      kind: "monthly" as const,
+      label: "Monthly",
+      windowDurationMins: 300,
+      resetsAt: window.resetsAt,
+      amount: { unit: "currency" as const, currency: "CNY", used: 40, limit: 100 },
+    };
+    expect(paceOf(quota, now)).toBe("under");
+    expect(paceOf({ ...quota, amount: { ...quota.amount, used: 80 } }, now)).toBe("ahead");
+    expect(paceOf({ ...quota, status: "unlimited" as const }, now)).toBeNull();
   });
 });
 

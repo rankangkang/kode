@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import * as HttpClientError from "effect/http/HttpClientError";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import { describeHttpQuotaFailure, sanitizeHttpQuotaAccounts } from "./httpQuota.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
@@ -91,6 +92,7 @@ function sourceLabel(id: string, config: UsageLimitSourceConfig): string {
 function keepLastGoodReadings(
   previous: ReadonlyArray<UsageLimitSourceSnapshot>,
   next: ReadonlyArray<UsageLimitSourceSnapshot>,
+  configuredLabels: ReadonlySet<UsageLimitSourceId> = new Set(),
 ): ReadonlyArray<UsageLimitSourceSnapshot> {
   return next.map((source) => {
     // Auth file names can be reused, so only the same hub and login may lend a reading.
@@ -98,8 +100,23 @@ function keepLastGoodReadings(
       (candidate) => candidate.id === source.id && candidate.endpoint === source.endpoint,
     );
     if (!before) return source;
+    const retainedQuotaAccounts =
+      source.kind === "http" &&
+      source.error !== undefined &&
+      source.quotaAccounts === undefined &&
+      before.kind === "http" &&
+      before.quotaAccounts?.length
+        ? before.quotaAccounts
+        : undefined;
     return {
       ...source,
+      ...(retainedQuotaAccounts !== undefined
+        ? {
+            checkedAt: before.checkedAt,
+            quotaAccounts: retainedQuotaAccounts,
+            ...(!configuredLabels.has(source.id) ? { label: before.label } : {}),
+          }
+        : {}),
       accounts: source.accounts.map((account) => {
         if (account.usageLimits.unavailable?.reason !== "probeFailed") return account;
         // Without a listed login, a reused auth file name cannot be told apart from the old one.
@@ -238,9 +255,17 @@ export const make = Effect.gen(function* () {
           Effect.timeout("10 seconds"),
           Effect.result,
         );
-      return result._tag === "Success"
-        ? { ...base, accounts: [], quotaAccounts: result.success.accounts }
-        : { ...base, accounts: [], error: "Could not read the HTTP quota source." };
+      if (result._tag === "Success") {
+        return {
+          ...base,
+          label: config.label ?? result.success.label ?? base.label,
+          accounts: [],
+          quotaAccounts: sanitizeHttpQuotaAccounts(result.success.accounts),
+        };
+      }
+      const error = describeHttpQuotaFailure(result.failure);
+      yield* Effect.logDebug("HTTP quota source read failed", { id, error });
+      return { ...base, accounts: [], error };
     }
     if (managementKey.length === 0) {
       return { ...base, accounts: [], error: missingManagementKey(config) };
@@ -283,7 +308,10 @@ export const make = Effect.gen(function* () {
       ([id, config]) => readSource(id as UsageLimitSourceId, config),
       { concurrency: "unbounded" },
     );
-    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
+    const configuredLabels = new Set(
+      entries.filter(([, config]) => Boolean(config.label)).map(([id]) => id as UsageLimitSourceId),
+    );
+    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots, configuredLabels));
   }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.

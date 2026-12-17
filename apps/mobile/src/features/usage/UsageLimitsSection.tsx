@@ -392,7 +392,7 @@ export function useRefreshLimits(
 }
 
 export function resetLabels(
-  window: ServerProviderUsageWindow,
+  window: Pick<ServerProviderUsageWindow, "resetsAt">,
   now: number,
   resolve: MessageResolver,
 ): { readonly full: string; readonly compact: string } | null {

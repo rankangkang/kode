@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Usage windows are calendar days in the viewer's zone, derived from wall-clock "now" via Intl.
 import {
+  type HttpQuotaAmount,
   UsageDay,
   type UsageResolution,
   type UsageSource,
@@ -89,6 +90,45 @@ export function formatUsd(value: number, locale?: string): string {
 
 export function formatCount(value: number, locale?: string): string {
   return numberFormatter(formatLocale(locale), false).format(Math.round(value));
+}
+
+const quotaCurrencyFormatters = new Map<string, Intl.NumberFormat>();
+const quotaDecimalFormatters = new Map<string, Intl.NumberFormat>();
+
+function quotaDecimalFormatter(locale: string): Intl.NumberFormat {
+  let formatter = quotaDecimalFormatters.get(locale);
+  if (formatter === undefined) {
+    formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    quotaDecimalFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
+export function formatQuotaAmount(
+  amount: HttpQuotaAmount | undefined,
+  value: number,
+  locale?: string,
+): string {
+  const intlLocale = formatLocale(locale);
+  if (amount?.unit === "currency") {
+    const currency = amount.currency?.toUpperCase();
+    if (currency && /^[A-Z]{3}$/.test(currency)) {
+      try {
+        const key = `${intlLocale}:${currency}`;
+        let formatter = quotaCurrencyFormatters.get(key);
+        if (formatter === undefined) {
+          formatter = new Intl.NumberFormat(intlLocale, { style: "currency", currency });
+          quotaCurrencyFormatters.set(key, formatter);
+        }
+        return formatter.format(value);
+      } catch {
+        return quotaDecimalFormatter(intlLocale).format(value);
+      }
+    }
+    return quotaDecimalFormatter(intlLocale).format(value);
+  }
+  if (amount?.unit === "tokens") return formatTokens(value, locale);
+  return quotaDecimalFormatter(intlLocale).format(value);
 }
 
 const TOKEN_SUFFIXES = ["K", "M", "B", "T"] as const;

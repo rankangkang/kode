@@ -86,23 +86,46 @@ export const UsageLimitSourceAccount = Schema.Struct({
 });
 export type UsageLimitSourceAccount = typeof UsageLimitSourceAccount.Type;
 
+const NonNegativeFinite = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+
+export const HttpQuotaAmount = Schema.Struct({
+  unit: Schema.Literals(["currency", "tokens", "credits", "requests"]),
+  currency: Schema.optional(TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z]{3}$/))),
+  used: Schema.optional(NonNegativeFinite),
+  limit: Schema.optional(NonNegativeFinite),
+});
+export type HttpQuotaAmount = typeof HttpQuotaAmount.Type;
+
+export const HttpQuotaStatus = Schema.Literals(["normal", "unlimited", "unavailable"]);
+export type HttpQuotaStatus = typeof HttpQuotaStatus.Type;
+
+export const HttpQuotaWindow = Schema.Struct({
+  id: ServerProviderUsageWindow.fields.id,
+  kind: ServerProviderUsageWindow.fields.kind,
+  label: ServerProviderUsageWindow.fields.label,
+  usedPercent: Schema.optional(ServerProviderUsageWindow.fields.usedPercent),
+  resetsAt: ServerProviderUsageWindow.fields.resetsAt,
+  windowDurationMins: ServerProviderUsageWindow.fields.windowDurationMins,
+  amount: Schema.optional(HttpQuotaAmount),
+  status: Schema.optional(HttpQuotaStatus),
+  statusMessage: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(160))),
+  description: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(240))),
+});
+export type HttpQuotaWindow = typeof HttpQuotaWindow.Type;
+
 export const HttpQuotaAccount = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
+  subtitle: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
+  externalUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
   providerInstanceId: Schema.optional(ProviderInstanceId),
-  windows: Schema.Array(
-    Schema.Struct({
-      id: ServerProviderUsageWindow.fields.id,
-      kind: ServerProviderUsageWindow.fields.kind,
-      label: ServerProviderUsageWindow.fields.label,
-      usedPercent: ServerProviderUsageWindow.fields.usedPercent,
-      resetsAt: ServerProviderUsageWindow.fields.resetsAt,
-    }),
-  ),
+  windows: Schema.Array(HttpQuotaWindow),
 });
+export type HttpQuotaAccount = typeof HttpQuotaAccount.Type;
 
 export const HttpQuotaResponse = Schema.Struct({
   version: Schema.Literal(1),
+  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
   accounts: Schema.Array(HttpQuotaAccount),
 });
 

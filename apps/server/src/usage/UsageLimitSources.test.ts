@@ -31,6 +31,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClientError from "effect/http/HttpClientError";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
@@ -176,20 +177,27 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
     yield* sources.refresh;
     const [snapshot] = yield* sources.current;
     expect(snapshot).toMatchObject({ kind: "http", accounts: [], quotaAccounts: accounts });
+    const initialCheckedAt = snapshot?.checkedAt;
     expect(snapshot?.origin).toBeUndefined();
     // The token may scope the dataset, so this source is never shared across environments.
     expect(snapshot?.endpoint).toBeUndefined();
     usedPercent = 101;
     yield* sources.refresh;
     const [failed] = yield* sources.current;
-    expect(failed).toMatchObject({ accounts: [], error: "Could not read the HTTP quota source." });
-    expect(failed?.quotaAccounts).toBeUndefined();
+    expect(failed).toMatchObject({
+      accounts: [],
+      checkedAt: initialCheckedAt,
+      error: "The HTTP quota source returned an invalid response.",
+      quotaAccounts: accounts,
+    });
     usedPercent = 35;
     oversized = true;
     yield* sources.refresh;
     expect((yield* sources.current)[0]).toMatchObject({
       accounts: [],
-      error: "Could not read the HTTP quota source.",
+      checkedAt: initialCheckedAt,
+      error: "The HTTP quota source returned an invalid response.",
+      quotaAccounts: accounts,
     });
   }).pipe(
     Effect.provide(
@@ -209,6 +217,153 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
     ),
   );
 });
+
+it.effect(
+  "sanitizes HTTP quota metadata and classifies failures while keeping the last reading",
+  () => {
+    let outcome: "ok" | "transport" | number = "ok";
+    const accounts = [
+      {
+        id: "personal",
+        label: "Token board",
+        subtitle: "zhangsan",
+        externalUrl: "https://quota.example.test/dashboard",
+        windows: [
+          {
+            id: "monthly",
+            kind: "monthly",
+            label: "Monthly",
+            usedPercent: 17.25,
+            resetsAt: "2027-01-01T00:00:00+08:00",
+            windowDurationMins: 43_200,
+            status: "normal",
+            amount: { unit: "currency", currency: "CNY", used: 24.15, limit: 140 },
+            description: "All internal AI tools this month",
+          },
+          {
+            id: "daily",
+            kind: "other",
+            label: "Daily limit",
+            amount: { unit: "currency", currency: "CNY", limit: 20 },
+          },
+        ],
+      },
+      {
+        id: "unsafe-scheme",
+        label: "Unsafe scheme",
+        externalUrl: "javascript:alert(1)",
+        windows: [],
+      },
+      {
+        id: "unsafe-auth",
+        label: "Unsafe credentials",
+        externalUrl: "https://user:pass@quota.test",
+        windows: [],
+      },
+    ];
+    const client = HttpClient.make((request) => {
+      const current = outcome;
+      if (current === "transport") {
+        return Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({
+              request,
+              description: "connection reset",
+            }),
+          }),
+        );
+      }
+      return Effect.sync(() =>
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json(
+            current === "ok"
+              ? { version: 1, label: "External Quota", accounts }
+              : { code: current, message: "failed" },
+            { status: current === "ok" ? 200 : current },
+          ),
+        ),
+      );
+    });
+    return Effect.gen(function* () {
+      const sources = yield* UsageLimitSources.make;
+      yield* sources.refresh;
+      const [initial, named] = yield* sources.current;
+      expect(initial?.label).toBe("External Quota");
+      expect(named?.label).toBe("Custom Override");
+      expect(initial?.quotaAccounts?.[0]).toMatchObject({
+        subtitle: "zhangsan",
+        externalUrl: "https://quota.example.test/dashboard",
+        windows: [
+          {
+            usedPercent: 17.25,
+            windowDurationMins: 43_200,
+            status: "normal",
+            amount: { unit: "currency", currency: "CNY", used: 24.15, limit: 140 },
+          },
+          { id: "daily" },
+        ],
+      });
+      expect(initial?.quotaAccounts?.[1]).not.toHaveProperty("externalUrl");
+      expect(initial?.quotaAccounts?.[2]).not.toHaveProperty("externalUrl");
+      const checkedAt = initial?.checkedAt;
+
+      outcome = 401;
+      yield* sources.refresh;
+      expect((yield* sources.current)[0]).toMatchObject({
+        label: "External Quota",
+        checkedAt,
+        error: "The HTTP quota source rejected its bearer token.",
+        quotaAccounts: initial?.quotaAccounts,
+      });
+
+      outcome = 429;
+      yield* sources.refresh;
+      expect((yield* sources.current)[0]).toMatchObject({
+        checkedAt,
+        error: "The HTTP quota source is rate limited.",
+      });
+
+      outcome = 503;
+      yield* sources.refresh;
+      expect((yield* sources.current)[0]).toMatchObject({
+        checkedAt,
+        error: "The HTTP quota source is temporarily unavailable.",
+      });
+
+      outcome = "transport";
+      yield* sources.refresh;
+      expect((yield* sources.current)[0]).toMatchObject({
+        checkedAt,
+        error: "Could not connect to the HTTP quota source.",
+        quotaAccounts: initial?.quotaAccounts,
+      });
+    }).pipe(
+      Effect.provide(
+        layerUsageTestEnv(
+          {
+            usageLimitSources: {
+              [UsageLimitSourceId.make("quota")]: {
+                kind: "http",
+                url: "https://quota.test/v1",
+                managementKey: "test-token",
+                enabled: true,
+              },
+              [UsageLimitSourceId.make("quota-named")]: {
+                kind: "http",
+                label: "Custom Override",
+                url: "https://quota.test/v1",
+                managementKey: "test-token",
+                enabled: true,
+              },
+            },
+          },
+          client,
+        ),
+      ),
+    );
+  },
+);
 
 const countHttpQuotaReadsAfterProfileSwitch = (
   from: "performance" | "battery-saver",

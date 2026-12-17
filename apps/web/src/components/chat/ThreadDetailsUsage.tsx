@@ -1,6 +1,7 @@
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
+  type HttpQuotaWindow,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageWindow,
@@ -15,12 +16,17 @@ import {
   remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatDuration,
+  formatResetsIn,
+  httpQuotaDisplay,
+  limitsNotice,
+} from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { groupBy } from "effect/Array";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
+import { ChevronDownIcon, GlobeIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -105,15 +111,12 @@ export function ThreadDetailsUsage({
   const notice = limits && limitsNotice(limits, m);
   const windows =
     resolved?.kind === "pool" ? resolved.windows : notice ? [] : (limits?.windows ?? []);
-  const rows = [
-    ...windows.map((window) => ({
-      key: `${window.kind}:${window.id}`,
-      window,
-      accountLabel: undefined,
-      driver: "members" in window ? window.members[0]?.account.driver : provider?.driver,
-    })),
-    ...quotas.map((quota) => ({ ...quota, driver: provider?.driver })),
-  ];
+  const rows = windows.map((window) => ({
+    key: `${window.kind}:${window.id}`,
+    window,
+    accountLabel: undefined,
+    driver: "members" in window ? window.members[0]?.account.driver : provider?.driver,
+  }));
   const groups = Object.entries(
     groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
   ).map(([key, group]) => {
@@ -132,6 +135,14 @@ export function ThreadDetailsUsage({
     );
     return { key, group, limits, weeklyLimits };
   });
+  const quotaGroups = Object.entries(
+    groupBy(quotas, ({ sourceId, accountId }) => JSON.stringify([sourceId, accountId])),
+  ).map(([key, entries]) => ({
+    key,
+    label: entries[0]?.accountLabel ?? gt`Usage limits`,
+    subtitle: entries[0]?.subtitle,
+    windows: entries,
+  }));
   const [saved, setCollapsed] = useLocalStorage(
     `t3code:thread-details:collapsed-limits:${JSON.stringify([environmentId, providerInstanceId])}`,
     {},
@@ -154,7 +165,9 @@ export function ThreadDetailsUsage({
       title={gt`Usage limits`}
       showHeading={false}
       data-thread-details-compact-rows={
-        limits?.needsUsageAccess || rows.length === 0 ? true : undefined
+        limits?.needsUsageAccess || (rows.length === 0 && quotaGroups.length === 0)
+          ? true
+          : undefined
       }
     >
       <div
@@ -283,6 +296,28 @@ export function ThreadDetailsUsage({
             </Collapsible>
           );
         })}
+        {quotaGroups.flatMap((group) => [
+          <div
+            key={`${group.key}:heading`}
+            className="col-span-3 flex min-w-0 items-center gap-1.5 px-2.5 pt-1 text-xs font-medium text-foreground"
+          >
+            <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="truncate">{group.label}</span>
+            {group.subtitle ? (
+              <span className="truncate font-normal text-muted-foreground">{group.subtitle}</span>
+            ) : null}
+          </div>,
+          ...group.windows.map((entry) => (
+            <HttpQuotaLimitRow
+              key={entry.key}
+              sourceLabel={entry.sourceLabel}
+              accountLabel={entry.accountLabel}
+              window={entry.window}
+              now={now}
+              showUsed={showUsed}
+            />
+          )),
+        ])}
       </div>
     </ThreadDetailsSection>
   );
@@ -576,6 +611,66 @@ function LimitRow({
         </div>
       </TooltipPopup>
     </Tooltip>
+  );
+}
+
+function HttpQuotaLimitRow({
+  sourceLabel,
+  accountLabel,
+  window,
+  now,
+  showUsed,
+}: {
+  readonly sourceLabel: string;
+  readonly accountLabel: string;
+  readonly window: HttpQuotaWindow;
+  readonly now: number;
+  readonly showUsed: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const display = httpQuotaDisplay(window, showUsed, locale, m);
+  const reset = formatResetsIn(window, now, m);
+  const percent = display.percent;
+  const remaining = display.remainingPercent;
+  const tone: UsageTone =
+    remaining === null ? null : remaining <= 10 ? "error" : remaining <= 20 ? "warning" : null;
+  const ariaValue =
+    percent !== null
+      ? showUsed
+        ? gt`${{ percent }}% used`
+        : gt`${{ percent }}% left`
+      : (display.amountValue ?? display.status ?? gt`Unavailable`);
+  const value = percent !== null ? `${percent}%` : ariaValue;
+  const description = [
+    display.amountValue,
+    display.amountDetail,
+    percent !== null ? display.status : null,
+    reset,
+  ].filter((detail): detail is string => detail !== null);
+  return (
+    <UsageRow
+      label={window.label}
+      fill={percent}
+      tone={tone}
+      value={value}
+      ariaValue={ariaValue}
+      description={description}
+      opensUsage
+      tooltip={
+        <div className="flex flex-col gap-0.5 text-muted-foreground">
+          <span className="text-foreground">
+            {gt`${{ label: window.label }}: ${{ value: ariaValue }}`}
+          </span>
+          {display.amountValue ? <span>{display.amountValue}</span> : null}
+          {display.amountDetail ? <span>{display.amountDetail}</span> : null}
+          {display.status ? <span>{display.status}</span> : null}
+          {reset ? <span>{reset}</span> : null}
+          <span>{gt`From ${{ source: sourceLabel }} · ${{ account: accountLabel }}`}</span>
+        </div>
+      }
+    />
   );
 }
 

@@ -6,7 +6,7 @@ import { msg } from "gt-i18n";
 import type { MessageResolver } from "../../i18n/messages.ts";
 
 export function resetLabels(
-  window: ServerProviderUsageWindow,
+  window: Pick<ServerProviderUsageWindow, "resetsAt">,
   now: number,
   resolve: MessageResolver,
 ): { readonly full: string; readonly compact: string } | null {
