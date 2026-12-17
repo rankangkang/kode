@@ -292,6 +292,64 @@ jobs:
       launch_check: ${{ matrix.platform == 'mac' && matrix.arch == 'arm64' || matrix.platform == 'linux' && matrix.arch == 'x64' }}
       verify_runner: ${{ matrix.verify_runner }}
 
+  android:
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.changes.outputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile...
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager="$(command -v sdkmanager || echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager")"
+          [[ -x "$sdkmanager" ]] || { echo "::error::sdkmanager was not found" >&2; exit 1; }
+          yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
+      - name: Build signed Android APK
+        shell: bash
+        env:
+          VERSION: ${{ needs.bundle.outputs.version }}
+          KODE_ANDROID_KEYSTORE_BASE64: ${{ secrets.KODE_ANDROID_KEYSTORE_BASE64 }}
+          KODE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KODE_ANDROID_KEYSTORE_PASSWORD }}
+          KODE_ANDROID_KEY_ALIAS: ${{ secrets.KODE_ANDROID_KEY_ALIAS }}
+          KODE_ANDROID_KEY_PASSWORD: ${{ secrets.KODE_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KODE_ANDROID_KEYSTORE_BASE64" || -z "$KODE_ANDROID_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Missing KODE_ANDROID_KEYSTORE_BASE64 or KODE_ANDROID_KEYSTORE_PASSWORD" >&2
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/kode-android-release.p12"
+          (umask 077 && printf '%s' "$KODE_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore")
+          export KODE_ANDROID_KEYSTORE_PATH="$keystore"
+          trap 'rm -f "$keystore"' EXIT
+          output="$RUNNER_TEMP/kode-android/Kode-$VERSION-android.apk"
+          mkdir -p "$(dirname "$output")"
+          node scripts/build-kode-android-apk.ts --version "$VERSION" --output "$output"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kode-android-apk
+          path: ${{ runner.temp }}/kode-android/Kode-*-android.apk
+          if-no-files-found: error
+
   verify_ci:
     needs: bundle
     if: needs.bundle.outputs.publish == 'true' && needs.bundle.outputs.release_channel == 'stable'
@@ -302,8 +360,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   collect:
-    needs: [changes, bundle, desktop, verify_ci]
-    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.desktop.result == 'success' && (needs.bundle.outputs.release_channel != 'stable' || needs.bundle.outputs.publish != 'true' || needs.verify_ci.result == 'success') }}
+    needs: [changes, bundle, desktop, android, verify_ci]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.desktop.result == 'success' && needs.android.result == 'success' && (needs.bundle.outputs.release_channel != 'stable' || needs.bundle.outputs.publish != 'true' || needs.verify_ci.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -334,6 +392,10 @@ jobs:
         with:
           name: kode-npm-launcher
           path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kode-android-apk
+          path: release
       - name: Assemble the complete release
         shell: bash
         env:
@@ -349,6 +411,7 @@ jobs:
             archives+=("$archive")
           done
           (cd release && sha256sum "${archives[@]}" > SHA256SUMS)
+          [[ -s "release/Kode-$VERSION-android.apk" ]] || { echo "Missing Kode-$VERSION-android.apk" >&2; exit 1; }
           tar -xzOf release/kode.tgz package/package.json > release/kode-release.json
           jq -e --arg version "$VERSION" '.name == "@rankangkang/kode" and .version == $version and (.t3code.databaseMigration | type == "number" and . >= 0 and floor == .)' release/kode-release.json >/dev/null
           for directory in desktop-output/desktop-*; do

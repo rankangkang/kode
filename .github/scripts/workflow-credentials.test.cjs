@@ -111,12 +111,19 @@ test("Kode Stable publication requires CI on the same commit and gives CI no rel
   const { verify_ci, collect } = jobs("workflows/kode-release.yml");
   assert.match(verify_ci, /uses: \.\/\.github\/workflows\/ci.yml/);
   assert.doesNotMatch(verify_ci, /secrets:|contents: write/);
-  assert.match(collect, /needs: \[changes, bundle, desktop, verify_ci\]/);
+  assert.match(collect, /needs: \[changes, bundle, desktop, android, verify_ci\]/);
+  assert.match(collect, /needs\.android\.result == 'success'/);
   assert.match(collect, /needs\.verify_ci\.result == 'success'/);
   assert.match(collect, /!cancelled\(\)/);
   const ci = read("workflows/ci.yml");
   assert.match(ci, /^ {2}workflow_call:/m);
   assert.doesNotMatch(ci, /runs-on: blacksmith-/);
+});
+
+test("Kode Android APK builds with read-only repository permissions", () => {
+  const { android } = jobs("workflows/kode-release.yml");
+  assert.match(android, /permissions:\n {6}actions: read\n {6}contents: read/);
+  assert.doesNotMatch(android, /contents: write/);
 });
 
 test("Kode version writeback preserves concurrent main changes, upstream identity, and newer versions", async () => {
