@@ -2,7 +2,16 @@
 
 The local `main` tracks Kode's `origin/main`. `upstream/main` tracks T3 Code. Start Kode feature branches from the local `main` and bring upstream updates through a dedicated sync branch.
 
-Sync regularly, roughly every 1-2 weeks or 100-150 upstream commits, instead of accumulating a large merge. Keep Kode-only logic and tests in separate files, and do not replace upstream-owned files with re-exports; both keep future merges small. When upstream edits a feature Kode deliberately removed, such as feedback or `GitHubStarPrompt`, keep it removed instead of restoring dead files.
+Sync regularly, roughly every 1-2 weeks or 100-150 upstream commits, instead of accumulating a large merge.
+
+## Writing fork-friendly changes
+
+Balance upstream merge friction against code clarity—judge by change size and how often the touched area churns upstream rather than forcing a single pattern:
+
+- **Edit in place for small or general changes.** Small bug fixes, backward-compatible contract extensions, and improvements that naturally belong in an upstream module should be edited directly. Do not invent wrapper layers or split tiny fragments just to avoid touching an upstream file.
+- **Isolate substantial Kode-only logic and tests.** For larger fork-specific features or test suites, put the implementation and tests in separate sibling files and leave thin wiring in upstream-owned files—as long as the split remains clean and readable.
+- **Keep private or org-specific integrations external.** Connect internal APIs, auth, or policies through neutral extension points (such as HTTP quota sources, MCP, or an external bridge service) rather than hardcoding them into the open-source core.
+- **Avoid avoidable conflict traps.** Do not replace upstream-owned files with re-exports, avoid drive-by refactors or reordering of untouched upstream code, keep shipped migration IDs stable, and keep deliberately removed features (such as feedback or `GitHubStarPrompt`) removed when upstream edits them.
 
 ## Prepare the sync
 
