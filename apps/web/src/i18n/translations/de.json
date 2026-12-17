@@ -15745,7 +15745,7 @@
   "08fe32f007e788f1": "Manuell konfigurieren",
   "bc6f486ec0d07be1": "Bearer-Token (optional)",
   "31effb8eda96d61c": "Verwaltungsschlüssel",
-  "a62319797181aae4": "Defaults to the endpoint's host name",
+  "940d06184c78c8be": "Standardmäßig der Name oder Host des Endpunkts",
   "3c5d56cf95f2d856": "Standardmäßig der Hostname des Hubs",
   "0c026221dcd2820b": "HTTP-Kontingentquelle hinzufügen",
   "e3548407052e9e12": "CLIProxyAPI-Hub hinzufügen",

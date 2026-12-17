@@ -281,29 +281,15 @@ export function HttpQuotaSourceSection({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <GlobeIcon className="size-5 shrink-0 text-foreground/70" aria-hidden="true" />
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h2 className="text-sm font-medium text-foreground">{source.label}</h2>
-            {single ? (
-              <>
-                <span aria-hidden className="text-muted-foreground/60">
-                  ·
-                </span>
-                <span className="text-xs text-muted-foreground">{single.label}</span>
-                {single.subtitle ? (
-                  <>
-                    <span aria-hidden className="text-muted-foreground/50">
-                      ·
-                    </span>
-                    <span className="text-xs text-muted-foreground">{single.subtitle}</span>
-                  </>
-                ) : null}
-              </>
-            ) : null}
+        <h2 className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
+          <GlobeIcon className="size-5 shrink-0 text-foreground/80" aria-hidden="true" />
+          <span className="break-words">{source.label}</span>
+        </h2>
+        {sharedUrl ? (
+          <div className="shrink-0">
+            <ManageUsageButton url={sharedUrl} />
           </div>
-        </div>
-        {sharedUrl ? <ManageUsageButton url={sharedUrl} /> : null}
+        ) : null}
       </div>
       {single ? (
         <HttpQuotaAccountGroup

@@ -277,7 +277,9 @@ it.effect(
         HttpClientResponse.fromWeb(
           request,
           Response.json(
-            current === "ok" ? { version: 1, accounts } : { code: current, message: "failed" },
+            current === "ok"
+              ? { version: 1, label: "External Quota", accounts }
+              : { code: current, message: "failed" },
             { status: current === "ok" ? 200 : current },
           ),
         ),
@@ -286,7 +288,9 @@ it.effect(
     return Effect.gen(function* () {
       const sources = yield* UsageLimitSources.make;
       yield* sources.refresh;
-      const [initial] = yield* sources.current;
+      const [initial, named] = yield* sources.current;
+      expect(initial?.label).toBe("External Quota");
+      expect(named?.label).toBe("Custom Override");
       expect(initial?.quotaAccounts?.[0]).toMatchObject({
         subtitle: "zhangsan",
         externalUrl: "https://quota.example.test/dashboard",
@@ -307,6 +311,7 @@ it.effect(
       outcome = 401;
       yield* sources.refresh;
       expect((yield* sources.current)[0]).toMatchObject({
+        label: "External Quota",
         checkedAt,
         error: "The HTTP quota source rejected its bearer token.",
         quotaAccounts: initial?.quotaAccounts,
@@ -340,6 +345,13 @@ it.effect(
             usageLimitSources: {
               [UsageLimitSourceId.make("quota")]: {
                 kind: "http",
+                url: "https://quota.test/v1",
+                managementKey: "test-token",
+                enabled: true,
+              },
+              [UsageLimitSourceId.make("quota-named")]: {
+                kind: "http",
+                label: "Custom Override",
                 url: "https://quota.test/v1",
                 managementKey: "test-token",
                 enabled: true,

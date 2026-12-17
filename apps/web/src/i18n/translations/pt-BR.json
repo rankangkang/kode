@@ -15723,7 +15723,7 @@
   "08fe32f007e788f1": "Configurar manualmente",
   "bc6f486ec0d07be1": "Token Bearer (opcional)",
   "31effb8eda96d61c": "Chave de gerenciamento",
-  "a62319797181aae4": "Defaults to the endpoint's host name",
+  "940d06184c78c8be": "Usa o rótulo ou host do endpoint por padrão",
   "3c5d56cf95f2d856": "Usa o nome do host do hub por padrão",
   "0c026221dcd2820b": "Adicionar uma fonte de cotas HTTP",
   "e3548407052e9e12": "Adicionar um hub CLIProxyAPI",

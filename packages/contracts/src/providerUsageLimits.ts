@@ -125,6 +125,7 @@ export type HttpQuotaAccount = typeof HttpQuotaAccount.Type;
 
 export const HttpQuotaResponse = Schema.Struct({
   version: Schema.Literal(1),
+  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
   accounts: Schema.Array(HttpQuotaAccount),
 });
 

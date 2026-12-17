@@ -92,6 +92,7 @@ function sourceLabel(id: string, config: UsageLimitSourceConfig): string {
 function keepLastGoodReadings(
   previous: ReadonlyArray<UsageLimitSourceSnapshot>,
   next: ReadonlyArray<UsageLimitSourceSnapshot>,
+  configuredLabels: ReadonlySet<UsageLimitSourceId> = new Set(),
 ): ReadonlyArray<UsageLimitSourceSnapshot> {
   return next.map((source) => {
     // Auth file names can be reused, so only the same hub and login may lend a reading.
@@ -110,7 +111,11 @@ function keepLastGoodReadings(
     return {
       ...source,
       ...(retainedQuotaAccounts !== undefined
-        ? { checkedAt: before.checkedAt, quotaAccounts: retainedQuotaAccounts }
+        ? {
+            checkedAt: before.checkedAt,
+            quotaAccounts: retainedQuotaAccounts,
+            ...(!configuredLabels.has(source.id) ? { label: before.label } : {}),
+          }
         : {}),
       accounts: source.accounts.map((account) => {
         if (account.usageLimits.unavailable?.reason !== "probeFailed") return account;
@@ -253,6 +258,7 @@ export const make = Effect.gen(function* () {
       if (result._tag === "Success") {
         return {
           ...base,
+          label: config.label ?? result.success.label ?? base.label,
           accounts: [],
           quotaAccounts: sanitizeHttpQuotaAccounts(result.success.accounts),
         };
@@ -302,7 +308,10 @@ export const make = Effect.gen(function* () {
       ([id, config]) => readSource(id as UsageLimitSourceId, config),
       { concurrency: "unbounded" },
     );
-    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
+    const configuredLabels = new Set(
+      entries.filter(([, config]) => Boolean(config.label)).map(([id]) => id as UsageLimitSourceId),
+    );
+    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots, configuredLabels));
   }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.

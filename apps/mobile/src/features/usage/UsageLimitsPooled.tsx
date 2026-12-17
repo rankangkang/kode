@@ -556,9 +556,7 @@ function QuotaManageLink({ url }: { readonly url: string }) {
 }
 
 function quotaAccountMeta(account: HttpQuotaAccount, sourceLabel: string) {
-  return [account.label !== sourceLabel ? account.label : null, account.subtitle]
-    .filter((part): part is string => Boolean(part))
-    .join(" · ");
+  return account.subtitle ?? (account.label !== sourceLabel ? account.label : "");
 }
 
 function QuotaWindowView({

@@ -15608,7 +15608,7 @@
   "08fe32f007e788f1": "Konfigurera manuellt",
   "bc6f486ec0d07be1": "Bearer-token (valfritt)",
   "31effb8eda96d61c": "Hanteringsnyckel",
-  "a62319797181aae4": "Defaults to the endpoint's host name",
+  "940d06184c78c8be": "Standard är slutpunktens etikett eller värd",
   "3c5d56cf95f2d856": "Standard är hubbens värdnamn",
   "0c026221dcd2820b": "Lägg till en HTTP-källa för kvoter",
   "e3548407052e9e12": "Lägg till en CLIProxyAPI-hubb",

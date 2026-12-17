@@ -465,9 +465,7 @@ const LimitPoolCard = memo(function LimitPoolCard(props: {
 });
 
 function quotaAccountMeta(account: HttpQuotaAccount, sourceLabel: string) {
-  return [account.label !== sourceLabel ? account.label : null, account.subtitle]
-    .filter((part): part is string => Boolean(part))
-    .join(" · ");
+  return account.subtitle ?? (account.label !== sourceLabel ? account.label : "");
 }
 
 const QuotaWindowView = memo(function QuotaWindowView(props: {

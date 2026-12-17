@@ -17052,7 +17052,7 @@
   "08fe32f007e788f1": "Skonfiguruj ręcznie",
   "bc6f486ec0d07be1": "Token Bearer (opcjonalnie)",
   "31effb8eda96d61c": "Klucz zarządzania",
-  "a62319797181aae4": "Defaults to the endpoint's host name",
+  "940d06184c78c8be": "Domyślnie etykieta lub host punktu końcowego",
   "3c5d56cf95f2d856": "Domyślnie nazwa hosta huba",
   "0c026221dcd2820b": "Dodaj źródło limitów HTTP",
   "e3548407052e9e12": "Dodaj hub CLIProxyAPI",

@@ -154,7 +154,7 @@ export function AddUsageLimitSourceDialog({
                 dir="auto"
                 placeholder={
                   http
-                    ? gt`Defaults to the endpoint's host name`
+                    ? gt`Defaults to the endpoint's label or host`
                     : gt`Defaults to the hub's host name`
                 }
                 value={label}
