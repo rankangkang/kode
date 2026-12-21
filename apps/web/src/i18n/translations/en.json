@@ -7152,6 +7152,7 @@
   "bc8c52fd255ea8d0": "Commit on new branch",
   "2d786f6466f42ba1": "Abort",
   "809d74fd98dd8b0f": "Check out feature branch & continue",
+  "43274f66d0d39c3b": "Connect sign-in failed",
   "a9c009ddc444e832": "Dismiss",
   "6df5a5badc04a75a": "This computer is off",
   "ae659281075cedc6": "No computer connected",
@@ -16198,6 +16199,8 @@
   "318e47cb88f2b022": "Clients on this machine",
   "4e8cd5d0917d4178": "this device",
   "3285a72e3c54dfb1": "Unknown device",
+  "4b400791c90f0800": ["Could not remove ", ["host"]],
+  "c243c9572dc5071e": ["Sign in required · ", ["service"]],
   "b09a0f4fc8e2dfd5": "Failed to update network exposure.",
   "423906ca882e2e7a": "Could not update network access",
   "b676c03278242d7b": "Failed to configure Tailscale HTTPS.",
@@ -23321,6 +23324,9 @@
   "d18b147cb51c2ef0": "More commit actions",
   "f22b8a1ad592d93e": "Your agents run on your computer. Start Kode there first.",
   "dfacd8ef02f9b18e": "Manage Connect services",
+  "a228171cd4982718": "Choose an environment",
+  "955e3074c601869f": "Select a host from your signed-in Connect account.",
+  "bfd92c40f73dac77": "Choose environment",
   "ff66e853f3e8766f": [
     "Skip the install if you already have ",
     {
@@ -23685,12 +23691,37 @@
   "e403343a6973db4b": "Connect to your work computers through your organization’s private service.",
   "f159833c745c41d1": "Connect service request failed",
   "c569f3686f09493b": "Check the service and sign in again.",
+  "8bd309fc6f7d4f9e": "Sign in required",
+  "7069a98890d5d20a": [
+    "Sign in to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " again to reconnect",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "0e35b1d6ed6bb8d1": [
+    "Sign in to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " again."
+  ],
+  "95b454b9a70ff6eb": "Sign in again to reconnect your Connect services.",
   "e20243336eb6238c": "Check the service address, network and registered OAuth client.",
   "a59e451b41017f2b": "Only continue if these details match the service you intend to trust.",
   "81b2df1da7cb00d0": "Paste the address or reference from a trusted Connect service. Verify its identity before signing in. A host reference only finds environments you can already access.",
   "1c80b24703decff4": "Redirect URI",
   "0925167a3f931cf6": "My Connect",
   "8df57b2f005b8408": "Sign-in pending",
+  "7a5f67f0a5d21dab": "Sign in required",
   "6ac112d1fd762a45": "Signed out",
   "cc90c83fc96a6415": "Refreshing",
   "72f938f9d7e26b1d": "Sign in to T3 Connect from the desktop or mobile app.",
@@ -23721,6 +23752,7 @@
   "8aecfff2d02dfbb3": "Remove service",
   "358c507b3e19fada": "This host is not available to the signed-in account.",
   "f98a13875d43d9b6": "Use this connection",
+  "6c5dfb74244338b5": "Reconnects after sign-in",
   "9a44baec199ad3ad": "Rename service",
   "f44352c7e9836498": "To change the trusted service address, remove this instance and add the new service.",
   "4e073b6c2a571394": "Remove this service and sign out of its environments?",

@@ -15,6 +15,7 @@ import {
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
@@ -23,6 +24,7 @@ import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-g
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { connectManagement } from "../../connection/connect";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -116,6 +118,7 @@ function ConfiguredSettingsRouteScreen() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const connectSummary = useConnectSettingsSummary(savedConnectionsById);
   const accountLabel = !isLoaded
     ? gt`Checking`
     : !isSignedIn
@@ -133,7 +136,11 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: openAccount,
         },
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        environmentsRow(
+          gt`Environments`,
+          Object.keys(savedConnectionsById).length + connectSummary.dormantEnvironmentCount,
+        ),
+        connectServicesRow(gt`Connect services`, connectSummary.connectServicesValue),
         {
           id: "SettingsNotifications",
           icon: "bell.badge",
@@ -148,11 +155,48 @@ function ConfiguredSettingsRouteScreen() {
 function LocalSettingsRouteScreen() {
   const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const connectSummary = useConnectSettingsSummary(savedConnectionsById);
   return (
     <SettingsList
-      connections={[environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(
+          gt`Environments`,
+          Object.keys(savedConnectionsById).length + connectSummary.dormantEnvironmentCount,
+        ),
+        connectServicesRow(gt`Connect services`, connectSummary.connectServicesValue),
+      ]}
     />
   );
+}
+
+function useConnectSettingsSummary(savedConnectionsById: Readonly<Record<string, unknown>>) {
+  const gt = useGT();
+  const instances = useAtomValue(connectManagement.instances);
+  const isReady = useAtomValue(connectManagement.isReady);
+  const privateServices = instances.filter((instance) => instance.providerId === "kode-connect");
+  const hasReauth = privateServices.some(
+    (instance) => instance.enabled && instance.reauthRequired === true,
+  );
+  const signedInCount = privateServices.filter((instance) => instance.account !== undefined).length;
+  const dormantEnvironmentIds = new Set<string>();
+  for (const instance of instances) {
+    if (!instance.enabled || instance.reauthRequired !== true) continue;
+    for (const selection of instance.pendingSelections ?? []) {
+      if (!(selection.environmentId in savedConnectionsById)) {
+        dormantEnvironmentIds.add(selection.environmentId);
+      }
+    }
+  }
+  return {
+    connectServicesValue: !isReady
+      ? undefined
+      : hasReauth
+        ? gt`Sign in required`
+        : signedInCount > 0
+          ? String(signedInCount)
+          : undefined,
+    dormantEnvironmentCount: dormantEnvironmentIds.size,
+  };
 }
 
 function environmentsRow(label: string, count: number): SettingsListRow {
@@ -163,6 +207,17 @@ function environmentsRow(label: string, count: number): SettingsListRow {
     value: `${count}`,
     valuePosition: "trailing",
     target: "SettingsEnvironments",
+  };
+}
+
+function connectServicesRow(label: string, value: string | undefined): SettingsListRow {
+  return {
+    id: "SettingsConnectServices",
+    icon: "cloud",
+    label,
+    value,
+    valuePosition: "trailing",
+    target: "SettingsConnectServices",
   };
 }
 

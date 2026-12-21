@@ -17,6 +17,7 @@ export type {
   ConnectDirectoryConflict,
   ConnectDirectoryView,
   ConnectInstanceView,
+  ConnectPendingSelection,
 } from "./directory.ts";
 
 export const make = Effect.gen(function* () {
@@ -65,6 +66,7 @@ export const make = Effect.gen(function* () {
     t3: official.t3,
     kodeConnect: kode.kodeConnect,
     select,
+    removeSelection: kode.removeSelection,
     savedSelections: kode.savedSelections,
     reconnectT3EnvironmentIds: official.reconnectT3EnvironmentIds,
   };

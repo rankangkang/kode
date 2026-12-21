@@ -92,7 +92,13 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
+import {
+  type AnyRouter,
+  type HistoryState,
+  useMatches,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -154,6 +160,7 @@ import {
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
   useEnvironmentMachines,
+  useEnvironments,
   usePrimaryEnvironmentId,
 } from "../state/environments";
 import {
@@ -255,12 +262,18 @@ import {
   useActiveRowReveal,
 } from "./sidebar/routeReveal";
 import { stackedThreadToast, toastManager } from "./ui/toast";
+import { ConnectionStatusDot } from "./ConnectionStatusDot";
+import { Button } from "./ui/button";
+import { Spinner } from "./ui/spinner";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
 import { replaceMobileSidebar } from "../hooks/useMobilePanelBack";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
+import { deriveConnectRecoveryState } from "@t3tools/client-runtime/state/connect";
+import { connectManagement } from "../connection/connect";
+import { signInConnect, useConnectSignInPending } from "../cloud/kodeConnectAuth";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -991,6 +1004,74 @@ function readRouteThreadKey(router: AnyRouter): string | null {
       : null;
   const ref = resolveActiveThreadRouteRef(target, draft);
   return ref === null ? null : scopedThreadKey(ref);
+}
+
+export function SidebarConnectRecovery() {
+  const gt = useGT();
+  const messages = useMessages();
+  const navigate = useNavigate();
+  const instances = useAtomValue(connectManagement.instances);
+  const isReady = useAtomValue(connectManagement.isReady);
+  const { environments } = useEnvironments();
+  const recovery = deriveConnectRecoveryState(instances, isReady, {
+    hasActiveEnvironment: environments.length > 0,
+  });
+  const singleRecovery =
+    recovery.status === "reauth-required" && recovery.instances.length === 1
+      ? recovery.instances[0]
+      : null;
+  const singleInstance = singleRecovery
+    ? (instances.find((instance) => instance.id === singleRecovery.instanceId) ?? null)
+    : null;
+  const signInPending = useConnectSignInPending(singleInstance?.id ?? null);
+  if (recovery.status !== "reauth-required") return null;
+  const signIn = () => {
+    if (singleInstance) {
+      void signInConnect(singleInstance).catch((error) => {
+        toastManager.add({
+          type: "error",
+          title: gt`Connect sign-in failed`,
+          description:
+            thrownErrorMessage(error, messages) ?? gt`Check the service and sign in again.`,
+        });
+      });
+      return;
+    }
+    void navigate({ to: "/settings/connect" });
+  };
+  return (
+    <div
+      role="status"
+      className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 group-data-[collapsible=icon]:hidden"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+          <ConnectionStatusDot dotClassName="bg-warning" />
+          <span className="truncate">
+            <T>Sign in required</T>
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+          {recovery.instances.map((instance, index) => (
+            <span key={instance.instanceId}>
+              {index > 0 ? ", " : null}
+              {instance.pendingHostLabels.length > 0 ? (
+                <>
+                  <bdi>{instance.pendingHostLabels.join(", ")}</bdi>
+                  <span aria-hidden="true"> · </span>
+                </>
+              ) : null}
+              <bdi>{instance.name}</bdi>
+            </span>
+          ))}
+        </p>
+      </div>
+      <Button size="xs" variant="outline" disabled={signInPending} onClick={signIn}>
+        {signInPending ? <Spinner size="xs" /> : null}
+        <T>Sign in</T>
+      </Button>
+    </div>
+  );
 }
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
@@ -3728,6 +3809,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          <SidebarConnectRecovery />
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext

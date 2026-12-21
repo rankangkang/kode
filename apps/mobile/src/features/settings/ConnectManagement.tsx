@@ -21,10 +21,17 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { Menu } from "../../components/ui/Menu";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { cn } from "../../lib/cn";
 import { SettingsSection } from "./components/SettingsSection";
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { cancelConnectSignIn, runConnectCommand, signInConnect } from "../cloud/kodeConnectAuth";
+import {
+  cancelConnectSignIn,
+  connectErrorMessage,
+  runConnectCommand,
+  signInConnect,
+  useActiveConnectSignInInstanceId,
+} from "../cloud/kodeConnectAuth";
 import { connectHostReferenceAtom } from "./connectReferenceSelection";
 
 const isBlocked = Schema.is(ConnectionBlockedError);
@@ -40,6 +47,7 @@ function ConnectActions({
   const gt = useGT();
   const resolve = useMessages();
   const navigation = useNavigation();
+  const activeSignInInstanceId = useActiveConnectSignInInstanceId();
   const [busyCount, setBusyCount] = useState(0);
   const busy = busyCount > 0;
   const run = async (action: () => Promise<unknown>) => {
@@ -47,13 +55,10 @@ function ConnectActions({
     try {
       await action();
     } catch (error) {
-      const message =
-        isBlocked(error) || isTransient(error)
-          ? error.detail
-          : error instanceof Error && error.message.trim().length > 0
-            ? error.message
-            : gt`Check the service and sign in again.`;
-      Dialog.alert(gt`Connect service request failed`, message);
+      Dialog.alert(
+        gt`Connect service request failed`,
+        connectErrorMessage(error, gt`Check the service and sign in again.`),
+      );
     }
     setBusyCount((count) => Math.max(0, count - 1));
   };
@@ -61,22 +66,33 @@ function ConnectActions({
   const environments = environmentId
     ? instance.environments.filter((record) => record.environmentId === environmentId)
     : instance.environments;
+  const reauthRequired = instance.enabled && instance.reauthRequired === true;
+  const blocked = instance.error && isBlocked(instance.error) ? instance.error : null;
+  const transient = instance.error && isTransient(instance.error) ? instance.error : null;
   const status = !instance.enabled
     ? gt`Disabled`
     : instance.loginPending
       ? gt`Sign-in pending`
-      : instance.error
-        ? gt`Connection failed`
-        : !instance.account
-          ? gt`Signed out`
-          : instance.refreshing
-            ? gt`Refreshing`
-            : instance.listed
-              ? gt`Signed in`
-              : gt`Connecting`;
+      : reauthRequired
+        ? gt`Sign in required`
+        : blocked?.reason === "permission"
+          ? gt`Permission required`
+          : blocked?.reason === "authentication"
+            ? gt`Sign in required`
+            : transient?.reason === "network"
+              ? gt`Offline`
+              : instance.error
+                ? gt`Connection failed`
+                : !instance.account
+                  ? gt`Signed out`
+                  : instance.refreshing
+                    ? gt`Restoring connections`
+                    : instance.listed
+                      ? gt`Signed in`
+                      : gt`Connecting`;
   const state = !instance.enabled
     ? "available"
-    : instance.loginPending
+    : instance.loginPending || reauthRequired
       ? "connecting"
       : instance.error
         ? "error"
@@ -85,6 +101,8 @@ function ConnectActions({
           : instance.refreshing || !instance.listed
             ? "connecting"
             : "connected";
+  const accountSubject =
+    instance.account?.subject ?? (reauthRequired ? instance.reauthAccount?.subject : undefined);
 
   const actions: MenuAction[] = [
     { id: "details", title: gt`Service details`, image: "info.circle" },
@@ -96,6 +114,12 @@ function ConnectActions({
         { id: "refresh", title: gt`Refresh`, image: "arrow.clockwise" },
         { id: "signout", title: gt`Sign out`, image: "rectangle.portrait.and.arrow.right" },
       );
+    } else if (instance.reauthRequired || instance.reauthAccount) {
+      actions.push({
+        id: "signout",
+        title: gt`Sign out`,
+        image: "rectangle.portrait.and.arrow.right",
+      });
     }
     actions.push({
       id: "remove",
@@ -108,7 +132,7 @@ function ConnectActions({
     const fields = [
       [gt`Service address`, instance.serviceId],
       [gt`Status`, status],
-      ...(instance.account ? [[gt`Account`, instance.account.subject]] : []),
+      ...(accountSubject ? [[gt`Account`, accountSubject]] : []),
       ...(!official && instance.issuer ? [[gt`Issuer`, instance.issuer]] : []),
       ...(!official && instance.signingKeyId ? [[gt`Signing key`, instance.signingKeyId]] : []),
     ];
@@ -161,9 +185,18 @@ function ConnectActions({
             ) : null}
             <View className="flex-row items-center gap-1">
               <ConnectionStatusDot state={state} pulse={false} size={7} />
-              <Text textRole="footnote" className="flex-1 text-foreground-muted">
+              <Text
+                textRole="footnote"
+                className={cn(
+                  "flex-1",
+                  !reauthRequired &&
+                    (blocked?.reason === "permission" || blocked?.reason === "authentication")
+                    ? "text-danger-foreground"
+                    : "text-foreground-muted",
+                )}
+              >
                 {status}
-                {!official && instance.account ? ` · ${instance.account.subject}` : ""}
+                {!official && accountSubject ? ` · ${accountSubject}` : ""}
               </Text>
             </View>
           </View>
@@ -214,7 +247,7 @@ function ConnectActions({
           </View>
         }
       />
-      {instance.enabled && instance.error && !instance.loginPending ? (
+      {instance.enabled && instance.error && !instance.loginPending && !reauthRequired ? (
         <Text textRole="footnote" className="px-4 pb-3 text-danger-foreground">
           {instance.error.detail}
         </Text>
@@ -237,15 +270,28 @@ function ConnectActions({
             onPress={() => void run(() => cancelConnectSignIn(instance.id))}
           />
         </View>
-      ) : instance.enabled && (!instance.account || instance.error) ? (
+      ) : instance.enabled && (instance.reauthRequired || !instance.account || instance.error) ? (
         <View className="px-4 pb-3">
           <Button
             fullWidth
             tone="primary"
             label={gt`Sign in`}
-            disabled={busy}
+            loading={activeSignInInstanceId === instance.id}
+            disabled={busy || activeSignInInstanceId !== null}
             onPress={() => void run(() => signInConnect(instance))}
           />
+        </View>
+      ) : null}
+      {!official && instance.reauthRequired && (instance.pendingSelections?.length ?? 0) > 0 ? (
+        <View className="ml-4 border-t border-border-subtle">
+          {instance.pendingSelections?.map((selection) => (
+            <ListRowLayout
+              key={`${selection.source.bindingId}:${selection.environmentId}`}
+              icon="server.rack"
+              label={selection.label}
+              description={selection.enabled ? gt`Reconnects after sign-in` : gt`Paused`}
+            />
+          ))}
         </View>
       ) : null}
       {environmentId && instance.account && instance.listed && environments.length === 0 ? (

@@ -68,19 +68,71 @@ describe("hostedPairing", () => {
     expect(legacyConnectLocation("service=private&host=mac&thread=..")?.thread).toBeNull();
   });
 
-  it("returns to an old conversation only for the matching service and login in this tab", () => {
-    const resumeConnect = { service: "private", host: "mac", thread: "thread:42" };
-    vi.stubGlobal("window", { history: { state: { resumeConnect } } });
+  it("persists allowlisted return intents keyed by OAuth state in this tab", () => {
     vi.stubGlobal("sessionStorage", createMemoryStorage());
-    const callback = "https://connect.example.test/connect-callback?state=login&code=unused";
-    rememberConnectDestination("other", "login");
-    expect(takeConnectDestination(callback)).toBeNull();
-    rememberConnectDestination("private", "login");
-    expect(takeConnectDestination(callback.replace("login", "other"))).toBeNull();
-    expect(takeConnectDestination(callback)).toBe(
-      "/app#service=private&host=mac&thread=thread%3A42",
+    const callback = (state: string) =>
+      `https://connect.example.test/connect-callback?state=${state}&code=unused`;
+    const stubWindow = (resumeConnect: unknown, pathname: string) => {
+      vi.stubGlobal("window", {
+        history: { state: resumeConnect === undefined ? {} : { resumeConnect } },
+        location: new URL(`https://connect.example.test${pathname}`),
+      });
+    };
+
+    stubWindow({ service: "private", host: "mac", thread: "thread:42" }, "/connect-services");
+    rememberConnectDestination("private", "conversation");
+    expect(takeConnectDestination(callback("unrelated"))).toBeNull();
+    expect(takeConnectDestination(callback("conversation"))).toEqual({
+      to: "/connect-services",
+      state: {
+        resumeConnect: { service: "private", host: "mac", thread: "thread:42" },
+      },
+    });
+    expect(takeConnectDestination(callback("conversation"))).toBeNull();
+
+    stubWindow({ service: "private", host: "mac", thread: null }, "/connect-services");
+    rememberConnectDestination("private", "host-only");
+    expect(takeConnectDestination(callback("host-only"))).toEqual({
+      to: "/connect-services",
+      state: {
+        resumeConnect: { service: "private", host: "mac", thread: null },
+      },
+    });
+
+    stubWindow(true, "/connect-services");
+    rememberConnectDestination("private", "default");
+    expect(takeConnectDestination(callback("default"))).toEqual({
+      to: "/connect-services",
+      state: { resumeConnect: true },
+    });
+
+    stubWindow(undefined, "/settings/connect");
+    rememberConnectDestination("private", "settings");
+    expect(takeConnectDestination(callback("settings"))).toEqual({
+      to: "/settings/connect",
+    });
+
+    stubWindow({ service: "private", host: "mac", thread: null }, "/connect-services");
+    rememberConnectDestination("other", "other-service");
+    expect(takeConnectDestination(callback("other-service"))).toEqual({
+      to: "/connect-services",
+    });
+
+    stubWindow(undefined, "/connect-callback");
+    rememberConnectDestination("private", "callback");
+    expect(takeConnectDestination(callback("callback"))).toBeNull();
+
+    sessionStorage.setItem(
+      "kode-connect-web:login-destination:forged",
+      JSON.stringify({ kind: "path", pathname: "//evil.example" }),
     );
-    expect(takeConnectDestination(callback)).toBeNull();
+    expect(takeConnectDestination(callback("forged"))).toBeNull();
+
+    sessionStorage.setItem(
+      "kode-connect-web:login-destination:normalized",
+      JSON.stringify({ kind: "path", pathname: "/.//evil.example" }),
+    );
+    expect(takeConnectDestination(callback("normalized"))).toBeNull();
   });
 
   it("reads hosted pairing host and query token parameters", () => {

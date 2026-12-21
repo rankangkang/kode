@@ -7355,6 +7355,7 @@
   "bc8c52fd255ea8d0": "Auf neuem Branch committen",
   "2d786f6466f42ba1": "Abbrechen",
   "809d74fd98dd8b0f": "Feature-Branch auschecken & fortfahren",
+  "43274f66d0d39c3b": "Connect-Anmeldung fehlgeschlagen",
   "a9c009ddc444e832": "Verwerfen",
   "6df5a5badc04a75a": "Dieser Computer ist aus",
   "ae659281075cedc6": "Kein Computer verbunden",
@@ -16464,6 +16465,8 @@
   "318e47cb88f2b022": "Clients auf diesem Rechner",
   "4e8cd5d0917d4178": "dieses Gerät",
   "3285a72e3c54dfb1": "Unbekanntes Gerät",
+  "4b400791c90f0800": [["host"], " konnte nicht entfernt werden"],
+  "c243c9572dc5071e": ["Anmeldung erforderlich · ", ["service"]],
   "b09a0f4fc8e2dfd5": "Die Netzwerkfreigabe konnte nicht aktualisiert werden.",
   "423906ca882e2e7a": "Netzwerkzugriff konnte nicht aktualisiert werden",
   "b676c03278242d7b": "Tailscale HTTPS konnte nicht konfiguriert werden.",
@@ -23699,6 +23702,9 @@
   "d18b147cb51c2ef0": "More commit actions",
   "f22b8a1ad592d93e": "Deine Agenten laufen auf deinem Computer. Starte dort zuerst Kode.",
   "dfacd8ef02f9b18e": "Connect-Dienste verwalten",
+  "a228171cd4982718": "Umgebung auswählen",
+  "955e3074c601869f": "Wähle einen Host aus deinem angemeldeten Connect-Konto aus.",
+  "bfd92c40f73dac77": "Umgebung wählen",
   "ff66e853f3e8766f": [
     "Überspringe die Installation, wenn du ",
     {
@@ -24066,12 +24072,36 @@
   "e403343a6973db4b": "Verbinde dich über den privaten Dienst deiner Organisation mit deinen Arbeitsrechnern.",
   "f159833c745c41d1": "Anfrage an Connect-Dienst fehlgeschlagen",
   "c569f3686f09493b": "Prüfe den Dienst und melde dich erneut an.",
+  "8bd309fc6f7d4f9e": "Anmeldung erforderlich",
+  "7069a98890d5d20a": [
+    "Melde dich erneut bei ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " an, um die Verbindung zu ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " wiederherzustellen."
+  ],
+  "0e35b1d6ed6bb8d1": [
+    "Melde dich erneut bei ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " an."
+  ],
+  "95b454b9a70ff6eb": "Melde dich erneut an, um deine Connect-Dienste wieder zu verbinden.",
   "e20243336eb6238c": "Prüfe Dienstadresse, Netzwerk und registrierten OAuth-Client.",
   "a59e451b41017f2b": "Fahre nur fort, wenn diese Angaben mit dem Dienst übereinstimmen, dem du vertraust.",
   "81b2df1da7cb00d0": "Füge die Adresse oder Referenz eines vertrauenswürdigen Connect-Dienstes ein. Prüfe seine Identität vor der Anmeldung. Eine Host-Referenz findet nur Umgebungen, auf die du bereits Zugriff hast.",
   "1c80b24703decff4": "Weiterleitungs-URI",
   "0925167a3f931cf6": "Mein Connect",
   "8df57b2f005b8408": "Anmeldung ausstehend",
+  "7a5f67f0a5d21dab": "Anmeldung erforderlich",
   "6ac112d1fd762a45": "Abgemeldet",
   "cc90c83fc96a6415": "Wird aktualisiert",
   "72f938f9d7e26b1d": "Melde dich in der Desktop- oder Mobil-App bei T3 Connect an.",
@@ -24102,6 +24132,7 @@
   "8aecfff2d02dfbb3": "Dienst entfernen",
   "358c507b3e19fada": "This host is not available to the signed-in account.",
   "f98a13875d43d9b6": "Diese Verbindung verwenden",
+  "6c5dfb74244338b5": "Verbindet nach Anmeldung erneut",
   "9a44baec199ad3ad": "Dienst umbenennen",
   "f44352c7e9836498": "Um die Adresse des vertrauenswürdigen Dienstes zu ändern, entferne diese Instanz und füge den neuen Dienst hinzu.",
   "4e073b6c2a571394": "Diesen Dienst entfernen und von seinen Umgebungen abmelden?",

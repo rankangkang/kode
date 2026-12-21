@@ -7286,6 +7286,7 @@
   "bc8c52fd255ea8d0": "Fazer commit em um novo branch",
   "2d786f6466f42ba1": "Abortar",
   "809d74fd98dd8b0f": "Fazer checkout do branch de feature e continuar",
+  "43274f66d0d39c3b": "Falha ao entrar no Connect",
   "a9c009ddc444e832": "Dispensar",
   "6df5a5badc04a75a": "Este computador está desligado",
   "ae659281075cedc6": "Nenhum computador conectado",
@@ -16428,6 +16429,8 @@
   "318e47cb88f2b022": "Clientes nesta máquina",
   "4e8cd5d0917d4178": "este dispositivo",
   "3285a72e3c54dfb1": "Dispositivo desconhecido",
+  "4b400791c90f0800": ["Não foi possível remover ", ["host"]],
+  "c243c9572dc5071e": ["Login necessário · ", ["service"]],
   "b09a0f4fc8e2dfd5": "Falha ao atualizar a exposição na rede.",
   "423906ca882e2e7a": "Não foi possível atualizar o acesso à rede",
   "b676c03278242d7b": "Falha ao configurar o Tailscale HTTPS.",
@@ -23641,6 +23644,9 @@
   "d18b147cb51c2ef0": "More commit actions",
   "f22b8a1ad592d93e": "Seus agentes rodam no seu computador. Inicie o Kode nele primeiro.",
   "dfacd8ef02f9b18e": "Gerenciar serviços Connect",
+  "a228171cd4982718": "Escolha um ambiente",
+  "955e3074c601869f": "Selecione um host da sua conta Connect conectada.",
+  "bfd92c40f73dac77": "Escolher ambiente",
   "ff66e853f3e8766f": [
     "Pule a instalação se você já tem o ",
     {
@@ -24009,12 +24015,37 @@
   "e403343a6973db4b": "Conecte-se aos seus computadores de trabalho pelo serviço privado da sua organização.",
   "f159833c745c41d1": "Falha na solicitação ao serviço Connect",
   "c569f3686f09493b": "Verifique o serviço e entre novamente.",
+  "8bd309fc6f7d4f9e": "Login necessário",
+  "7069a98890d5d20a": [
+    "Entre novamente em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para reconectar",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "0e35b1d6ed6bb8d1": [
+    "Entre novamente em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "95b454b9a70ff6eb": "Entre novamente para reconectar seus serviços Connect.",
   "e20243336eb6238c": "Verifique o endereço do serviço, a rede e o cliente OAuth registrado.",
   "a59e451b41017f2b": "Continue somente se esses dados corresponderem ao serviço em que você pretende confiar.",
   "81b2df1da7cb00d0": "Cole o endereço ou a referência de um serviço Connect confiável. Verifique sua identidade antes de entrar. Uma referência de host só encontra ambientes aos quais você já tem acesso.",
   "1c80b24703decff4": "URI de redirecionamento",
   "0925167a3f931cf6": "Meu Connect",
   "8df57b2f005b8408": "Entrada pendente",
+  "7a5f67f0a5d21dab": "Login necessário",
   "6ac112d1fd762a45": "Sessão encerrada",
   "cc90c83fc96a6415": "Atualizando",
   "72f938f9d7e26b1d": "Entre no T3 Connect pelo aplicativo para computador ou celular.",
@@ -24045,6 +24076,7 @@
   "8aecfff2d02dfbb3": "Remover serviço",
   "358c507b3e19fada": "This host is not available to the signed-in account.",
   "f98a13875d43d9b6": "Usar esta conexão",
+  "6c5dfb74244338b5": "Reconecta após o login",
   "9a44baec199ad3ad": "Renomear serviço",
   "f44352c7e9836498": "Para alterar o endereço do serviço confiável, remova esta instância e adicione o novo serviço.",
   "4e073b6c2a571394": "Remover este serviço e sair dos ambientes dele?",

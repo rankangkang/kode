@@ -1,4 +1,5 @@
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
+import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
@@ -116,6 +117,12 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useThreadSearchHistory } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useThreadListSelection } from "./ThreadListSelectionBar";
+import {
+  ConnectRecoveryBanner,
+  ConnectRecoveryEmptyState,
+  connectRecoveryFillsEmptyWorkspace,
+  useConnectRecovery,
+} from "../connection/ConnectRecoveryBanner";
 
 type SidebarListItem =
   | ThreadListRowItem
@@ -185,6 +192,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
+  const connectRecovery = useConnectRecovery(catalogState.hasReadyEnvironment);
   const environmentLabelsById = useSavedEnvironmentLabels();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
@@ -789,11 +797,36 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }}
     />
   );
+  const connectRecoveryProps = {
+    recovery: connectRecovery.recovery,
+    instances: connectRecovery.instances,
+    activeSignInInstanceId: connectRecovery.activeSignInInstanceId,
+    onSignIn: (instance: ConnectInstanceView) => {
+      void connectRecovery.signIn(instance);
+    },
+    onManageConnections: connectRecovery.openConnectServices,
+  };
+  const showConnectRecoveryEmpty =
+    !catalogState.isLoadingConnections &&
+    connectRecoveryFillsEmptyWorkspace({
+      recovery: connectRecovery.recovery,
+      hasConnections: catalogState.hasConnections,
+      hasReadyEnvironment: catalogState.hasReadyEnvironment,
+      hasConnectingEnvironment: catalogState.hasConnectingEnvironment,
+      hasThreads: listItems.length > 0,
+    });
+  const showConnectRecoveryBanner =
+    connectRecovery.recovery.status === "reauth-required" && !showConnectRecoveryEmpty;
   const showAddEnvironment =
     !catalogState.isLoadingConnections &&
+    connectRecovery.recovery.status === "none" &&
     !catalogState.hasReadyEnvironment &&
     !catalogState.hasConnectingEnvironment;
-  const listEmpty = (
+  const listEmpty = showConnectRecoveryEmpty ? (
+    <View className="py-2">
+      <ConnectRecoveryEmptyState {...connectRecoveryProps} variant="plain" />
+    </View>
+  ) : (
     <View>
       <Text
         className={
@@ -834,6 +867,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {header}
+        {showConnectRecoveryBanner ? (
+          <View className="px-2 pt-1">
+            <ConnectRecoveryBanner {...connectRecoveryProps} />
+          </View>
+        ) : null}
         <View ref={bindContainer} className="flex-1">
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -901,6 +939,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           overflow: "hidden",
         }}
       >
+        {showConnectRecoveryBanner ? (
+          <View className="px-2 pt-2">
+            <ConnectRecoveryBanner {...connectRecoveryProps} />
+          </View>
+        ) : null}
         {listItems.length === 0 ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (

@@ -11122,6 +11122,7 @@
   "607d719bf7cd6933": [["environment"], " aktivieren"],
   "a35685d9ad9de747": "Verknüpfte Cloud-Umgebungen werden geladen.",
   "91ca3ba7b2f9d6b6": "Keine weiteren verknüpften Cloud-Umgebungen.",
+  "43274f66d0d39c3b": "Connect-Anmeldung fehlgeschlagen",
   "30da3cd3e5597bc9": "Was du versuchen kannst",
   "561f8e3097bf9636": ["Details für ", ["environment"], " einklappen"],
   "e3bd74271920fc48": ["Details für ", ["environment"], " ausklappen"],
@@ -12009,6 +12010,9 @@
     }
   ],
   "d3284a7eb4a66f1b": "Aktualisiere diesen Anbieter auf dem Rechner der Umgebung.",
+  "5bc17fc6fa2cda1d": "Umgebung entfernen?",
+  "20f933e526ee3bd5": [["environment"], " von diesem Gerät entfernen?"],
+  "c90e5a2180e131f4": "Umgebung konnte nicht entfernt werden",
   "c44d11fba59128ae": [
     "Drücke lange auf die Senden-Schaltfläche, um für eine einzelne Nachricht die andere Option zu verwenden. Mit einer Hardware-Tastatur halte beim Senden ",
     {
@@ -12786,6 +12790,13 @@
   "62180f6d3648fd2f": "Keine wartenden Nachrichten in dieser Warteschlange.",
   "d506b798402041ab": "Jetzt senden",
   "93588122692ad0be": "Thread wird geöffnet…",
+  "375d6918d5636041": [
+    "Melde dich bei ",
+    ["service"],
+    " an, um erneut mit ",
+    ["host"],
+    " zu verbinden."
+  ],
   "9950fe1527269349": "Umgebung nicht hinzugefügt",
   "1ff116090cdf42cb": "Füge sie hinzu, um diesen Thread zu öffnen.",
   "8f8642c009bcb299": [["environment"], " ist ausgeschaltet"],
@@ -14440,6 +14451,9 @@
   "7fe58d120891359b": "Open Connect settings",
   "fe7ed9a799b19956": ["Scan the code from ", ["command"], " or desktop Connections settings"],
   "6880a00f49aba220": "Scan or paste a private Connect service address or host reference.",
+  "f08b5645c8ffe7d4": "Verbindung konnte nicht verwendet werden",
+  "87a3256f22a435ab": "Überprüfe den Dienst und versuche es erneut.",
+  "e478ee23021bd9f5": "Über Connect-Dienste verfügbar",
   "76d72621f2af8f32": "Über Desktop-Kanal",
   "2b47fc271be2be4e": "Wie möchtest du deinen Computer verbinden?",
   "ee1981ce3e064ff1": "Scannen oder manuell koppeln",
@@ -14497,11 +14511,40 @@
   "a1d46505cfc5674b": "Bei einer Relay-Verbindung müssen neue Geräte immer lokal bestätigt werden.",
   "e40e83b5b896d68e": "Genehmige neue Connect-Geräte auf dem Host, bevor sie sich verbinden können.",
   "c569f3686f09493b": "Prüfe den Dienst und melde dich erneut an.",
+  "df2341ffd47c5131": [
+    "Melde dich bei ",
+    ["service"],
+    " an, um erneut mit ",
+    ["hosts"],
+    " zu verbinden."
+  ],
+  "c1819cbbc6efb31b": [
+    "Melde dich bei ",
+    ["service"],
+    " an, um deine Verbindung wiederherzustellen."
+  ],
+  "57c18bda6694da6a": [
+    "Melde dich bei ",
+    ["services"],
+    " an, um erneut mit ",
+    ["hosts"],
+    " zu verbinden."
+  ],
+  "2ce3f57900260332": [
+    "Melde dich bei ",
+    ["services"],
+    " an, um die Verbindung wiederherzustellen."
+  ],
+  "7a5f67f0a5d21dab": "Anmeldung erforderlich",
+  "5f373b95acbc4eff": "Umgebung auswählen",
+  "82fb9a4f7a6f82bb": "Wähle einen Online-Host aus deinen Connect-Diensten aus.",
+  "258f5a2ab2cf3804": "Verbindungen verwalten",
   "f159833c745c41d1": "Anfrage an Connect-Dienst fehlgeschlagen",
   "e42fd25c651cf773": "Deaktiviert",
   "8df57b2f005b8408": "Anmeldung ausstehend",
+  "023e15e42057458e": "Berechtigung erforderlich",
   "6ac112d1fd762a45": "Abgemeldet",
-  "cc90c83fc96a6415": "Wird aktualisiert",
+  "94eae799395adceb": "Verbindungen werden wiederhergestellt",
   "81637e5d81ca080e": "Verbindung wird hergestellt",
   "73d28359cd450c43": "Umbenennen…",
   "42fd734573e26729": "Dienst entfernen",
@@ -14513,6 +14556,7 @@
   "587680cf8c576047": ["Weitere Aktionen für ", ["label"]],
   "7358fc924eb75c35": "Konto verwalten",
   "e3149348ae6d1a75": "Anmeldung abbrechen",
+  "d8bab25a40c63973": "Verbindet nach Anmeldung erneut",
   "e1ded48c54f049cd": "This host is not available to the signed-in account.",
   "e937659342c84686": "Noch keine freigegebenen Hosts. Öffne Kode auf deinem Computer und gib unter „Freigabe & Zugriff“ einen Host frei.",
   "1251f6bea181bd2e": "Dieses Konto ist angemeldet, aber der Dienst bietet keinen Zugriff auf Umgebungen.",
@@ -14556,6 +14600,10 @@
   "e4e41619e99d9f41": "Benachrichtigungen werden eingerichtet…",
   "b2f67e9fde34588d": "Die Registrierung ist noch offen. Schalte die Benachrichtigungen erneut ein.",
   "501058196c2f5dfd": "Connect-Dienste",
+  "67705c408c71db18": "Kode Connect",
+  "e78fedf0b7fedfa4": "Erneut anmelden",
+  "2a6064e1d4899bb8": "Dienst",
+  "9c1ac1281e441de7": "Host",
   "52b9a10d39a94ead": "QR code",
   "88cb9c4e5393d2d0": "Kode liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "a996411a8791d82d": "Partial. Unstaged edits stay in the working tree."

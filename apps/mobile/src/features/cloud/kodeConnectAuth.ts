@@ -1,8 +1,14 @@
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+} from "@t3tools/client-runtime/connection";
 import type { AtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { Schema } from "effect";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
+import { useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -14,6 +20,40 @@ const callbacks = new Map<string, Promise<void>>();
 const activeSignInStates = new Set<string>();
 const settledSignInStates = new Set<string>();
 const pendingIntentResolvers = new Map<string, (url: string) => void>();
+let activeSignInInstanceId: string | null = null;
+const activeSignInListeners = new Set<() => void>();
+
+const isBlocked = Schema.is(ConnectionBlockedError);
+const isTransient = Schema.is(ConnectionTransientError);
+
+function setActiveSignInInstanceId(instanceId: string | null) {
+  if (activeSignInInstanceId === instanceId) return;
+  activeSignInInstanceId = instanceId;
+  for (const listener of activeSignInListeners) listener();
+}
+
+function subscribeActiveSignIn(listener: () => void) {
+  activeSignInListeners.add(listener);
+  return () => {
+    activeSignInListeners.delete(listener);
+  };
+}
+
+export function useActiveConnectSignInInstanceId(): string | null {
+  return useSyncExternalStore(
+    subscribeActiveSignIn,
+    () => activeSignInInstanceId,
+    () => activeSignInInstanceId,
+  );
+}
+
+export function connectErrorMessage(error: unknown, fallback: string): string {
+  return isBlocked(error) || isTransient(error)
+    ? error.detail
+    : error instanceof Error && error.message.trim().length > 0
+      ? error.message
+      : fallback;
+}
 
 function markStateSettled(state: string) {
   settledSignInStates.add(state);
@@ -102,19 +142,23 @@ export function deliverMobileConnectCallback(url: string) {
 }
 
 export async function signInConnect(instance: ConnectInstanceView) {
+  if (activeSignInInstanceId !== null) return;
   const redirectUri = mobileConnectRedirectUri();
   if (!redirectUri) throw new Error(m(msg("Update Kode to use Connect sign-in.")));
-  const login = await runConnectCommand(connectManagement.beginLogin, {
-    instanceId: instance.id,
-    ownerId,
-    redirectUri,
-  });
-  activeSignInStates.add(login.state);
-  const intentDelivered = new Promise<string>((resolve) => {
-    pendingIntentResolvers.set(login.state, resolve);
-  });
+  setActiveSignInInstanceId(instance.id);
+  let loginState: string | null = null;
   let completed = false;
   try {
+    const login = await runConnectCommand(connectManagement.beginLogin, {
+      instanceId: instance.id,
+      ownerId,
+      redirectUri,
+    });
+    loginState = login.state;
+    activeSignInStates.add(login.state);
+    const intentDelivered = new Promise<string>((resolve) => {
+      pendingIntentResolvers.set(login.state, resolve);
+    });
     const result = await WebBrowser.openAuthSessionAsync(login.authorizationUrl, redirectUri);
     if (result.type === "success" && isMobileConnectCallback(result.url)) {
       await completeLogin(result.url, login.state);
@@ -139,16 +183,19 @@ export async function signInConnect(instance: ConnectInstanceView) {
       }
     }
   } finally {
-    pendingIntentResolvers.delete(login.state);
-    markStateSettled(login.state);
-    if (!completed) {
-      await runConnectCommand(connectManagement.cancelLogin, {
-        id: instance.id,
-        ownerId,
-        state: login.state,
-      }).catch(() => undefined);
+    if (loginState !== null) {
+      pendingIntentResolvers.delete(loginState);
+      markStateSettled(loginState);
+      if (!completed) {
+        await runConnectCommand(connectManagement.cancelLogin, {
+          id: instance.id,
+          ownerId,
+          state: loginState,
+        }).catch(() => undefined);
+      }
+      activeSignInStates.delete(loginState);
     }
-    activeSignInStates.delete(login.state);
+    setActiveSignInInstanceId(null);
   }
 }
 

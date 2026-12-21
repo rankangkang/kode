@@ -1,4 +1,5 @@
 import { isConnectServerBuild } from "../../cloud/connectServer";
+import type { ConnectInstanceView, ConnectPendingSelection } from "@t3tools/client-runtime/connect";
 import { DesktopPeerBridgeSettings } from "./DesktopPeerBridgeSettings";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -104,6 +105,13 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { connectManagement } from "../../connection/connect";
+import {
+  runConnectCommand,
+  signInConnect,
+  useConnectSignInPending,
+} from "../../cloud/kodeConnectAuth";
+import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { RemoveT3ConnectEnvironmentDialog } from "../clerk/RemoveT3ConnectEnvironmentDialog";
 import { authEnvironment } from "~/state/auth";
 import { environmentCatalog } from "~/connection/catalog";
@@ -155,6 +163,7 @@ import {
   PairingClientsList,
 } from "./AuthorizedClientsSettings";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
+import { EnvironmentRow } from "./EnvironmentRow";
 import {
   CloudLinkRow,
   CloudRemoteEnvironmentRows,
@@ -276,6 +285,68 @@ function AccessSettings() {
   );
 }
 
+export function DormantConnectSelectionRow({
+  instance,
+  selection,
+}: {
+  readonly instance: ConnectInstanceView;
+  readonly selection: ConnectPendingSelection;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const signInPending = useConnectSignInPending(instance.id);
+  const [removing, setRemoving] = useState(false);
+  const signIn = () => {
+    void signInConnect(instance).catch((error) => {
+      toastManager.add({
+        type: "error",
+        title: gt`Connect sign-in failed`,
+        description:
+          thrownErrorMessage(error, messages) ?? gt`Check the service and sign in again.`,
+      });
+    });
+  };
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      await runConnectCommand(connectManagement.removeSelection, {
+        environmentId: selection.environmentId,
+        source: selection.source,
+      });
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not remove ${{ host: selection.label }}`,
+        description: thrownErrorMessage(error, messages) ?? gt`Try again.`,
+      });
+    }
+    setRemoving(false);
+  };
+  return (
+    <div role="group" aria-label={selection.label}>
+      <EnvironmentRow
+        kind="server"
+        label={selection.label}
+        subtitle={
+          <span className="flex items-center gap-1">
+            <ConnectionStatusDot dotClassName="bg-warning" />
+            <span className="truncate">{gt`Sign in required · ${{ service: instance.name }}`}</span>
+          </span>
+        }
+      >
+        <Button size="xs" disabled={signInPending || removing} onClick={signIn}>
+          {signInPending ? <Spinner size="xs" /> : null}
+          <T>Sign in</T>
+        </Button>
+        <Button size="xs" variant="outline" disabled={removing} onClick={() => void remove()}>
+          {removing ? <Spinner size="xs" /> : null}
+          <T>Remove</T>
+        </Button>
+      </EnvironmentRow>
+    </div>
+  );
+}
+
 function ConnectionsSettingsContent({
   view,
   accessEnvironmentId,
@@ -290,6 +361,11 @@ function ConnectionsSettingsContent({
   const m = useMessages();
   const desktopBridge = window.desktopBridge;
   const { environments } = useEnvironments();
+  const dormantConnectSelections = useAtomValue(connectManagement.instances).flatMap((instance) =>
+    instance.enabled && instance.reauthRequired === true
+      ? (instance.pendingSelections ?? []).map((selection) => ({ instance, selection }))
+      : [],
+  );
   const primaryEnvironment = usePrimaryEnvironment();
   const peerLinkHosts = usePeerLinkHosts();
   const removeEnvironment = useAtomCommand(environmentCatalog.remove, { reportFailure: false });
@@ -1339,7 +1415,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       : undefined);
   const serviceManagement = (
     <SettingsRow
-      title={gt`Kode Connect`}
+      title={gt`Connect services`}
       description={gt`Add private Connect services and manage their accounts on this device.`}
       control={<ManageConnectServicesButton />}
     />
@@ -2029,9 +2105,17 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             <CloudRemoteEnvironmentRows
               primaryEnvironmentId={primaryEnvironmentId}
               savedEnvironments={savedEnvironments}
+              hasDormantConnectSelections={dormantConnectSelections.length > 0}
             />
           </>
         )}
+        {dormantConnectSelections.map(({ instance, selection }) => (
+          <DormantConnectSelectionRow
+            key={`${instance.id}:${selection.environmentId}:${selection.source.hostKeyId}`}
+            instance={instance}
+            selection={selection}
+          />
+        ))}
       </SettingsSection>
       {hasCloudPublicConfig() ? (
         <RemoveT3ConnectEnvironmentDialog

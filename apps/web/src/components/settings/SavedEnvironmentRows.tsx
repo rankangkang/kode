@@ -1035,10 +1035,12 @@ export function CloudRemoteEnvironmentRows({
   primaryEnvironmentId,
   savedEnvironments,
   only,
+  hasDormantConnectSelections = false,
 }: {
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly savedEnvironments: ReadonlyArray<EnvironmentPresentation>;
   readonly only?: EnvironmentId;
+  readonly hasDormantConnectSelections?: boolean;
 }) {
   if (only !== undefined) {
     return (
@@ -1053,9 +1055,9 @@ export function CloudRemoteEnvironmentRows({
     <CloudEnvironmentConnectRows
       primaryEnvironmentId={primaryEnvironmentId}
       savedEnvironments={savedEnvironments}
-      empty={<EmptyRemoteEnvironments />}
+      empty={hasDormantConnectSelections ? null : <EmptyRemoteEnvironments />}
     />
-  ) : savedEnvironments.length === 0 ? (
+  ) : savedEnvironments.length === 0 && !hasDormantConnectSelections ? (
     <EmptyRemoteEnvironments cloudEnabled={false} />
   ) : null;
 }

@@ -19,6 +19,8 @@ import { releaseLaunchSplashForWelcome } from "../../lib/launch-splash";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { environmentCatalog } from "../../connection/catalog";
+import { connectManagement } from "../../connection/connect";
+import { hasConnectRecoveryTargets } from "./connectRecovery";
 import { accountSheetPresentedAtom } from "../layout/account-presentation";
 
 // Backgrounds match the native splash and the edges of the welcome artwork.
@@ -160,6 +162,9 @@ export function WelcomeAfterSignOut() {
   const empty = useAtomValue(environmentCatalog.catalogValueAtom, (catalog) =>
     catalog.isReady ? catalog.entries.size === 0 : undefined,
   );
+  const connectIsReady = useAtomValue(connectManagement.isReady);
+  const connectInstances = useAtomValue(connectManagement.instances);
+  const stayOnHomeForConnect = hasConnectRecoveryTargets(connectInstances);
   const { colorScheme } = useControlTheme();
   const colors = palettes[colorScheme];
   const accountPresented = useAtomValue(accountSheetPresentedAtom);
@@ -169,11 +174,17 @@ export function WelcomeAfterSignOut() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clerk and the catalog change outside React; a sign-out that empties the catalog starts the cover.
   useEffect(() => {
-    if (isSignedIn) wasSignedIn.current = true;
-    if (isSignedIn !== false || !empty || !wasSignedIn.current) return;
+    if (isSignedIn) {
+      wasSignedIn.current = true;
+      return;
+    }
+    if (isSignedIn !== false || !wasSignedIn.current || !connectIsReady || empty === undefined)
+      return;
     wasSignedIn.current = false;
+    if (!empty || stayOnHomeForConnect) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- Clerk sign-out is an external transition that starts the cover animation.
     setCover("fading");
-  }, [empty, isSignedIn]);
+  }, [connectIsReady, empty, isSignedIn, stayOnHomeForConnect]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the cover until Welcome reports its native presentation has finished.
   useEffect(() => {

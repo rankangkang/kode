@@ -28,6 +28,8 @@ import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet
 import * as Dialog from "./components/ui/Dialog";
 import { useAuth } from "@clerk/expo";
 import { environmentCatalog } from "./connection/catalog";
+import { connectManagement } from "./connection/connect";
+import { hasConnectRecoveryTargets } from "./features/connection/connectRecovery";
 import { AccountSheetHost } from "./features/layout/account-presentation";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
 import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
@@ -286,7 +288,10 @@ function ConnectLaunch() {
   const empty = useAtomValue(environmentCatalog.catalogValueAtom, (catalog) =>
     catalog.isReady ? catalog.entries.size === 0 : undefined,
   );
-  const pending = !isSignedIn && (empty === undefined || (empty && !isLoaded));
+  const connectIsReady = useAtomValue(connectManagement.isReady);
+  const connectInstances = useAtomValue(connectManagement.instances);
+  const stayOnHomeForConnect = hasConnectRecoveryTargets(connectInstances);
+  const pending = !isSignedIn && (empty === undefined || (empty && (!isLoaded || !connectIsReady)));
   const decided = useRef(false);
   const { colorScheme } = useControlTheme();
 
@@ -294,7 +299,7 @@ function ConnectLaunch() {
   useLayoutEffect(() => {
     if (decided.current || pending) return;
     decided.current = true;
-    if (!empty || isSignedIn) return;
+    if (!empty || isSignedIn || stayOnHomeForConnect) return;
     whenRootNavigationReady(() => {
       // A notification or link already chose its own destination.
       const routes = rootNavigationRef.getRootState()?.routes;
@@ -311,7 +316,7 @@ function ConnectLaunch() {
         }
       });
     });
-  }, [colorScheme, pending, empty, isSignedIn]);
+  }, [colorScheme, pending, empty, isSignedIn, stayOnHomeForConnect]);
 
   return <SplashScreenCoordinator welcomePending={pending} />;
 }

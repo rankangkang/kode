@@ -24,6 +24,13 @@ export interface ConnectDirectoryView {
   readonly transport?: "direct" | "relay";
 }
 
+export interface ConnectPendingSelection {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly enabled: boolean;
+  readonly source: KodeConnectSource;
+}
+
 export const isLocalPlatformEntry = (entry: ConnectionCatalogEntry | undefined) =>
   entry !== undefined &&
   (entry.platformManaged === true || entry.target._tag === "PrimaryConnectionTarget");
@@ -35,6 +42,9 @@ export interface ConnectInstanceView {
   readonly serviceId: string;
   readonly enabled: boolean;
   readonly account?: { readonly subject: string; readonly issuer?: string };
+  readonly reauthRequired?: boolean;
+  readonly reauthAccount?: { readonly subject: string; readonly issuer: string };
+  readonly pendingSelections?: ReadonlyArray<ConnectPendingSelection>;
   readonly generation?: string | number;
   readonly signingKeyId?: string;
   readonly hostTunnelUrl?: string;

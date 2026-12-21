@@ -51,6 +51,7 @@ import {
   resolveProjectScripts,
 } from "@t3tools/shared/projectScripts";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { connectManagement } from "../../connection/connect";
 import { useConnectionsReady, workspaceConnections } from "../../state/workspace";
 import { useEnvironmentShellReadiness, useShellRemovedThread } from "../../state/shell";
 import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
@@ -73,6 +74,8 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useThreadShell } from "../../state/entities";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { connectionTone } from "../connection/connectionTone";
+import { useConnectRecoveryActions } from "../connection/ConnectRecoveryBanner";
+import { findPendingConnectReauth } from "../connection/connectRecovery";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import { useRetryEnvironment } from "../connection/useRetryEnvironment";
 import { useEnvironmentPresentation } from "../../state/presentation";
@@ -283,18 +286,20 @@ function ThreadRouteButton(props: {
   readonly onPress: () => void;
   readonly tone: "primary" | "secondary";
   readonly busy?: boolean;
+  readonly disabled?: boolean;
 }) {
   const busy = props.busy === true;
+  const disabled = busy || props.disabled === true;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: busy, busy }}
-      disabled={busy}
+      accessibilityState={{ disabled, busy }}
+      disabled={disabled}
       onPress={props.onPress}
       className={cn(
         "min-h-[44px] flex-1 flex-row items-center justify-center gap-2 rounded-full px-3 active:opacity-70 android:min-h-[48px]",
         props.tone === "primary" ? "bg-primary" : "border border-foreground/15",
-        busy && "opacity-55",
+        disabled && "opacity-55",
       )}
     >
       {busy ? <AppActivityIndicator size={14} colorClassName="accent-primary-foreground" /> : null}
@@ -317,14 +322,43 @@ function ThreadRouteButton(props: {
 
 function ThreadUnavailableScreen(props: {
   readonly reason: ThreadUnavailableReason;
+  readonly environmentId: EnvironmentId;
   readonly environment: string;
   readonly onReconnect: () => void;
   readonly onOpenConnections: () => void;
   readonly onAddEnvironment: () => void;
 }) {
   const gt = useGT();
+  const connectInstances = useAtomValue(connectManagement.instances);
+  const connectIsReady = useAtomValue(connectManagement.isReady);
+  const connectActions = useConnectRecoveryActions();
   const { environment } = props;
   if (props.reason === "unknown-environment") {
+    if (!connectIsReady) return <OpeningThreadLoadingScreen />;
+    const pendingReauth = findPendingConnectReauth(connectInstances, props.environmentId);
+    if (pendingReauth) {
+      const { instance, selection } = pendingReauth;
+      return (
+        <ThreadRouteMessage
+          title={gt`Sign in required`}
+          detail={gt`Sign in to ${{ service: instance.name }} to reconnect to ${{ host: selection.label }}.`}
+          subtitle={`${instance.name} · ${selection.label}`}
+        >
+          <ThreadRouteButton
+            tone="primary"
+            label={gt`Sign in`}
+            busy={connectActions.activeSignInInstanceId === instance.id}
+            disabled={connectActions.activeSignInInstanceId !== null}
+            onPress={() => void connectActions.signIn(instance)}
+          />
+          <ThreadRouteButton
+            tone="secondary"
+            label={gt`Connect services`}
+            onPress={connectActions.openConnectServices}
+          />
+        </ThreadRouteMessage>
+      );
+    }
     return (
       <ThreadRouteMessage
         title={gt`Environment not added`}
@@ -668,6 +702,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
         environmentEnabled: routeEnvironmentPresentation?.entry.enabled !== false,
         connectionState: routeConnectionState,
       })}
+      environmentId={environmentId}
       environment={routeEnvironmentPresentation?.entry.target.label ?? environmentId}
       onReconnect={() => onReconnectEnvironment(environmentId)}
       onOpenConnections={() => {

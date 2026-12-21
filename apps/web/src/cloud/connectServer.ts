@@ -54,53 +54,135 @@ export async function loadDefaultService() {
   }
 }
 
+const safeConnectThread = /^[a-zA-Z0-9_:-]+$/u;
+
 export function legacyConnectLocation(hash: string) {
   const params = new URLSearchParams(hash);
   const service = params.get("service");
   const host = params.get("host");
   if (!service || !host) return null;
   const thread = params.get("thread");
-  return { service, host, thread: thread && /^[a-zA-Z0-9_:-]+$/u.test(thread) ? thread : null };
+  return { service, host, thread: thread && safeConnectThread.test(thread) ? thread : null };
 }
 
-const loginDestinationKey = "kode-connect-web:login-destination";
+export type ConnectResumeLocation = {
+  readonly service: string;
+  readonly host: string;
+  readonly thread: string | null;
+};
+export type ConnectResume = true | ConnectResumeLocation;
+export type ConnectAuthDestination =
+  | {
+      readonly to: "/connect-services";
+      readonly state: { readonly resumeConnect: ConnectResume };
+    }
+  | { readonly to: string; readonly state?: undefined };
 
-const isConversationDestination = Schema.is(
+const connectReturnIntentKeyPrefix = "kode-connect-web:login-destination:";
+
+const ConnectResumeLocationSchema = Schema.Struct({
+  service: Schema.NonEmptyString,
+  host: Schema.NonEmptyString,
+  thread: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+});
+const isConnectResumeLocation = Schema.is(ConnectResumeLocationSchema);
+const StoredConnectReturnIntent = Schema.Union([
   Schema.Struct({
-    service: Schema.NonEmptyString,
-    host: Schema.NonEmptyString,
-    thread: Schema.NonEmptyString,
+    kind: Schema.Literal("resume"),
+    resumeConnect: Schema.Union([Schema.Literal(true), ConnectResumeLocationSchema]),
   }),
-);
+  Schema.Struct({
+    kind: Schema.Literal("path"),
+    pathname: Schema.NonEmptyString,
+  }),
+]);
+type StoredConnectReturnIntent = typeof StoredConnectReturnIntent.Type;
+const isStoredConnectReturnIntent = Schema.is(StoredConnectReturnIntent);
+
+function normalizeConnectResume(value: unknown): ConnectResume | null {
+  if (value === true) return true;
+  if (!isConnectResumeLocation(value)) return null;
+  const thread = value.thread ?? null;
+  if (thread !== null && !safeConnectThread.test(thread)) return null;
+  return { service: value.service, host: value.host, thread };
+}
+
+function allowlistedInAppPathname(pathname: string): string | null {
+  if (!pathname.startsWith("/")) return null;
+  try {
+    const url = new URL(pathname, "https://connect.invalid");
+    if (url.origin !== "https://connect.invalid") return null;
+    const normalized = url.pathname;
+    if (
+      !normalized.startsWith("/") ||
+      normalized.startsWith("//") ||
+      normalized.includes("\\") ||
+      normalized === "/connect-callback" ||
+      normalized.startsWith("/connect-callback/")
+    ) {
+      return null;
+    }
+    return normalized;
+  } catch {
+    return null;
+  }
+}
+
+function resolveConnectReturnIntent(instanceId: string): StoredConnectReturnIntent | null {
+  const resume = normalizeConnectResume(window.history.state?.resumeConnect);
+  if (resume === true || (resume !== null && resume.service === instanceId)) {
+    return { kind: "resume", resumeConnect: resume };
+  }
+  const pathname = allowlistedInAppPathname(window.location.pathname);
+  return pathname ? { kind: "path", pathname } : null;
+}
 
 export function rememberConnectDestination(instanceId: string, state: string) {
-  const resume: unknown = window.history.state?.resumeConnect;
-  if (!isConversationDestination(resume) || resume.service !== instanceId) return;
+  if (!state) return;
+  const intent = resolveConnectReturnIntent(instanceId);
+  if (!intent) return;
   try {
-    sessionStorage.setItem(
-      loginDestinationKey,
-      new URLSearchParams({
-        state,
-        service: resume.service,
-        host: resume.host,
-        thread: resume.thread,
-      }).toString(),
-    );
+    sessionStorage.setItem(`${connectReturnIntentKeyPrefix}${state}`, JSON.stringify(intent));
   } catch {
     // A full tab store should not prevent sign-in.
   }
 }
 
-export function takeConnectDestination(callbackUrl: string) {
-  const state = new URL(callbackUrl).searchParams.get("state");
+export function takeConnectDestination(callbackUrl: string): ConnectAuthDestination | null {
+  let state: string | null;
+  try {
+    state = new URL(callbackUrl).searchParams.get("state");
+  } catch {
+    return null;
+  }
   if (!state) return null;
-  const saved = sessionStorage.getItem(loginDestinationKey);
-  if (!saved || new URLSearchParams(saved).get("state") !== state) return null;
-  sessionStorage.removeItem(loginDestinationKey);
-  const resume = legacyConnectLocation(saved);
-  if (!resume?.thread) return null;
-  const { service, host, thread } = resume;
-  return "/app#" + new URLSearchParams({ service, host, thread });
+  const key = `${connectReturnIntentKeyPrefix}${state}`;
+  let saved: string | null;
+  try {
+    saved = sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+  if (!saved) return null;
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // A storage failure should not block callback handling.
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(saved);
+  } catch {
+    return null;
+  }
+  if (!isStoredConnectReturnIntent(value)) return null;
+  if (value.kind === "path") {
+    const pathname = allowlistedInAppPathname(value.pathname);
+    return pathname ? { to: pathname } : null;
+  }
+  const resume = normalizeConnectResume(value.resumeConnect);
+  if (resume === null) return null;
+  return { to: "/connect-services", state: { resumeConnect: resume } };
 }
 
 const draftPrefix = "kode-connect-web:draft:";

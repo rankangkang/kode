@@ -39,6 +39,7 @@ export function WorkspaceListEmptyDetail(props: {
       </Toolbar>
       <AppBar embedded title={gt({ context: "screen title, list of chat threads" })`Threads`} />
       <WorkspaceEmptyDetail
+        hasConnections={props.hasConnections}
         onAddConnection={
           Platform.OS === "android" && !props.hasConnections ? props.onAddConnection : undefined
         }

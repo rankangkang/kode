@@ -265,11 +265,14 @@ function startThreadOverlayRetention(router: AppRouter): void {
  */
 export function startAppServices(): AppRouter {
   // Ahead of the history: the provider auth code must leave the address before anything reads it.
-  startKodeConnectAuthDelivery();
+  const connectDestination = startKodeConnectAuthDelivery();
   startProviderAuthDelivery();
 
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
-  const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
+  const history = isElectron ? createHashHistory() : createBrowserHistory();
+  // A fresh callback entry has no router key, so history initialization drops preexisting state.
+  if (connectDestination) history.replace(connectDestination.to, connectDestination.state);
+  const router = getRouter(history);
 
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);

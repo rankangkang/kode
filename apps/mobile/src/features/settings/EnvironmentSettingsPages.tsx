@@ -54,7 +54,7 @@ export function SettingsConnectServicesScreen({
     cloudEnvironments: null,
   });
   return (
-    <SettingsPage title={kodeOnly ? gt`Kode Connect` : gt`Connect services`}>
+    <SettingsPage title={gt`Connect services`}>
       <ConnectManagement kodeOnly={kodeOnly} />
       {!kodeOnly && officialEnabled && !hostReference ? (
         <CloudEnvironmentRows

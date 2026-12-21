@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { deriveConnectRecoveryState } from "@t3tools/client-runtime/state/connect";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
@@ -7,6 +9,7 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isConnectServerBuild, legacyConnectLocation } from "../cloud/connectServer";
+import { connectManagement } from "../connection/connect";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
@@ -35,6 +38,11 @@ const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
+  const connectInstances = useAtomValue(connectManagement.instances);
+  const connectReady = useAtomValue(connectManagement.isReady);
+  const recovery = deriveConnectRecoveryState(connectInstances, connectReady, {
+    hasActiveEnvironment: environments.length > 0,
+  });
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
@@ -45,6 +53,14 @@ function ChatIndexRouteView() {
         <HostedEmptyState />
       );
     }
+  }
+
+  if (
+    isReady &&
+    environments.length === 0 &&
+    (recovery.status === "reauth-required" || recovery.status === "select-host")
+  ) {
+    return <HostedEmptyState />;
   }
 
   return <IndexDraftLanding />;

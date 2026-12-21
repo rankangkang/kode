@@ -1,4 +1,5 @@
 import { T, useGT } from "gt-react-native";
+import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Platform, Pressable, View } from "react-native";
 
@@ -7,17 +8,41 @@ import { NewThreadButton } from "../../components/NewThreadButton";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import {
+  ConnectRecoveryEmptyState,
+  connectRecoveryFillsEmptyWorkspace,
+  useConnectRecovery,
+} from "../connection/ConnectRecoveryBanner";
+import { useWorkspaceState } from "../../state/workspace";
 import { workspaceUsesColumns, type WorkspaceTab } from "./workspace/workspace-tabs-state";
 
 export function WorkspaceEmptyDetail(props: {
   readonly tab?: WorkspaceTab | "settings";
   readonly onStartNewTask?: () => void;
   readonly onAddConnection?: () => void;
+  readonly hasConnections?: boolean;
 }) {
   const gt = useGT();
+  const { state: catalogState } = useWorkspaceState();
+  const hasConnections = props.hasConnections ?? catalogState.hasConnections;
+  const connectRecovery = useConnectRecovery(catalogState.hasReadyEnvironment);
   const pullRequests = props.tab === "pullRequests";
   const issues = props.tab === "issues";
   const settings = props.tab === "settings";
+  const canRecoverEnvironment =
+    !settings &&
+    (props.onAddConnection !== undefined || props.tab === undefined || props.tab === "threads");
+  const recovery = catalogState.isLoadingConnections
+    ? ({ status: "loading" } as const)
+    : connectRecovery.recovery;
+  const showConnectRecovery =
+    canRecoverEnvironment &&
+    connectRecoveryFillsEmptyWorkspace({
+      recovery,
+      hasConnections,
+      hasReadyEnvironment: catalogState.hasReadyEnvironment,
+      hasConnectingEnvironment: catalogState.hasConnectingEnvironment,
+    });
   if (props.tab !== undefined && props.tab !== "settings" && !workspaceUsesColumns(props.tab))
     return <View className="flex-1 bg-screen" />;
   return (
@@ -29,7 +54,20 @@ export function WorkspaceEmptyDetail(props: {
             : "flex-1 items-center justify-center bg-screen px-10"
         }
       >
-        {props.onAddConnection ? (
+        {showConnectRecovery ? (
+          <View className="w-full max-w-[430px]">
+            <ConnectRecoveryEmptyState
+              recovery={recovery}
+              instances={connectRecovery.instances}
+              activeSignInInstanceId={connectRecovery.activeSignInInstanceId}
+              onSignIn={(instance: ConnectInstanceView) => {
+                void connectRecovery.signIn(instance);
+              }}
+              onManageConnections={connectRecovery.openConnectServices}
+              variant="plain"
+            />
+          </View>
+        ) : props.onAddConnection ? (
           <View className="w-full max-w-[430px]">
             <EmptyState
               title={gt`No environments connected`}

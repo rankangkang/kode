@@ -51,9 +51,16 @@ describe("searchSettings", () => {
       to: "/settings/connect",
     });
     expect(searchSettings("Kode Connect")[0]?.to).toBe("/settings/connect");
-    const paths = settingsNavGroups(false, false).flatMap((group) => group.paths);
-    expect(paths).toContain("/settings/access");
-    expect(paths).not.toContain("/settings/connect");
+    expect(mSource(SETTINGS_SECTION_LABELS["/settings/connect"])).toBe("Connect services");
+    const connections = settingsNavGroups(true, false).find((group) =>
+      group.paths.includes("/settings/connections"),
+    );
+    expect(connections?.paths).toEqual([
+      "/settings/connections",
+      "/settings/connect",
+      "/settings/access",
+      "/settings/secrets",
+    ]);
     expect(movedSettingsPath("/settings/connections", "connect-services")).toBe(
       "/settings/connect",
     );
