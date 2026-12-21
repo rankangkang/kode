@@ -97,12 +97,24 @@ describe("MCP app asset responses", () => {
           expect(response.headers.get("content-security-policy")).toBe(
             "sandbox allow-scripts allow-forms allow-popups allow-downloads",
           );
+          expect(response.headers.get("x-kode-mcp-app-document")).toBe("1");
           expect(yield* Effect.promise(() => response.text())).toBe(
             method === "HEAD" ? "" : expected,
           );
         }
         const fetched = HttpServerResponse.toWeb(yield* assetFileResponse(asset));
+        expect(fetched.headers.get("x-kode-mcp-app-document")).toBeNull();
         expect(yield* Effect.promise(() => fetched.text())).not.toContain(proof);
+        const unproven = HttpServerResponse.toWeb(
+          yield* assetFileResponse(
+            { path: file, mimeType: "text/html", renderIntent: "mcp-app" },
+            undefined,
+            undefined,
+            "GET",
+            true,
+          ),
+        );
+        expect(unproven.headers.get("x-kode-mcp-app-document")).toBeNull();
         for (const download of [false, true]) {
           const response = HttpServerResponse.toWeb(
             yield* assetFileResponse({

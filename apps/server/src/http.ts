@@ -313,7 +313,11 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     );
     // Never return the proof in a readable cross-origin fetch or cache it for one.
     const proof = asset.mcpAppDocumentProof;
-    if (proof !== undefined) headers["Cache-Control"] = "private, no-store";
+    if (proof !== undefined) {
+      headers["Cache-Control"] = "private, no-store";
+      // Kode Connect allows scripts only for proof-bearing MCP app frame navigations.
+      if (isFrameNavigation) headers["X-Kode-Mcp-App-Document"] = "1";
+    }
     headers["Referrer-Policy"] = "no-referrer";
     const body = new TextEncoder().encode(
       proof === undefined || isFrameNavigation ? injectMcpAppDocumentBootstrap(html, proof) : html,
