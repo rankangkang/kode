@@ -78,7 +78,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, CircleAlertIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -262,7 +262,7 @@ import {
   useActiveRowReveal,
 } from "./sidebar/routeReveal";
 import { stackedThreadToast, toastManager } from "./ui/toast";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "./ui/alert";
+import { ConnectionStatusDot } from "./ConnectionStatusDot";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
@@ -1040,39 +1040,37 @@ export function SidebarConnectRecovery() {
     void navigate({ to: "/settings/connect" });
   };
   return (
-    <Alert
+    <div
       role="status"
-      variant="warning"
-      size="compact"
-      controlAlignment="first-line"
-      className="mb-2 group-data-[collapsible=icon]:hidden"
+      className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 group-data-[collapsible=icon]:hidden"
     >
-      <CircleAlertIcon aria-hidden />
-      <AlertTitle>
-        <T>Sign in required</T>
-      </AlertTitle>
-      <AlertDescription>
-        <ul className="space-y-1 text-xs">
-          {recovery.instances.map((instance) => (
-            <li key={instance.instanceId} className="wrap-anywhere">
-              <bdi className="font-medium text-foreground">{instance.name}</bdi>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+          <ConnectionStatusDot dotClassName="bg-warning" />
+          <span className="truncate">
+            <T>Sign in required</T>
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+          {recovery.instances.map((instance, index) => (
+            <span key={instance.instanceId}>
+              {index > 0 ? ", " : null}
               {instance.pendingHostLabels.length > 0 ? (
                 <>
-                  <span aria-hidden="true"> · </span>
                   <bdi>{instance.pendingHostLabels.join(", ")}</bdi>
+                  <span aria-hidden="true"> · </span>
                 </>
               ) : null}
-            </li>
+              <bdi>{instance.name}</bdi>
+            </span>
           ))}
-        </ul>
-      </AlertDescription>
-      <AlertAction>
-        <Button size="xs" disabled={signInPending} onClick={signIn}>
-          {signInPending ? <Spinner size="xs" /> : null}
-          <T>Sign in</T>
-        </Button>
-      </AlertAction>
-    </Alert>
+        </p>
+      </div>
+      <Button size="xs" variant="outline" disabled={signInPending} onClick={signIn}>
+        {signInPending ? <Spinner size="xs" /> : null}
+        <T>Sign in</T>
+      </Button>
+    </div>
   );
 }
 

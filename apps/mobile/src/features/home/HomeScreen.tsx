@@ -54,6 +54,7 @@ import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import {
   ConnectRecoveryBanner,
   ConnectRecoveryEmptyState,
+  connectRecoveryFillsEmptyWorkspace,
   useConnectRecovery,
 } from "../connection/ConnectRecoveryBanner";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
@@ -265,7 +266,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
   const m = useMessages();
-  const connectRecovery = useConnectRecovery(props.catalogState.hasConnections);
+  const connectRecovery = useConnectRecovery(props.catalogState.hasReadyEnvironment);
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
@@ -932,14 +933,15 @@ export function HomeScreen(props: HomeScreenProps) {
     },
     onManageConnections: connectRecovery.openConnectServices,
   };
-  const showConnectRecoveryEmpty =
-    !props.catalogState.hasConnections &&
-    (connectRecovery.recovery.status === "loading" ||
-      connectRecovery.recovery.status === "reauth-required" ||
-      connectRecovery.recovery.status === "select-host");
+  const showConnectRecoveryEmpty = connectRecoveryFillsEmptyWorkspace({
+    recovery: connectRecovery.recovery,
+    hasConnections: props.catalogState.hasConnections,
+    hasReadyEnvironment: props.catalogState.hasReadyEnvironment,
+    hasConnectingEnvironment: props.catalogState.hasConnectingEnvironment,
+    hasThreads: hasAnyThreads,
+  });
   const showConnectRecoveryBanner =
-    connectRecovery.recovery.status === "reauth-required" &&
-    (hasAnyThreads || props.catalogState.hasConnections);
+    connectRecovery.recovery.status === "reauth-required" && !showConnectRecoveryEmpty;
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}

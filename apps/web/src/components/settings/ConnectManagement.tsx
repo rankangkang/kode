@@ -607,7 +607,10 @@ function ConnectInstanceRow({
           </div>
         }
         detail={
-          instance.enabled && instance.error && !instance.loginPending ? (
+          instance.enabled &&
+          instance.error &&
+          !instance.loginPending &&
+          instance.reauthRequired !== true ? (
             <p className="mt-2 wrap-anywhere text-xs text-destructive">{instance.error.detail}</p>
           ) : null
         }
@@ -825,7 +828,7 @@ function ConnectInstanceRow({
                 <span className="flex items-center gap-1">
                   <ConnectionStatusDot dotClassName="bg-warning" />
                   <span className="truncate">
-                    <T>Sign in required</T>
+                    <T>Reconnects after sign-in</T>
                   </span>
                 </span>
               }

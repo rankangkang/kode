@@ -120,6 +120,7 @@ import { useThreadListSelection } from "./ThreadListSelectionBar";
 import {
   ConnectRecoveryBanner,
   ConnectRecoveryEmptyState,
+  connectRecoveryFillsEmptyWorkspace,
   useConnectRecovery,
 } from "../connection/ConnectRecoveryBanner";
 
@@ -191,7 +192,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
-  const connectRecovery = useConnectRecovery(catalogState.hasConnections);
+  const connectRecovery = useConnectRecovery(catalogState.hasReadyEnvironment);
   const environmentLabelsById = useSavedEnvironmentLabels();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
@@ -806,14 +807,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onManageConnections: connectRecovery.openConnectServices,
   };
   const showConnectRecoveryEmpty =
-    !catalogState.hasConnections &&
     !catalogState.isLoadingConnections &&
-    (connectRecovery.recovery.status === "loading" ||
-      connectRecovery.recovery.status === "reauth-required" ||
-      connectRecovery.recovery.status === "select-host");
+    connectRecoveryFillsEmptyWorkspace({
+      recovery: connectRecovery.recovery,
+      hasConnections: catalogState.hasConnections,
+      hasReadyEnvironment: catalogState.hasReadyEnvironment,
+      hasConnectingEnvironment: catalogState.hasConnectingEnvironment,
+      hasThreads: listItems.length > 0,
+    });
   const showConnectRecoveryBanner =
-    connectRecovery.recovery.status === "reauth-required" &&
-    (catalogState.hasConnections || listItems.length > 0);
+    connectRecovery.recovery.status === "reauth-required" && !showConnectRecoveryEmpty;
   const showAddEnvironment =
     !catalogState.isLoadingConnections &&
     connectRecovery.recovery.status === "none" &&

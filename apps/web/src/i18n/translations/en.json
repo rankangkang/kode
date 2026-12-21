@@ -23752,6 +23752,7 @@
   "8aecfff2d02dfbb3": "Remove service",
   "358c507b3e19fada": "This host is not available to the signed-in account.",
   "f98a13875d43d9b6": "Use this connection",
+  "6c5dfb74244338b5": "Reconnects after sign-in",
   "9a44baec199ad3ad": "Rename service",
   "f44352c7e9836498": "To change the trusted service address, remove this instance and add the new service.",
   "4e073b6c2a571394": "Remove this service and sign out of its environments?",

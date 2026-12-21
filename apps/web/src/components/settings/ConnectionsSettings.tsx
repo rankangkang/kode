@@ -2105,6 +2105,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             <CloudRemoteEnvironmentRows
               primaryEnvironmentId={primaryEnvironmentId}
               savedEnvironments={savedEnvironments}
+              hasDormantConnectSelections={dormantConnectSelections.length > 0}
             />
           </>
         )}

@@ -92,9 +92,9 @@ function ConnectActions({
                       : gt`Connecting`;
   const state = !instance.enabled
     ? "available"
-    : instance.loginPending
+    : instance.loginPending || reauthRequired
       ? "connecting"
-      : reauthRequired || instance.error
+      : instance.error
         ? "error"
         : !instance.account
           ? "available"
@@ -189,9 +189,8 @@ function ConnectActions({
                 textRole="footnote"
                 className={cn(
                   "flex-1",
-                  reauthRequired ||
-                    blocked?.reason === "permission" ||
-                    blocked?.reason === "authentication"
+                  !reauthRequired &&
+                    (blocked?.reason === "permission" || blocked?.reason === "authentication")
                     ? "text-danger-foreground"
                     : "text-foreground-muted",
                 )}
@@ -248,7 +247,7 @@ function ConnectActions({
           </View>
         }
       />
-      {instance.enabled && instance.error && !instance.loginPending ? (
+      {instance.enabled && instance.error && !instance.loginPending && !reauthRequired ? (
         <Text textRole="footnote" className="px-4 pb-3 text-danger-foreground">
           {instance.error.detail}
         </Text>
@@ -290,7 +289,7 @@ function ConnectActions({
               key={`${selection.source.bindingId}:${selection.environmentId}`}
               icon="server.rack"
               label={selection.label}
-              description={selection.enabled ? gt`Sign in required` : gt`Paused`}
+              description={selection.enabled ? gt`Reconnects after sign-in` : gt`Paused`}
             />
           ))}
         </View>

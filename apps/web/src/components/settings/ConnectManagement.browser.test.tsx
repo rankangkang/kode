@@ -446,7 +446,9 @@ it("shows expired services with their dormant hosts while keeping sign out avail
   );
   const serviceRow = page.getByRole("region", { name: "Expired service", exact: true });
   await expect.element(serviceRow.getByText(/Sign in required.*expired-owner/)).toBeVisible();
-  await expect.element(serviceRow.getByText("Sign in required", { exact: true })).toBeVisible();
+  await expect
+    .element(serviceRow.getByText("Reconnects after sign-in", { exact: true }))
+    .toBeVisible();
 
   const pending = expired.pendingSelections![0]!;
   await expect.element(serviceRow.getByText("Paused host", { exact: true })).toBeVisible();

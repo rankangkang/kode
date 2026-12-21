@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ConnectInstanceView, ConnectPendingSelection } from "@t3tools/client-runtime/connect";
+import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import {
   deriveConnectRecoveryState,
   type ConnectReauthRecoveryInstance,
@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/connect";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -15,9 +15,9 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { connectManagement } from "../../connection/connect";
 import { cn } from "../../lib/cn";
+import { ConnectionStatusDot } from "./ConnectionStatusDot";
 import {
   connectErrorMessage,
   signInConnect,
@@ -64,9 +64,25 @@ export function useConnectRecovery(hasActiveEnvironment: boolean) {
   };
 }
 
+export function connectRecoveryFillsEmptyWorkspace(input: {
+  readonly recovery: ConnectRecoveryState;
+  readonly hasConnections: boolean;
+  readonly hasReadyEnvironment: boolean;
+  readonly hasConnectingEnvironment: boolean;
+  readonly hasThreads?: boolean;
+}): boolean {
+  if (input.hasThreads === true) return false;
+  if (input.hasReadyEnvironment || input.hasConnectingEnvironment) return false;
+  if (input.recovery.status === "reauth-required" || input.recovery.status === "select-host") {
+    return true;
+  }
+  return input.recovery.status === "loading" && !input.hasConnections;
+}
+
 interface RecoveryCopy {
   readonly title: string;
   readonly detail: string;
+  readonly compactDetail: string;
   readonly directSignIn?: {
     readonly instance: ConnectInstanceView;
     readonly summary: ConnectReauthRecoveryInstance;
@@ -93,9 +109,11 @@ function useConnectRecoveryCopy(
       : hosts.length > 0
         ? gt`Sign in to ${{ services: services }} to reconnect to ${{ hosts: hosts }}.`
         : gt`Sign in to ${{ services: services }} to reconnect.`;
+    const compactDetail = hosts.length > 0 ? `${hosts} · ${services}` : services;
     return {
       title: gt`Sign in required`,
       detail,
+      compactDetail,
       ...(single ? { directSignIn: single } : {}),
     };
   }
@@ -103,48 +121,56 @@ function useConnectRecoveryCopy(
     return {
       title: gt`Choose an environment`,
       detail: gt`Choose an online host from your Connect services.`,
+      compactDetail: gt`Choose an online host from your Connect services.`,
     };
   }
   return null;
 }
 
-function RecoveryButtons(props: {
+function RecoveryEmptyActions(props: {
   readonly recovery: ConnectRecoveryState;
   readonly copy: RecoveryCopy;
   readonly activeSignInInstanceId: string | null;
   readonly onSignIn: (instance: ConnectInstanceView) => void;
   readonly onManageConnections: () => void;
-  readonly size?: "default" | "compact";
+  readonly align: "center" | "start";
 }) {
   const gt = useGT();
+  const alignment = props.align === "center" ? "items-center" : "items-start";
   if (props.copy.directSignIn) {
     const instance = props.copy.directSignIn.instance;
     return (
-      <>
-        <Button
-          tone="primary"
-          size={props.size}
-          label={gt`Sign in`}
-          loading={props.activeSignInInstanceId === instance.id}
-          disabled={props.activeSignInInstanceId !== null}
-          onPress={() => props.onSignIn(instance)}
-        />
-        <Button
-          tone="secondary"
-          size={props.size}
-          label={gt`Manage connections`}
-          onPress={props.onManageConnections}
-        />
-      </>
+      <View className={cn("gap-1.5", alignment)}>
+        <View>
+          <Button
+            tone="primary"
+            label={gt`Sign in`}
+            loading={props.activeSignInInstanceId === instance.id}
+            disabled={props.activeSignInInstanceId !== null}
+            onPress={() => props.onSignIn(instance)}
+          />
+        </View>
+        <View>
+          <Button
+            tone="text"
+            size="compact"
+            label={gt`Manage connections`}
+            onPress={props.onManageConnections}
+          />
+        </View>
+      </View>
     );
   }
   return (
-    <Button
-      tone="primary"
-      size={props.size}
-      label={props.recovery.status === "select-host" ? gt`Choose an environment` : gt`Sign in`}
-      onPress={props.onManageConnections}
-    />
+    <View className={alignment}>
+      <View>
+        <Button
+          tone="primary"
+          label={props.recovery.status === "select-host" ? gt`Choose an environment` : gt`Sign in`}
+          onPress={props.onManageConnections}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -157,41 +183,43 @@ interface ConnectRecoveryProps {
 }
 
 export function ConnectRecoveryBanner(props: ConnectRecoveryProps) {
+  const gt = useGT();
   const copy = useConnectRecoveryCopy(props.recovery, props.instances);
   if (!copy || props.recovery.status !== "reauth-required") return null;
+  const directInstance = copy.directSignIn?.instance;
   return (
     <View
       accessibilityRole="alert"
-      className="gap-2.5 rounded-2xl border border-warning-border bg-warning p-3"
+      className="flex-row items-center gap-3 rounded-[20px] border border-border-subtle bg-grouped-card px-3.5 py-2.5"
     >
-      <View className="flex-row items-start gap-2.5">
-        <View className="pt-0.5">
-          <SymbolView
-            name="exclamationmark.triangle"
-            size={17}
-            tintColorClassName="accent-warning-foreground"
-            type="monochrome"
-          />
-        </View>
-        <View className="min-w-0 flex-1 gap-1">
-          <Text textRole="body" className="font-t3-bold text-warning-foreground">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${copy.title}, ${copy.compactDetail}`}
+        accessibilityHint={gt`Manage connections`}
+        className="min-w-0 flex-1 flex-row items-center gap-2.5 active:opacity-70"
+        onPress={props.onManageConnections}
+      >
+        <ConnectionStatusDot state="connecting" pulse={false} size={8} />
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text textRole="body" numberOfLines={1} className="font-t3-semibold text-foreground">
             {copy.title}
           </Text>
-          <Text textRole="footnote" className="leading-normal text-warning-foreground">
-            {copy.detail}
+          <Text textRole="footnote" numberOfLines={1} className="text-foreground-muted">
+            {copy.compactDetail}
           </Text>
         </View>
-      </View>
-      <View className="flex-row flex-wrap gap-2 pl-7">
-        <RecoveryButtons
-          recovery={props.recovery}
-          copy={copy}
-          activeSignInInstanceId={props.activeSignInInstanceId}
-          onSignIn={props.onSignIn}
-          onManageConnections={props.onManageConnections}
-          size="compact"
-        />
-      </View>
+      </Pressable>
+      <Button
+        tone="primary"
+        size="compact"
+        label={gt`Sign in`}
+        loading={directInstance !== undefined && props.activeSignInInstanceId === directInstance.id}
+        disabled={directInstance !== undefined && props.activeSignInInstanceId !== null}
+        onPress={() => {
+          if (directInstance) props.onSignIn(directInstance);
+          else props.onManageConnections();
+        }}
+      />
     </View>
   );
 }
@@ -212,66 +240,52 @@ export function ConnectRecoveryEmptyState(
     );
   }
   if (!copy) return null;
-  return (
-    <EmptyState
-      variant={props.variant}
-      title={copy.title}
-      detail={copy.detail}
-      action={
-        <View
-          className={cn(
-            "flex-row flex-wrap gap-2",
-            props.variant === "card" ? "justify-start" : "justify-center",
-          )}
+  if (props.variant !== "card") {
+    return (
+      <View className="items-center px-8 py-8">
+        <SymbolView
+          name="cloud"
+          size={34}
+          tintColorClassName="accent-icon-subtle"
+          type="hierarchical"
+        />
+        <Text textRole="title" className="mt-3 text-center font-t3-bold text-foreground">
+          {copy.title}
+        </Text>
+        <Text
+          textRole="body"
+          className="mt-2 text-center font-sans leading-normal text-foreground-muted"
         >
-          <RecoveryButtons
+          {copy.detail}
+        </Text>
+        <View className="mt-5">
+          <RecoveryEmptyActions
             recovery={props.recovery}
             copy={copy}
             activeSignInInstanceId={props.activeSignInInstanceId}
             onSignIn={props.onSignIn}
             onManageConnections={props.onManageConnections}
+            align="center"
           />
         </View>
+      </View>
+    );
+  }
+  return (
+    <EmptyState
+      variant="card"
+      title={copy.title}
+      detail={copy.detail}
+      action={
+        <RecoveryEmptyActions
+          recovery={props.recovery}
+          copy={copy}
+          activeSignInInstanceId={props.activeSignInInstanceId}
+          onSignIn={props.onSignIn}
+          onManageConnections={props.onManageConnections}
+          align="start"
+        />
       }
     />
-  );
-}
-
-export function ConnectDormantHostRow(props: {
-  readonly instance: ConnectInstanceView;
-  readonly selection: ConnectPendingSelection;
-  readonly activeSignInInstanceId: string | null;
-  readonly removing?: boolean;
-  readonly onSignIn: (instance: ConnectInstanceView) => void;
-  readonly onRemove: () => void;
-}) {
-  const gt = useGT();
-  const busy = props.activeSignInInstanceId !== null || props.removing === true;
-  return (
-    <View className="bg-grouped-card">
-      <ListRowLayout
-        icon="server.rack"
-        label={props.selection.label}
-        description={gt`Sign in required · ${{ service: props.instance.name }}`}
-      />
-      <View className="flex-row items-center justify-end gap-2 px-4 pb-3">
-        <Button
-          label={gt`Remove`}
-          size="compact"
-          tone="secondary"
-          disabled={busy}
-          loading={props.removing === true}
-          onPress={props.onRemove}
-        />
-        <Button
-          label={gt`Sign in`}
-          size="compact"
-          tone="primary"
-          loading={props.activeSignInInstanceId === props.instance.id}
-          disabled={busy}
-          onPress={() => props.onSignIn(props.instance)}
-        />
-      </View>
-    </View>
   );
 }

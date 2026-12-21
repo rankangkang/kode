@@ -1,4 +1,6 @@
 import { useGT } from "gt-react-native";
+import type { MenuAction } from "@react-native-menu/menu";
+import type { ConnectInstanceView, ConnectPendingSelection } from "@t3tools/client-runtime/connect";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
@@ -9,6 +11,11 @@ import { RefreshControl } from "../../components/ui/RefreshControl";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { ControlPill } from "../../components/ui/ControlPill";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { Menu } from "../../components/ui/Menu";
 import { connectManagement } from "../../connection/connect";
 import * as Dialog from "../../components/ui/Dialog";
 import { SettingsSection } from "./components/SettingsSection";
@@ -16,10 +23,8 @@ import { SettingsRow } from "./components/SettingsRow";
 
 import { SettingsScreen } from "./components/SettingsScreen";
 import { connectErrorMessage, runConnectCommand } from "../cloud/kodeConnectAuth";
-import {
-  ConnectDormantHostRow,
-  useConnectRecoveryActions,
-} from "../connection/ConnectRecoveryBanner";
+import { useConnectRecoveryActions } from "../connection/ConnectRecoveryBanner";
+import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
 import { splitEnvironmentSections } from "../connection/environmentSections";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
@@ -242,5 +247,67 @@ export function SettingsEnvironmentsRouteScreen() {
         </SettingsSection>
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+function ConnectDormantHostRow(props: {
+  readonly instance: ConnectInstanceView;
+  readonly selection: ConnectPendingSelection;
+  readonly activeSignInInstanceId: string | null;
+  readonly removing?: boolean;
+  readonly onSignIn: (instance: ConnectInstanceView) => void;
+  readonly onRemove: () => void;
+}) {
+  const gt = useGT();
+  const busy = props.activeSignInInstanceId !== null || props.removing === true;
+  const actions: MenuAction[] = [
+    {
+      id: "remove",
+      title: gt`Remove`,
+      image: "trash",
+      attributes: { destructive: true },
+    },
+  ];
+  const menuLabel = gt`More actions for ${{ label: props.selection.label }}`;
+  return (
+    <View className="bg-grouped-card">
+      <ListRowLayout
+        icon="server.rack"
+        label={props.selection.label}
+        meta={
+          <View className="flex-row items-center gap-1">
+            <ConnectionStatusDot state="connecting" pulse={false} size={7} />
+            <Text textRole="footnote" numberOfLines={1} className="flex-1 text-foreground-muted">
+              {props.instance.name}
+            </Text>
+          </View>
+        }
+        accessory={
+          <View className="flex-row items-center gap-2">
+            <Button
+              label={gt`Sign in`}
+              size="compact"
+              tone="primary"
+              loading={props.activeSignInInstanceId === props.instance.id}
+              disabled={busy}
+              onPress={() => props.onSignIn(props.instance)}
+            />
+            <Menu
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={menuLabel}
+              title={props.selection.label}
+              actions={actions}
+              onPressAction={({ nativeEvent }) => {
+                if (busy) return;
+                if (nativeEvent.event === "remove") props.onRemove();
+              }}
+            >
+              <ControlPill icon="ellipsis" accessibilityLabel={menuLabel} disabled={busy} />
+            </Menu>
+          </View>
+        }
+      />
+    </View>
   );
 }

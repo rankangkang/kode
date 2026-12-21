@@ -5,7 +5,7 @@ import { deriveConnectRecoveryState } from "@t3tools/client-runtime/state/connec
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, CloudIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
@@ -19,7 +19,14 @@ import { retryClerkLoad, useClerkLoadFailed } from "./clerk/clerkLoadFailure";
 import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
 import { CloudEnvironmentConnectRows } from "./cloud/CloudEnvironmentConnectList";
 import { Button } from "./ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { Spinner } from "./ui/spinner";
 import { toastManager } from "./ui/toast";
@@ -69,6 +76,9 @@ export function HostedEmptyState() {
 
         {recovery.status === "loading" ? null : recovery.status === "reauth-required" ? (
           <Empty className="flex-1">
+            <EmptyMedia variant="icon">
+              <CloudIcon />
+            </EmptyMedia>
             <EmptyHeader>
               <EmptyTitle>
                 <T>Sign in required</T>
@@ -116,13 +126,16 @@ export function HostedEmptyState() {
                   <T>Sign in</T>
                 </Button>
               )}
-              <Button render={<Link to="/connect-services" />} variant="outline" size="sm">
+              <Button render={<Link to="/connect-services" />} variant="ghost-muted" size="sm">
                 <T>Manage Connect services</T>
               </Button>
             </EmptyContent>
           </Empty>
         ) : recovery.status === "select-host" ? (
           <Empty className="flex-1">
+            <EmptyMedia variant="icon">
+              <CloudIcon />
+            </EmptyMedia>
             <EmptyHeader>
               <EmptyTitle>
                 <T>Choose an environment</T>

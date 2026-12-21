@@ -1,22 +1,35 @@
 import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { threadErrorText, visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
-import { T, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
+import { CloudIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { fitThreadToKeyboard } from "../hooks/useSoftwareKeyboardOpen";
 import { isConnectServerBuild } from "../cloud/connectServer";
+import { signInConnect, useConnectSignInPending } from "../cloud/kodeConnectAuth";
+import { connectManagement } from "../connection/connect";
 import { ConnectDraftRecovery } from "./ConnectDraftRecovery";
 import ChatView from "./ChatView";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
+import { Spinner } from "./ui/spinner";
+import { toastManager } from "./ui/toast";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
@@ -247,7 +260,7 @@ export function ThreadRouteView({
       redirect = <Navigate to="/" replace />;
     }
   } else if (renderState === "unreachable") {
-    view = <UnreachableEnvironmentState />;
+    view = <UnreachableEnvironmentState environmentId={serverThreadRef?.environmentId ?? null} />;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (loadFailure !== null) {
@@ -304,7 +317,66 @@ function ThreadLoadFailedState({ error }: { error: string }) {
   );
 }
 
-function UnreachableEnvironmentState() {
+function UnreachableEnvironmentState({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId | null;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const instances = useAtomValue(connectManagement.instances);
+  const pendingReauth =
+    environmentId === null
+      ? null
+      : (instances
+          .flatMap((instance) => {
+            if (!instance.enabled || instance.reauthRequired !== true) return [];
+            const selection = instance.pendingSelections?.find(
+              (candidate) => candidate.environmentId === environmentId,
+            );
+            return selection ? [{ instance, selection }] : [];
+          })
+          .at(0) ?? null);
+  const signInPending = useConnectSignInPending(pendingReauth?.instance.id ?? null);
+  if (pendingReauth) {
+    const signIn = () => {
+      void signInConnect(pendingReauth.instance).catch((error) => {
+        toastManager.add({
+          type: "error",
+          title: gt`Connect sign-in failed`,
+          description:
+            thrownErrorMessage(error, messages) ?? gt`Check the service and sign in again.`,
+        });
+      });
+    };
+    return (
+      <Empty className="flex-1">
+        <EmptyMedia variant="icon">
+          <CloudIcon />
+        </EmptyMedia>
+        <EmptyHeader>
+          <EmptyTitle>
+            <T>Sign in required</T>
+          </EmptyTitle>
+          <EmptyDescription>
+            <T>
+              Sign in to <Var>{pendingReauth.instance.name}</Var> again to reconnect{" "}
+              <Var>{pendingReauth.selection.label}</Var>.
+            </T>
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button size="sm" disabled={signInPending} onClick={signIn}>
+            {signInPending ? <Spinner size="sm" /> : null}
+            <T>Sign in</T>
+          </Button>
+          <Button render={<Link to="/settings/connect" />} variant="ghost-muted" size="sm">
+            <T>Connect services</T>
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  }
   return (
     <Empty className="flex-1">
       <EmptyHeader>

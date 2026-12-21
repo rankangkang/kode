@@ -8,7 +8,11 @@ import { NewThreadButton } from "../../components/NewThreadButton";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ConnectRecoveryEmptyState, useConnectRecovery } from "../connection/ConnectRecoveryBanner";
+import {
+  ConnectRecoveryEmptyState,
+  connectRecoveryFillsEmptyWorkspace,
+  useConnectRecovery,
+} from "../connection/ConnectRecoveryBanner";
 import { useWorkspaceState } from "../../state/workspace";
 import { workspaceUsesColumns, type WorkspaceTab } from "./workspace/workspace-tabs-state";
 
@@ -21,22 +25,24 @@ export function WorkspaceEmptyDetail(props: {
   const gt = useGT();
   const { state: catalogState } = useWorkspaceState();
   const hasConnections = props.hasConnections ?? catalogState.hasConnections;
-  const connectRecovery = useConnectRecovery(hasConnections);
+  const connectRecovery = useConnectRecovery(catalogState.hasReadyEnvironment);
   const pullRequests = props.tab === "pullRequests";
   const issues = props.tab === "issues";
   const settings = props.tab === "settings";
   const canRecoverEnvironment =
     !settings &&
-    !hasConnections &&
     (props.onAddConnection !== undefined || props.tab === undefined || props.tab === "threads");
   const recovery = catalogState.isLoadingConnections
     ? ({ status: "loading" } as const)
     : connectRecovery.recovery;
   const showConnectRecovery =
     canRecoverEnvironment &&
-    (recovery.status === "loading" ||
-      recovery.status === "reauth-required" ||
-      recovery.status === "select-host");
+    connectRecoveryFillsEmptyWorkspace({
+      recovery,
+      hasConnections,
+      hasReadyEnvironment: catalogState.hasReadyEnvironment,
+      hasConnectingEnvironment: catalogState.hasConnectingEnvironment,
+    });
   if (props.tab !== undefined && props.tab !== "settings" && !workspaceUsesColumns(props.tab))
     return <View className="flex-1 bg-screen" />;
   return (

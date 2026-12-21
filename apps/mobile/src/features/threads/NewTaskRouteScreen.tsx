@@ -29,7 +29,11 @@ import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
-import { ConnectRecoveryEmptyState, useConnectRecovery } from "../connection/ConnectRecoveryBanner";
+import {
+  ConnectRecoveryEmptyState,
+  connectRecoveryFillsEmptyWorkspace,
+  useConnectRecovery,
+} from "../connection/ConnectRecoveryBanner";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -178,7 +182,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const [searchText, setSearchText] = useState("");
   const { projectScopes, selectedEnvironmentId, setProject } = useNewTaskFlow();
   const { state: catalogState } = useWorkspaceState();
-  const connectRecovery = useConnectRecovery(catalogState.hasConnections);
+  const connectRecovery = useConnectRecovery(catalogState.hasReadyEnvironment);
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
   const isFocused = useIsFocused();
@@ -228,11 +232,12 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     },
     onManageConnections: connectRecovery.openConnectServices,
   };
-  const showConnectRecoveryEmpty =
-    !catalogState.hasConnections &&
-    (connectRecovery.recovery.status === "loading" ||
-      connectRecovery.recovery.status === "reauth-required" ||
-      connectRecovery.recovery.status === "select-host");
+  const showConnectRecoveryEmpty = connectRecoveryFillsEmptyWorkspace({
+    recovery: connectRecovery.recovery,
+    hasConnections: catalogState.hasConnections,
+    hasReadyEnvironment: catalogState.hasReadyEnvironment,
+    hasConnectingEnvironment: catalogState.hasConnectingEnvironment,
+  });
   const serverConfigs = useServerConfigs();
   const listScopes = pickableProjectGroups(projectScopes).filter(
     (scope) =>
