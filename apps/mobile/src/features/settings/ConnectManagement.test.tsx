@@ -47,6 +47,8 @@ const { harness, Children } = vi.hoisted(() => ({
     prompt: vi.fn(),
     confirm: vi.fn(),
     focused: true,
+    activeSignInInstanceId: null as string | null,
+    signIn: vi.fn(),
   },
 }));
 
@@ -91,6 +93,7 @@ vi.mock("../../connection/connect", async () => {
   return {
     connectManagement: {
       instances: Atom.make(harness.instances),
+      isReady: Atom.make(true),
       managementAvailable: Atom.make(true),
       discover: "discover",
       add: "add",
@@ -100,6 +103,7 @@ vi.mock("../../connection/connect", async () => {
       refresh: "refresh",
       signOut: "signOut",
       remove: "remove",
+      removeSelection: "removeSelection",
     },
   };
 });
@@ -107,7 +111,10 @@ vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
 vi.mock("../cloud/kodeConnectAuth", () => ({
   runConnectCommand: harness.command,
   cancelConnectSignIn: vi.fn(),
-  signInConnect: vi.fn(),
+  signInConnect: harness.signIn,
+  connectErrorMessage: (error: unknown, fallback: string) =>
+    error instanceof Error ? error.message : fallback,
+  useActiveConnectSignInInstanceId: () => harness.activeSignInInstanceId,
   mobileConnectRedirectUri: () => "example://callback",
 }));
 vi.mock("../connection/ConnectionQrScanCard", () => ({
@@ -230,7 +237,11 @@ vi.mock("../../components/ui/Button", () => ({
     disabled?: boolean;
     loading?: boolean;
   }) => (
-    <button disabled={disabled || loading} onClick={onPress}>
+    <button
+      disabled={disabled || loading}
+      data-loading={loading ? "true" : undefined}
+      onClick={onPress}
+    >
       {label}
     </button>
   ),
@@ -272,6 +283,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   harness.command.mockReset();
   harness.focused = true;
+  harness.activeSignInInstanceId = null;
 });
 
 it("opens the dedicated add-service page from the service list", async () => {
@@ -479,6 +491,64 @@ it("keeps official accounts out of the Kode Connect welcome path", async () => {
     expect(screen.container.textContent).toContain("Add private service");
     screen.render(<ConnectManagement />);
     expect(screen.container.textContent).toContain("Official account");
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("shows reauth-required services with dormant hosts and shared sign-in state", async () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    const instance = screen.registry.get(instances)[0]!;
+    const reauthInstance: ConnectInstanceView = {
+      ...instance,
+      account: undefined,
+      reauthRequired: true,
+      reauthAccount: {
+        subject: "user-1",
+        issuer: "https://connect.example.test",
+      },
+      environments: [],
+      pendingSelections: [
+        {
+          environmentId: EnvironmentId.make("host-1"),
+          label: "First host",
+          enabled: true,
+          source: {
+            instanceId: instance.id,
+            serviceId: instance.serviceId,
+            serviceKeyId: "service-key",
+            issuer: "https://connect.example.test",
+            subject: "user-1",
+            bindingId: "binding-1",
+            hostKeyId: "host-key",
+            proofKeyThumbprint: "proof-key",
+          },
+        },
+      ],
+    };
+    await act(async () => screen.registry.set(instances, [reauthInstance]));
+
+    expect(screen.container.textContent).toContain("Sign in required · user-1");
+    expect(screen.container.textContent).toContain("First host");
+    await screen.click("Sign in");
+    expect(harness.signIn).toHaveBeenCalledWith(reauthInstance);
+
+    harness.activeSignInInstanceId = reauthInstance.id;
+    screen.render(<ConnectManagement />);
+    const signIn = [...screen.container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Sign in",
+    );
+    expect(signIn?.disabled).toBe(true);
+    expect(signIn?.getAttribute("data-loading")).toBe("true");
+
+    harness.activeSignInInstanceId = null;
+    harness.command.mockClear();
+    await screen.click("Sign out");
+    expect(harness.command).toHaveBeenCalledWith("signOut", reauthInstance.id);
   } finally {
     screen.dispose();
   }

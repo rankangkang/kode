@@ -1305,7 +1305,10 @@ export const make = Effect.gen(function* () {
   /** Callers hold its lease lock. */
   const removeLocked = Effect.fn("EnvironmentRegistry.removeLocked")(function* (
     environmentId: EnvironmentId,
-    preserveOwnedData = false,
+    options?: {
+      readonly preserveOwnedData?: boolean;
+      readonly preserveSelection?: boolean;
+    },
   ) {
     if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
       return yield* new PlatformEnvironmentRemovalError({
@@ -1323,10 +1326,13 @@ export const make = Effect.gen(function* () {
         return next;
       });
       const target = entry.target;
-      yield* saveConnect("remove-connection", (document) => ({
-        ...document,
-        selections: document.selections.filter((selection) => !matchesSelection(selection, target)),
-      }));
+      if (options?.preserveSelection !== true)
+        yield* saveConnect("remove-connection", (document) => ({
+          ...document,
+          selections: document.selections.filter(
+            (selection) => !matchesSelection(selection, target),
+          ),
+        }));
       return;
     }
 
@@ -1360,7 +1366,7 @@ export const make = Effect.gen(function* () {
             }),
           ),
         ),
-        preserveOwnedData ? Effect.void : ownedDataCleanup.clear(environmentId),
+        options?.preserveOwnedData === true ? Effect.void : ownedDataCleanup.clear(environmentId),
       ],
       { concurrency: "unbounded", discard: true },
     );
@@ -1389,6 +1395,8 @@ export const make = Effect.gen(function* () {
             (yield* kodeConnect.value.isCurrent(expectedManagedTarget))
           )
             return;
+          yield* removeLocked(environmentId, { preserveSelection: true });
+          return;
         }
         yield* removeLocked(environmentId);
       }),
@@ -1523,7 +1531,9 @@ export const make = Effect.gen(function* () {
         if (route === undefined) return;
         const remaining = routesAfterRemoving(routes, routeId);
         if (remaining.length === 0)
-          return yield* removeLocked(environmentId, options?.preserveOwnedData);
+          return yield* removeLocked(environmentId, {
+            preserveOwnedData: options?.preserveOwnedData === true,
+          });
         yield* replaceRoutesLocked(entry, remaining, true);
         const profile = Option.getOrNull(route.profile);
         if (profile !== null && isSshConnectionProfile(profile)) {

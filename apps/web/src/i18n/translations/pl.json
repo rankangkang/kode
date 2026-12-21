@@ -8027,6 +8027,7 @@
   "bc8c52fd255ea8d0": "Commit na nowej gałęzi",
   "2d786f6466f42ba1": "Przerwij",
   "809d74fd98dd8b0f": "Checkoutnij gałąź funkcjonalności i kontynuuj",
+  "43274f66d0d39c3b": "Logowanie do Connect nie powiodło się",
   "a9c009ddc444e832": "Zamknij",
   "6df5a5badc04a75a": "Ten komputer jest wyłączony",
   "ae659281075cedc6": "Brak podłączonego komputera",
@@ -17801,6 +17802,8 @@
   "318e47cb88f2b022": "Klienci na tym komputerze",
   "4e8cd5d0917d4178": "to urządzenie",
   "3285a72e3c54dfb1": "Nieznane urządzenie",
+  "4b400791c90f0800": ["Nie udało się usunąć ", ["host"]],
+  "c243c9572dc5071e": ["Wymagane logowanie · ", ["service"]],
   "b09a0f4fc8e2dfd5": "Nie udało się zaktualizować ekspozycji sieciowej.",
   "423906ca882e2e7a": "Nie udało się zaktualizować dostępu do sieci",
   "b676c03278242d7b": "Nie udało się skonfigurować Tailscale HTTPS.",
@@ -25315,6 +25318,9 @@
   "d18b147cb51c2ef0": "More commit actions",
   "f22b8a1ad592d93e": "Twoi agenci działają na Twoim komputerze. Najpierw uruchom Kode tam.",
   "dfacd8ef02f9b18e": "Zarządzaj usługami Connect",
+  "a228171cd4982718": "Wybierz środowisko",
+  "955e3074c601869f": "Wybierz hosta ze swojego zalogowanego konta Connect.",
+  "bfd92c40f73dac77": "Wybierz środowisko",
   "ff66e853f3e8766f": [
     "Pomiń instalację, jeśli masz już ",
     {
@@ -25697,12 +25703,37 @@
   "e403343a6973db4b": "Połącz się z komputerami służbowymi przez prywatną usługę swojej organizacji.",
   "f159833c745c41d1": "Żądanie usługi Connect nie powiodło się",
   "c569f3686f09493b": "Sprawdź usługę i zaloguj się ponownie.",
+  "8bd309fc6f7d4f9e": "Wymagane logowanie",
+  "7069a98890d5d20a": [
+    "Zaloguj się ponownie do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", aby ponownie połączyć",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "0e35b1d6ed6bb8d1": [
+    "Zaloguj się ponownie do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "95b454b9a70ff6eb": "Zaloguj się ponownie, aby przywrócić połączenie z usługami Connect.",
   "e20243336eb6238c": "Sprawdź adres usługi, sieć i zarejestrowanego klienta OAuth.",
   "a59e451b41017f2b": "Kontynuuj tylko wtedy, gdy te dane pasują do usługi, której chcesz zaufać.",
   "81b2df1da7cb00d0": "Wklej adres lub odwołanie z zaufanej usługi Connect. Przed zalogowaniem zweryfikuj jej tożsamość. Odwołanie do hosta wyszukuje tylko środowiska, do których masz już dostęp.",
   "1c80b24703decff4": "URI przekierowania",
   "0925167a3f931cf6": "Mój Connect",
   "8df57b2f005b8408": "Oczekiwanie na logowanie",
+  "7a5f67f0a5d21dab": "Wymagane logowanie",
   "6ac112d1fd762a45": "Wylogowano",
   "cc90c83fc96a6415": "Odświeżanie",
   "72f938f9d7e26b1d": "Zaloguj się do T3 Connect w aplikacji komputerowej lub mobilnej.",

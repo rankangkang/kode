@@ -14,6 +14,7 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import type { ThreadSelectionState } from "@t3tools/client-runtime/state/thread-selection";
@@ -50,6 +51,11 @@ import {
 } from "../../lib/layout";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
+import {
+  ConnectRecoveryBanner,
+  ConnectRecoveryEmptyState,
+  useConnectRecovery,
+} from "../connection/ConnectRecoveryBanner";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
@@ -259,6 +265,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
   const m = useMessages();
+  const connectRecovery = useConnectRecovery(props.catalogState.hasConnections);
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
@@ -916,6 +923,23 @@ export function HomeScreen(props: HomeScreenProps) {
     props.projects.length,
     m,
   );
+  const connectRecoveryProps = {
+    recovery: connectRecovery.recovery,
+    instances: connectRecovery.instances,
+    activeSignInInstanceId: connectRecovery.activeSignInInstanceId,
+    onSignIn: (instance: ConnectInstanceView) => {
+      void connectRecovery.signIn(instance);
+    },
+    onManageConnections: connectRecovery.openConnectServices,
+  };
+  const showConnectRecoveryEmpty =
+    !props.catalogState.hasConnections &&
+    (connectRecovery.recovery.status === "loading" ||
+      connectRecovery.recovery.status === "reauth-required" ||
+      connectRecovery.recovery.status === "select-host");
+  const showConnectRecoveryBanner =
+    connectRecovery.recovery.status === "reauth-required" &&
+    (hasAnyThreads || props.catalogState.hasConnections);
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -943,29 +967,40 @@ export function HomeScreen(props: HomeScreenProps) {
             }}
           >
             <View className="w-full max-w-[430px]">
-              <EmptyState
-                title={emptyState.title}
-                detail={emptyState.detail}
-                actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
-                onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
-                action={
-                  Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                    <FloatingActionButton
-                      label={gt`Add environment`}
-                      icon="plus"
-                      variant="extended"
-                      tone="primary"
-                      onPress={props.onAddConnection}
-                    />
-                  ) : undefined
-                }
-                variant="plain"
-              />
-              {emptyState.loading ? (
-                <View className="mt-4 items-center">
-                  <AppActivityIndicator colorClassName="accent-icon-muted" />
+              {showConnectRecoveryBanner ? (
+                <View className="mb-3">
+                  <ConnectRecoveryBanner {...connectRecoveryProps} />
                 </View>
               ) : null}
+              {showConnectRecoveryEmpty ? (
+                <ConnectRecoveryEmptyState {...connectRecoveryProps} variant="plain" />
+              ) : (
+                <>
+                  <EmptyState
+                    title={emptyState.title}
+                    detail={emptyState.detail}
+                    actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
+                    onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
+                    action={
+                      Platform.OS === "android" && emptyState.showsAddEnvironment ? (
+                        <FloatingActionButton
+                          label={gt`Add environment`}
+                          icon="plus"
+                          variant="extended"
+                          tone="primary"
+                          onPress={props.onAddConnection}
+                        />
+                      ) : undefined
+                    }
+                    variant="plain"
+                  />
+                  {emptyState.loading ? (
+                    <View className="mt-4 items-center">
+                      <AppActivityIndicator colorClassName="accent-icon-muted" />
+                    </View>
+                  ) : null}
+                </>
+              )}
             </View>
           </View>
         </ScreenContent>
@@ -978,6 +1013,11 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const listHeader = (
     <>
+      {showConnectRecoveryBanner ? (
+        <View className="pb-2">
+          <ConnectRecoveryBanner {...connectRecoveryProps} />
+        </View>
+      ) : null}
       {topSpacer}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
@@ -1056,6 +1096,11 @@ export function HomeScreen(props: HomeScreenProps) {
             className="flex-1 items-center justify-center px-4"
             style={{ paddingBottom: insets.bottom }}
           >
+            {showConnectRecoveryBanner ? (
+              <View className="mb-3 w-full max-w-[430px]">
+                <ConnectRecoveryBanner {...connectRecoveryProps} />
+              </View>
+            ) : null}
             {listEmpty}
           </View>
         </ScreenContent>

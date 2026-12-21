@@ -43,6 +43,13 @@ export const StoredConnectAccount = Schema.Struct({
 });
 export type StoredConnectAccount = typeof StoredConnectAccount.Type;
 
+export const StoredConnectReauthAccount = Schema.Struct({
+  ...KodeConnectOwner.fields,
+  keyId: ConnectProofKeyId,
+  proofKeyThumbprint: Schema.String,
+});
+export type StoredConnectReauthAccount = typeof StoredConnectReauthAccount.Type;
+
 export const StoredConnectInstance = Schema.Struct({
   instanceId: Schema.String.check(Schema.isMinLength(1)),
   name: Schema.String.check(Schema.isMinLength(1)),
@@ -50,6 +57,7 @@ export const StoredConnectInstance = Schema.Struct({
   platform: ConnectPlatform,
   enabled: Schema.Boolean,
   account: Schema.optionalKey(StoredConnectAccount),
+  reauthAccount: Schema.optionalKey(StoredConnectReauthAccount),
   rememberedKeyId: Schema.optionalKey(ConnectProofKeyId),
 });
 export type StoredConnectInstance = typeof StoredConnectInstance.Type;
@@ -77,7 +85,7 @@ export const PendingConnectLogin = Schema.Struct({
 export type PendingConnectLogin = typeof PendingConnectLogin.Type;
 
 export const ConnectCatalogDocument = Schema.Struct({
-  schemaVersion: Schema.Literal(2),
+  schemaVersion: Schema.Literal(3),
   connections: ConnectionCatalogDocument,
   official: Schema.Struct({ serviceId: Schema.NullOr(Schema.String), enabled: Schema.Boolean }),
   reconnectT3EnvironmentIds: Schema.Array(EnvironmentId),
@@ -89,9 +97,17 @@ export const ConnectCatalogDocument = Schema.Struct({
 });
 export type ConnectCatalogDocument = typeof ConnectCatalogDocument.Type;
 
+const ConnectCatalogDocumentV2 = Schema.Struct({
+  ...ConnectCatalogDocument.fields,
+  schemaVersion: Schema.Literal(2),
+});
+
 const codec = Schema.fromJsonString(ConnectCatalogDocument);
+const storedCodec = Schema.fromJsonString(
+  Schema.Union([ConnectCatalogDocument, ConnectCatalogDocumentV2]),
+);
 const legacyCodec = Schema.fromJsonString(ConnectionCatalogDocument);
-const decodeCatalog = Schema.decodeEffect(codec);
+const decodeStoredCatalog = Schema.decodeEffect(storedCodec);
 const encodeCatalog = Schema.encodeEffect(codec);
 const decodeLegacy = Schema.decodeEffect(legacyCodec);
 
@@ -102,16 +118,23 @@ export function catalogStorageError(detail: string) {
 }
 
 export function ownsConnectSource(instance: StoredConnectInstance, source: KodeConnectSource) {
+  const owner = instance.account ?? instance.reauthAccount;
   return (
     instance.instanceId === source.instanceId &&
     instance.enabled &&
     instance.discovery.serviceId === source.serviceId &&
     instance.discovery.signingIdentity.keyId === source.serviceKeyId &&
-    instance.account?.issuer === source.issuer &&
-    instance.account.subject === source.subject &&
-    instance.account.proofKeyThumbprint === source.proofKeyThumbprint
+    owner?.issuer === source.issuer &&
+    owner.subject === source.subject &&
+    owner.proofKeyThumbprint === source.proofKeyThumbprint
   );
 }
+
+const ownedKeyIds = (instance: StoredConnectInstance) => [
+  ...(instance.account ? [instance.account.keyId] : []),
+  ...(instance.reauthAccount ? [instance.reauthAccount.keyId] : []),
+  ...(instance.rememberedKeyId ? [instance.rememberedKeyId] : []),
+];
 
 function validDocument(document: ConnectCatalogDocument): boolean {
   const { instances, selections, hostPins, connections } = document;
@@ -120,31 +143,23 @@ function validDocument(document: ConnectCatalogDocument): boolean {
     unique(instances.map((value) => value.instanceId)) &&
     unique(pending.map((value) => value.instanceId)) &&
     unique(pending.map((value) => value.state)) &&
-    instances.every(
-      (instance) =>
-        !instance.rememberedKeyId ||
-        (!instance.account &&
-          instance.enabled &&
-          !pending.some(
-            (login) =>
-              login.keyId === instance.rememberedKeyId && login.instanceId !== instance.instanceId,
-          ) &&
-          !instances.some(
-            (other) =>
-              other.account?.keyId === instance.rememberedKeyId ||
-              (other.instanceId !== instance.instanceId &&
-                other.rememberedKeyId === instance.rememberedKeyId),
-          )),
+    unique(instances.flatMap(ownedKeyIds)) &&
+    unique(pending.map((value) => value.keyId)) &&
+    pending.every((login) =>
+      instances.every((instance) =>
+        instance.instanceId === login.instanceId
+          ? instance.account?.keyId !== login.keyId
+          : !ownedKeyIds(instance).includes(login.keyId),
+      ),
     ) &&
-    unique([
-      ...pending.map((value) => value.keyId),
-      ...instances.flatMap((value) => (value.account ? [value.account.keyId] : [])),
-    ]) &&
     pending.every((login) =>
       instances.some((instance) => instance.instanceId === login.instanceId && instance.enabled),
     ) &&
     unique(
-      instances.flatMap((value) => (value.account ? [value.account.proofKeyThumbprint] : [])),
+      instances.flatMap((value) => {
+        const owner = value.account ?? value.reauthAccount;
+        return owner ? [owner.proofKeyThumbprint] : [];
+      }),
     ) &&
     instances.every((instance) => {
       const version = selectKodeConnectVersion(
@@ -152,11 +167,19 @@ function validDocument(document: ConnectCatalogDocument): boolean {
         instance.discovery.serviceId,
         instance.platform,
       );
+      const owners =
+        (instance.account ? 1 : 0) +
+        (instance.reauthAccount ? 1 : 0) +
+        (instance.rememberedKeyId ? 1 : 0);
       return (
         instance.instanceId !== "t3" &&
         version !== undefined &&
+        owners <= 1 &&
         (!instance.account ||
-          (instance.enabled && instance.account.issuer === version.authentication.issuer))
+          (instance.enabled && instance.account.issuer === version.authentication.issuer)) &&
+        (!instance.reauthAccount ||
+          (instance.enabled && instance.reauthAccount.issuer === version.authentication.issuer)) &&
+        (!instance.rememberedKeyId || instance.enabled)
       );
     }) &&
     unique(hostPins.map((value) => value.environmentId)) &&
@@ -175,7 +198,10 @@ function validDocument(document: ConnectCatalogDocument): boolean {
 }
 
 export const decodeConnectCatalog = (raw: string) =>
-  decodeCatalog(raw).pipe(
+  decodeStoredCatalog(raw).pipe(
+    Effect.map((document): ConnectCatalogDocument =>
+      document.schemaVersion === 2 ? { ...document, schemaVersion: 3 } : document,
+    ),
     Effect.mapError(() =>
       catalogStorageError(
         "The saved Connect catalog is invalid or from an unsupported version. It has not been changed.",
@@ -301,7 +327,7 @@ function migrateConnectCatalog(
 ): ConnectCatalogDocument {
   const { connections, reconnect, t3Ids } = confirmedOfficialConnections(legacy, relayUrl, true);
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     connections,
     official: { serviceId: relayUrl, enabled: true },
     reconnectT3EnvironmentIds: reconnect,
@@ -337,13 +363,59 @@ export function updateLegacyConnections(
 ): ConnectCatalogDocument {
   const old = selectedSources(document.connections);
   const next = selectedSources(connections);
+  const explicitTargetKey = (
+    target: ConnectionCatalogDocument["targets"][number],
+    catalog: ConnectionCatalogDocument,
+  ) => {
+    if (authorizationKey(target, catalog) === "t3") return undefined;
+    if (target._tag === "SshConnectionTarget") return `${target._tag}:${target.connectionId}`;
+    if (target._tag === "BearerConnectionTarget") {
+      const profile = catalog.profiles.find((value) => value.connectionId === target.connectionId);
+      if (profile?._tag === "BearerConnectionProfile" && profile.learned === true) return undefined;
+      return `${target._tag}:${target.connectionId}`;
+    }
+    return undefined;
+  };
+  const explicitTargets = (catalog: ConnectionCatalogDocument) => {
+    const byEnvironment = new Map<EnvironmentId, Set<string>>();
+    for (const target of catalog.targets) {
+      const key = explicitTargetKey(target, catalog);
+      if (key === undefined) continue;
+      const keys = byEnvironment.get(target.environmentId) ?? new Set<string>();
+      keys.add(key);
+      byEnvironment.set(target.environmentId, keys);
+    }
+    return byEnvironment;
+  };
+  const previousExplicitTargets = explicitTargets(document.connections);
+  const explicitEnvironmentIds = new Set<EnvironmentId>(
+    connections.targets.flatMap((target) => {
+      const key = explicitTargetKey(target, connections);
+      return key !== undefined && !previousExplicitTargets.get(target.environmentId)?.has(key)
+        ? [target.environmentId]
+        : [];
+    }),
+  );
   const isolated = new Set(document.isolatedEnvironmentIds);
   for (const [id, source] of old) if (source !== next.get(id)) isolated.add(id);
   for (const target of connections.targets)
     if (authorizationKey(target, connections) === "t3") isolated.add(target.environmentId);
+  const selections =
+    explicitEnvironmentIds.size === 0
+      ? document.selections
+      : document.selections.filter((selection) => {
+          if (!explicitEnvironmentIds.has(selection.environmentId)) return true;
+          const instance = document.instances.find(
+            (value) => value.instanceId === selection.source.instanceId,
+          );
+          return (
+            instance?.reauthAccount === undefined || !ownsConnectSource(instance, selection.source)
+          );
+        });
   return {
     ...document,
     connections,
+    selections,
     isolatedEnvironmentIds: [...isolated],
     reconnectT3EnvironmentIds: document.reconnectT3EnvironmentIds.filter(
       (id) =>

@@ -22,12 +22,14 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
+import { ConnectRecoveryEmptyState, useConnectRecovery } from "../connection/ConnectRecoveryBanner";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -176,6 +178,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const [searchText, setSearchText] = useState("");
   const { projectScopes, selectedEnvironmentId, setProject } = useNewTaskFlow();
   const { state: catalogState } = useWorkspaceState();
+  const connectRecovery = useConnectRecovery(catalogState.hasConnections);
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
   const isFocused = useIsFocused();
@@ -210,7 +213,26 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
             )}`
     : null;
   const screenTitle = incomingShare ? gt`Start a task` : gt`Choose project`;
-  const projectEmptyState = deriveProjectEmptyState(catalogState, m);
+  const projectEmptyState = deriveProjectEmptyState(
+    !catalogState.hasConnections && connectRecovery.recovery.status === "loading"
+      ? { ...catalogState, isLoadingConnections: true }
+      : catalogState,
+    m,
+  );
+  const connectRecoveryProps = {
+    recovery: connectRecovery.recovery,
+    instances: connectRecovery.instances,
+    activeSignInInstanceId: connectRecovery.activeSignInInstanceId,
+    onSignIn: (instance: ConnectInstanceView) => {
+      void connectRecovery.signIn(instance);
+    },
+    onManageConnections: connectRecovery.openConnectServices,
+  };
+  const showConnectRecoveryEmpty =
+    !catalogState.hasConnections &&
+    (connectRecovery.recovery.status === "loading" ||
+      connectRecovery.recovery.status === "reauth-required" ||
+      connectRecovery.recovery.status === "select-host");
   const serverConfigs = useServerConfigs();
   const listScopes = pickableProjectGroups(projectScopes).filter(
     (scope) =>
@@ -452,7 +474,12 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               </View>
             )
           ) : null}
-          {listScopes.length === 0 ? (
+          {listScopes.length === 0 && showConnectRecoveryEmpty ? (
+            <ConnectRecoveryEmptyState
+              {...connectRecoveryProps}
+              variant={Platform.OS === "android" ? "plain" : "card"}
+            />
+          ) : listScopes.length === 0 ? (
             <View
               collapsable={false}
               className={cn(
@@ -469,7 +496,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               <Text className="text-center text-sm leading-normal text-foreground-muted">
                 {projectEmptyState.detail}
               </Text>
-              {Platform.OS === "android" ? (
+              {projectEmptyState.loading ? null : Platform.OS === "android" ? (
                 <>
                   <View>
                     <Button

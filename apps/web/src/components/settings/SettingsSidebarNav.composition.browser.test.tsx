@@ -1,7 +1,12 @@
+import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
+import type { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
+import { connectManagement } from "../../connection/connect";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { SidebarProvider } from "../ui/sidebar";
+import { SettingsBreadcrumb } from "./SettingsBreadcrumb";
 import { SettingsSidebarNav } from "./SettingsSidebarNav";
 import { type SettingsSearchItem } from "./settingsSearch";
 
@@ -20,6 +25,71 @@ vi.mock("./useAvailableSettingsSearchItems", () => ({
   useHasMcpGatewayEnvironment: () => false,
 }));
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
+vi.mock(import("../../connection/connect"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...(await original()),
+    connectManagement: {
+      ...(await original()).connectManagement,
+      instances: Atom.make<ReadonlyArray<ConnectInstanceView>>([]),
+    },
+  };
+});
+
+it("shows Connect services as a flat nav item with a reauthentication warning", async () => {
+  const expired: ConnectInstanceView = {
+    id: "expired",
+    name: "Expired service",
+    providerId: "kode-connect",
+    serviceId: "https://expired.example.test",
+    enabled: true,
+    reauthRequired: true,
+    reauthAccount: {
+      subject: "expired-owner",
+      issuer: "https://expired.example.test",
+    },
+    environments: [],
+    listed: false,
+    refreshing: false,
+  };
+  appAtomRegistry.set(
+    connectManagement.instances as Atom.Writable<ReadonlyArray<ConnectInstanceView>>,
+    [expired],
+  );
+  try {
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <SidebarProvider defaultOpen>
+          <SettingsSidebarNav pathname="/settings/connect" />
+          <SettingsBreadcrumb pathname="/settings/connect" />
+        </SidebarProvider>
+      </AppAtomRegistryProvider>,
+      { router: "/settings/connect" },
+    );
+    const connectServices = page.getByRole("button", {
+      name: "Connect services",
+      exact: true,
+    });
+    await expect.element(connectServices).toHaveAttribute("aria-current", "page");
+    await expect.element(connectServices).toHaveAttribute("aria-description", "Sign in required");
+    expect(connectServices.element().closest("li")?.querySelector(".bg-warning")).not.toBeNull();
+    expect(
+      page
+        .getByRole("button", { name: "Sharing & access", exact: true })
+        .element()
+        .getAttribute("aria-current"),
+    ).toBeNull();
+
+    const breadcrumb = page.getByRole("navigation", { name: "Settings breadcrumb" });
+    await expect.element(breadcrumb.getByText("Connect services", { exact: true })).toBeVisible();
+    expect(breadcrumb.getByRole("link", { name: "Sharing & access" }).query()).toBeNull();
+  } finally {
+    appAtomRegistry.set(
+      connectManagement.instances as Atom.Writable<ReadonlyArray<ConnectInstanceView>>,
+      [],
+    );
+  }
+});
 
 it("ignores composing keys in the search", async () => {
   setup();

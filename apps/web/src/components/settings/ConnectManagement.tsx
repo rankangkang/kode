@@ -27,6 +27,7 @@ import {
   runConnectCommand,
   signInBrowserConnect,
   signInConnect,
+  useConnectSignInPending,
 } from "../../cloud/kodeConnectAuth";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
@@ -508,6 +509,7 @@ function ConnectInstanceRow({
   const renameId = useId();
   const [busyCount, setBusyCount] = useState(0);
   const busy = busyCount > 0;
+  const signInPending = useConnectSignInPending(instance.id);
   const [name, setName] = useState(instance.name);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -529,6 +531,14 @@ function ConnectInstanceRow({
   const environments = environmentId
     ? instance.environments.filter((record) => record.environmentId === environmentId)
     : instance.environments;
+  const pendingSelections =
+    instance.reauthRequired === true
+      ? (instance.pendingSelections ?? []).filter(
+          (selection) =>
+            selection.enabled &&
+            (environmentId === undefined || selection.environmentId === environmentId),
+        )
+      : [];
   const emptyDirectory =
     !official &&
     !environmentId &&
@@ -538,19 +548,23 @@ function ConnectInstanceRow({
     !instance.refreshing &&
     !instance.error &&
     environments.length === 0;
+  const accountSubject = instance.account?.subject ?? instance.reauthAccount?.subject;
+  const issuer = instance.issuer ?? instance.reauthAccount?.issuer;
   const status = !instance.enabled
     ? { text: gt`Disabled`, dot: "bg-muted-foreground/40" }
     : instance.loginPending
       ? { text: gt`Sign-in pending`, dot: "bg-warning" }
-      : instance.error
-        ? { text: gt`Connection failed`, dot: "bg-destructive" }
-        : !instance.account
-          ? { text: gt`Signed out`, dot: "bg-muted-foreground/40" }
-          : instance.refreshing
-            ? { text: gt`Refreshing`, dot: "bg-warning" }
-            : instance.listed
-              ? { text: gt`Signed in`, dot: "bg-success" }
-              : { text: gt`Connecting`, dot: "bg-warning" };
+      : instance.reauthRequired === true
+        ? { text: gt`Sign in required`, dot: "bg-warning" }
+        : instance.error
+          ? { text: gt`Connection failed`, dot: "bg-destructive" }
+          : !instance.account
+            ? { text: gt`Signed out`, dot: "bg-muted-foreground/40" }
+            : instance.refreshing
+              ? { text: gt`Refreshing`, dot: "bg-warning" }
+              : instance.listed
+                ? { text: gt`Signed in`, dot: "bg-success" }
+                : { text: gt`Connecting`, dot: "bg-warning" };
 
   if (official && !hasCloudPublicConfig() && !instance.account) {
     return (
@@ -588,7 +602,7 @@ function ConnectInstanceRow({
             <ConnectionStatusDot dotClassName={status.dot} />
             <span className="truncate">
               {status.text}
-              {!official && instance.account ? ` · ${instance.account.subject}` : ""}
+              {!official && accountSubject ? ` · ${accountSubject}` : ""}
             </span>
           </div>
         }
@@ -610,8 +624,14 @@ function ConnectInstanceRow({
           >
             <T>Cancel sign-in</T>
           </Button>
-        ) : instance.enabled && (!instance.account || instance.error) ? (
-          <Button size="xs" disabled={busy} onClick={() => void run(() => signInConnect(instance))}>
+        ) : instance.enabled &&
+          (instance.reauthRequired === true || !instance.account || instance.error) ? (
+          <Button
+            size="xs"
+            disabled={busy || signInPending}
+            onClick={() => void run(() => signInConnect(instance))}
+          >
+            {signInPending ? <Spinner size="xs" /> : null}
             <T>Sign in</T>
           </Button>
         ) : null}
@@ -661,24 +681,24 @@ function ConnectInstanceRow({
                   <T>Rename…</T>
                 </MenuItem>
                 {instance.account ? (
-                  <>
-                    <MenuItem
-                      onClick={() =>
-                        void run(() => runConnectCommand(connectManagement.refresh, instance.id))
-                      }
-                    >
-                      <RefreshCwIcon />
-                      <T>Refresh</T>
-                    </MenuItem>
-                    <MenuItem
-                      onClick={() =>
-                        void run(() => runConnectCommand(connectManagement.signOut, instance.id))
-                      }
-                    >
-                      <LogOutIcon />
-                      <T>Sign out</T>
-                    </MenuItem>
-                  </>
+                  <MenuItem
+                    onClick={() =>
+                      void run(() => runConnectCommand(connectManagement.refresh, instance.id))
+                    }
+                  >
+                    <RefreshCwIcon />
+                    <T>Refresh</T>
+                  </MenuItem>
+                ) : null}
+                {instance.account || instance.reauthAccount || instance.reauthRequired ? (
+                  <MenuItem
+                    onClick={() =>
+                      void run(() => runConnectCommand(connectManagement.signOut, instance.id))
+                    }
+                  >
+                    <LogOutIcon />
+                    <T>Sign out</T>
+                  </MenuItem>
                 ) : null}
                 <MenuSeparator />
                 <MenuItem variant="destructive" onClick={() => setRemoving(true)}>
@@ -710,7 +730,7 @@ function ConnectInstanceRow({
         (emptyDirectory && instance.scopes?.includes("environments:connect"))) ? (
         <ConnectSetupLinks links={setupLinks} />
       ) : null}
-      {!official && environments.length > 0 ? (
+      {!official && (environments.length > 0 || pendingSelections.length > 0) ? (
         <div className="mx-3 border-t sm:mx-4 sm:ms-11">
           {environments.map((record) => {
             const availability =
@@ -795,6 +815,38 @@ function ConnectInstanceRow({
               </EnvironmentRow>
             );
           })}
+          {pendingSelections.map((selection) => (
+            <EnvironmentRow
+              key={`pending:${selection.environmentId}:${selection.source.hostKeyId}`}
+              kind="server"
+              label={selection.label}
+              className="px-0 sm:px-0"
+              subtitle={
+                <span className="flex items-center gap-1">
+                  <ConnectionStatusDot dotClassName="bg-warning" />
+                  <span className="truncate">
+                    <T>Sign in required</T>
+                  </span>
+                </span>
+              }
+            >
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void run(() =>
+                    runConnectCommand(connectManagement.removeSelection, {
+                      environmentId: selection.environmentId,
+                      source: selection.source,
+                    }),
+                  )
+                }
+              >
+                <T>Remove</T>
+              </Button>
+            </EnvironmentRow>
+          ))}
         </div>
       ) : null}
       <Dialog open={details} onOpenChange={setDetails}>
@@ -809,12 +861,8 @@ function ConnectInstanceRow({
             <dl className="space-y-3">
               <DetailField label={gt`Service address`} value={instance.serviceId} />
               <DetailField label={gt`Status`} value={status.text} />
-              {instance.account ? (
-                <DetailField label={gt`Account`} value={instance.account.subject} />
-              ) : null}
-              {!official && instance.issuer ? (
-                <DetailField label={gt`Issuer`} value={instance.issuer} />
-              ) : null}
+              {accountSubject ? <DetailField label={gt`Account`} value={accountSubject} /> : null}
+              {!official && issuer ? <DetailField label={gt`Issuer`} value={issuer} /> : null}
               {!official && instance.signingKeyId ? (
                 <DetailField label={gt`Signing key`} value={instance.signingKeyId} />
               ) : null}

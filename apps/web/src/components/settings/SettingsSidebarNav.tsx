@@ -43,6 +43,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages, part, plural } from "gt-react";
 
+import { connectManagement } from "../../connection/connect";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
@@ -134,7 +135,6 @@ const SETTINGS_SECTION_ICONS: Readonly<
 
 // Detail pages without a nav entry highlight the page that links to them.
 const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
-  "/settings/connect": "/settings/access",
   "/settings/diagnostics": "/settings/maintenance",
   "/settings/open-source-licenses": "/settings/about",
 };
@@ -165,6 +165,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
+  const connectReauthRequired = useAtomValue(connectManagement.instances).some(
+    (instance) => instance.enabled && instance.reauthRequired === true,
+  );
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
@@ -536,11 +539,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                           {group.paths.map((to) => {
                             const Icon = SETTINGS_SECTION_ICONS[to];
                             const isActive = activePath === to || activePath.startsWith(`${to}/`);
+                            const showConnectReauth =
+                              to === "/settings/connect" && connectReauthRequired;
                             return (
                               <SidebarMenuItem key={to}>
                                 <SidebarMenuButton
                                   data-settings-section={to}
                                   aria-current={isActive ? "page" : undefined}
+                                  aria-description={
+                                    showConnectReauth ? gt`Sign in required` : undefined
+                                  }
                                   isActive={isActive}
                                   onPointerEnter={() => preloadSection(to)}
                                   onFocus={() => preloadSection(to)}
@@ -551,11 +559,22 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                     className={cn(
                                       "truncate",
                                       !compactSearchOpen && "max-md:sr-only",
+                                      showConnectReauth && "pe-4",
                                     )}
                                   >
                                     {m(SETTINGS_NAV_LABELS[to])}
                                   </span>
                                 </SidebarMenuButton>
+                                {showConnectReauth ? (
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      "pointer-events-none absolute end-2 top-1/2 size-2 -translate-y-1/2 rounded-full bg-warning",
+                                      !compactSearchOpen &&
+                                        "max-md:end-1 max-md:top-1 max-md:translate-y-0",
+                                    )}
+                                  />
+                                ) : null}
                               </SidebarMenuItem>
                             );
                           })}

@@ -15,7 +15,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`connect`,
   ],
   SettingsEnvironments: [
-    msg({ context: "settings search keyword" })`Connect services`,
     msg({ context: "settings search keyword" })`QR code`,
     "OAuth",
     msg({ context: "settings search keyword" })`servers`,
@@ -26,6 +25,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`linked environments`,
     msg({ context: "settings search keyword" })`link machine`,
     "tailscale",
+  ],
+  SettingsConnectServices: [
+    msg({ context: "settings search keyword" })`Connect services`,
+    msg({ context: "settings search keyword" })`Kode Connect`,
+    "OAuth",
+    msg({ context: "settings search keyword" })`sign in`,
+    msg({ context: "settings search keyword" })`reauth`,
+    msg({ context: "settings search keyword" })`service`,
+    msg({ context: "settings search keyword" })`host`,
   ],
   SettingsNotifications: [
     msg({ context: "settings search keyword" })`push`,

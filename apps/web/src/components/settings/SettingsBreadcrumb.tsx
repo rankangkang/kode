@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 
 import {
@@ -31,16 +30,6 @@ export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
       {sectionLabel ? (
         <>
           <WorkspaceBreadcrumbItem>{m(SETTINGS_LABEL)}</WorkspaceBreadcrumbItem>
-          <WorkspaceBreadcrumbSeparator />
-        </>
-      ) : null}
-      {pathname === "/settings/connect" ? (
-        <>
-          <WorkspaceBreadcrumbItem className="shrink">
-            <Link to="/settings/access" className="truncate hover:text-foreground">
-              {m(SETTINGS_SECTION_LABELS["/settings/access"])}
-            </Link>
-          </WorkspaceBreadcrumbItem>
           <WorkspaceBreadcrumbSeparator />
         </>
       ) : null}

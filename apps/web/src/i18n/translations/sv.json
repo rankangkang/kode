@@ -7225,6 +7225,7 @@
   "bc8c52fd255ea8d0": "Committa på ny gren",
   "2d786f6466f42ba1": "Avbryt",
   "809d74fd98dd8b0f": "Checka ut funktionsgren och fortsätt",
+  "43274f66d0d39c3b": "Inloggningen till Connect misslyckades",
   "a9c009ddc444e832": "Stäng",
   "6df5a5badc04a75a": "Den här datorn är avstängd",
   "ae659281075cedc6": "Ingen dator ansluten",
@@ -16313,6 +16314,8 @@
   "318e47cb88f2b022": "Klienter på den här datorn",
   "4e8cd5d0917d4178": "den här enheten",
   "3285a72e3c54dfb1": "Okänd enhet",
+  "4b400791c90f0800": ["Kunde inte ta bort ", ["host"]],
+  "c243c9572dc5071e": ["Inloggning krävs · ", ["service"]],
   "b09a0f4fc8e2dfd5": "Det gick inte att uppdatera nätverksexponeringen.",
   "423906ca882e2e7a": "Kunde inte uppdatera nätverksåtkomsten",
   "b676c03278242d7b": "Det gick inte att konfigurera Tailscale HTTPS.",
@@ -23470,6 +23473,9 @@
   "d18b147cb51c2ef0": "More commit actions",
   "f22b8a1ad592d93e": "Dina agenter körs på din dator. Starta Kode där först.",
   "dfacd8ef02f9b18e": "Hantera Connect-tjänster",
+  "a228171cd4982718": "Välj en miljö",
+  "955e3074c601869f": "Välj en värd från ditt inloggade Connect-konto.",
+  "bfd92c40f73dac77": "Välj miljö",
   "ff66e853f3e8766f": [
     "Hoppa över installationen om du redan har ",
     {
@@ -23834,12 +23840,37 @@
   "e403343a6973db4b": "Anslut till dina arbetsdatorer via organisationens privata tjänst.",
   "f159833c745c41d1": "Begäran till Connect-tjänsten misslyckades",
   "c569f3686f09493b": "Kontrollera tjänsten och logga in igen.",
+  "8bd309fc6f7d4f9e": "Inloggning krävs",
+  "7069a98890d5d20a": [
+    "Logga in på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " igen för att återansluta",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "0e35b1d6ed6bb8d1": [
+    "Logga in på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " igen."
+  ],
+  "95b454b9a70ff6eb": "Logga in igen för att återansluta dina Connect-tjänster.",
   "e20243336eb6238c": "Kontrollera tjänstens adress, nätverket och den registrerade OAuth-klienten.",
   "a59e451b41017f2b": "Fortsätt endast om uppgifterna stämmer med tjänsten du vill lita på.",
   "81b2df1da7cb00d0": "Klistra in adressen eller referensen från en betrodd Connect-tjänst. Verifiera dess identitet innan du loggar in. En värdreferens hittar bara miljöer som du redan har åtkomst till.",
   "1c80b24703decff4": "Omdirigerings-URI",
   "0925167a3f931cf6": "Min Connect",
   "8df57b2f005b8408": "Inloggning väntar",
+  "7a5f67f0a5d21dab": "Inloggning krävs",
   "6ac112d1fd762a45": "Utloggad",
   "cc90c83fc96a6415": "Uppdaterar",
   "72f938f9d7e26b1d": "Logga in på T3 Connect i dator- eller mobilappen.",

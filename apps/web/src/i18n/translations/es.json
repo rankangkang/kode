@@ -7286,6 +7286,7 @@
   "bc8c52fd255ea8d0": "Hacer commit en una rama nueva",
   "2d786f6466f42ba1": "Abortar",
   "809d74fd98dd8b0f": "Hacer checkout de la rama de funcionalidad y continuar",
+  "43274f66d0d39c3b": "Error al iniciar sesión en Connect",
   "a9c009ddc444e832": "Descartar",
   "6df5a5badc04a75a": "Este equipo está apagado",
   "ae659281075cedc6": "No hay ningún equipo conectado",
@@ -16388,6 +16389,8 @@
   "318e47cb88f2b022": "Clientes de esta máquina",
   "4e8cd5d0917d4178": "este dispositivo",
   "3285a72e3c54dfb1": "Dispositivo desconocido",
+  "4b400791c90f0800": ["No se pudo eliminar ", ["host"]],
+  "c243c9572dc5071e": ["Inicio de sesión necesario · ", ["service"]],
   "b09a0f4fc8e2dfd5": "No se pudo actualizar la exposición de red.",
   "423906ca882e2e7a": "No se pudo actualizar el acceso a la red",
   "b676c03278242d7b": "No se pudo configurar HTTPS de Tailscale.",
@@ -23632,6 +23635,9 @@
   "d18b147cb51c2ef0": "More commit actions",
   "f22b8a1ad592d93e": "Tus agentes se ejecutan en tu equipo. Inicia Kode allí primero.",
   "dfacd8ef02f9b18e": "Gestionar servicios Connect",
+  "a228171cd4982718": "Elige un entorno",
+  "955e3074c601869f": "Selecciona un host de tu cuenta de Connect iniciada.",
+  "bfd92c40f73dac77": "Elegir entorno",
   "ff66e853f3e8766f": [
     "Omite la instalación si ya tienes ",
     {
@@ -23996,12 +24002,37 @@
   "e403343a6973db4b": "Conéctate a tus equipos de trabajo mediante el servicio privado de tu organización.",
   "f159833c745c41d1": "Error en la solicitud al servicio Connect",
   "c569f3686f09493b": "Comprueba el servicio y vuelve a iniciar sesión.",
+  "8bd309fc6f7d4f9e": "Inicio de sesión necesario",
+  "7069a98890d5d20a": [
+    "Vuelve a iniciar sesión en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para reconectar",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "0e35b1d6ed6bb8d1": [
+    "Vuelve a iniciar sesión en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "95b454b9a70ff6eb": "Vuelve a iniciar sesión para reconectar tus servicios Connect.",
   "e20243336eb6238c": "Comprueba la dirección del servicio, la red y el cliente OAuth registrado.",
   "a59e451b41017f2b": "Continúa solo si estos datos coinciden con el servicio en el que deseas confiar.",
   "81b2df1da7cb00d0": "Pega la dirección o referencia de un servicio Connect de confianza. Verifica su identidad antes de iniciar sesión. Una referencia de host solo encuentra entornos a los que ya tienes acceso.",
   "1c80b24703decff4": "URI de redirección",
   "0925167a3f931cf6": "Mi Connect",
   "8df57b2f005b8408": "Inicio de sesión pendiente",
+  "7a5f67f0a5d21dab": "Inicio de sesión necesario",
   "6ac112d1fd762a45": "Sesión cerrada",
   "cc90c83fc96a6415": "Actualizando",
   "72f938f9d7e26b1d": "Inicia sesión en T3 Connect desde la aplicación de escritorio o móvil.",

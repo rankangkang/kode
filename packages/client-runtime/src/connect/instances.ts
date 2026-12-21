@@ -64,6 +64,7 @@ export interface KodeConnectLogin {
   readonly readAccessToken: Effect.Effect<string, ConnectionAttemptError>;
   readonly invalidateAccessToken?: (token: string) => Effect.Effect<void>;
   readonly endSession: Effect.Effect<void, ConnectionAttemptError>;
+  readonly onAuthenticationExpired?: Effect.Effect<void>;
   readonly persistedLoginId?: string;
   readonly expectedAccount?: {
     readonly issuer: string;
@@ -255,87 +256,87 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* assertCurrent(instance);
         if (instance.accountInvalid) return yield* notCurrent();
-        if (instance.login.checkCurrent && !(yield* instance.login.checkCurrent()))
-          return yield* notCurrent();
-        const readToken = instance.login.readAccessToken.pipe(
-          Effect.timeoutOrElse({
-            duration: "30 seconds",
-            orElse: () =>
-              Effect.fail(
-                new ConnectionTransientError({
-                  reason: "timeout",
-                  detail: "Kode Connect sign-in did not respond.",
-                }),
-              ),
-          }),
-        );
-        let accessToken = yield* readToken;
-        yield* assertCurrent(instance);
-        if (
-          instance.client?.accessToken === accessToken &&
-          timestamp(instance.client.value.session.expiresAt) > (yield* Clock.currentTimeMillis)
-        ) {
-          return instance.client.value;
-        }
-        const openClient = (token: string) =>
-          withCrypto(
-            makeKodeConnectClient({
-              service: instance.login.service,
-              accessToken: token,
-              key: instance.login.key,
-              clientMetadata: presentation.metadata,
+        return yield* Effect.gen(function* () {
+          if (instance.login.checkCurrent && !(yield* instance.login.checkCurrent()))
+            return yield* notCurrent();
+          const readToken = instance.login.readAccessToken.pipe(
+            Effect.timeoutOrElse({
+              duration: "30 seconds",
+              orElse: () =>
+                Effect.fail(
+                  new ConnectionTransientError({
+                    reason: "timeout",
+                    detail: "Kode Connect sign-in did not respond.",
+                  }),
+                ),
             }),
           );
-        const firstAttempt = yield* openClient(accessToken).pipe(Effect.result);
-        let value: Client;
-        if (firstAttempt._tag === "Success") {
-          value = firstAttempt.success;
-        } else if (
-          instance.login.invalidateAccessToken &&
-          firstAttempt.failure._tag === "ConnectionBlockedError" &&
-          firstAttempt.failure.reason === "authentication"
-        ) {
-          yield* instance.login.invalidateAccessToken(accessToken);
-          accessToken = yield* readToken;
+          let accessToken = yield* readToken;
           yield* assertCurrent(instance);
-          value = yield* openClient(accessToken);
-        } else {
-          return yield* firstAttempt.failure;
-        }
-        yield* assertCurrent(instance);
-        const expected = instance.login.expectedAccount;
-        if (
-          (expected &&
-            (expected.issuer !== value.session.issuer ||
-              expected.subject !== value.session.subject ||
-              expected.proofKeyThumbprint !== value.session.clientKeyThumbprint)) ||
-          (instance.account !== undefined && !sameAccount(instance.account, value.session))
-        ) {
-          instance.accountInvalid = true;
-          instance.directory = new Map();
-          instance.grants.clear();
-          delete instance.client;
-          yield* retireInvalidSelections(instance);
-          yield* update(instance, (previous) => ({
-            ...previous,
-            environments: new Map(),
-            listed: false,
-          }));
-          return yield* identityConflict();
-        }
-        if (
-          [...instances.values()].some(
-            (other) =>
-              other !== instance &&
-              other.account?.clientKeyThumbprint === value.session.clientKeyThumbprint,
+          if (
+            instance.client?.accessToken === accessToken &&
+            timestamp(instance.client.value.session.expiresAt) > (yield* Clock.currentTimeMillis)
+          ) {
+            return instance.client.value;
+          }
+          const openClient = (token: string) =>
+            withCrypto(
+              makeKodeConnectClient({
+                service: instance.login.service,
+                accessToken: token,
+                key: instance.login.key,
+                clientMetadata: presentation.metadata,
+              }),
+            );
+          const firstAttempt = yield* openClient(accessToken).pipe(Effect.result);
+          let value: Client;
+          if (firstAttempt._tag === "Success") {
+            value = firstAttempt.success;
+          } else if (
+            instance.login.invalidateAccessToken &&
+            firstAttempt.failure._tag === "ConnectionBlockedError" &&
+            firstAttempt.failure.reason === "authentication"
+          ) {
+            yield* instance.login.invalidateAccessToken(accessToken);
+            accessToken = yield* readToken;
+            yield* assertCurrent(instance);
+            value = yield* openClient(accessToken);
+          } else {
+            return yield* firstAttempt.failure;
+          }
+          yield* assertCurrent(instance);
+          const expected = instance.login.expectedAccount;
+          if (
+            (expected &&
+              (expected.issuer !== value.session.issuer ||
+                expected.subject !== value.session.subject ||
+                expected.proofKeyThumbprint !== value.session.clientKeyThumbprint)) ||
+            (instance.account !== undefined && !sameAccount(instance.account, value.session))
+          ) {
+            const error = identityConflict();
+            yield* invalidateSession(instance, error, false);
+            return yield* error;
+          }
+          if (
+            [...instances.values()].some(
+              (other) =>
+                other !== instance &&
+                other.account?.clientKeyThumbprint === value.session.clientKeyThumbprint,
+            )
           )
-        )
-          return yield* identityConflict();
-        if (timestamp(value.session.expiresAt) <= (yield* Clock.currentTimeMillis))
-          return yield* notCurrent();
-        instance.account = value.session;
-        instance.client = { accessToken, value };
-        return value;
+            return yield* identityConflict();
+          if (timestamp(value.session.expiresAt) <= (yield* Clock.currentTimeMillis))
+            return yield* notCurrent();
+          instance.account = value.session;
+          instance.client = { accessToken, value };
+          return value;
+        }).pipe(
+          Effect.catchIf(
+            (error) => error._tag === "ConnectionBlockedError" && error.reason === "authentication",
+            (error) =>
+              expireAuthentication(instance, error).pipe(Effect.andThen(Effect.fail(error))),
+          ),
+        );
       }),
     );
   });
@@ -423,6 +424,42 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const invalidateSession = Effect.fn("KodeConnectInstances.invalidateSession")(function* (
+    instance: Instance,
+    error: ConnectionAttemptError,
+    expireAuthentication: boolean,
+  ) {
+    const alreadyInvalid = instance.accountInvalid === true;
+    instance.accountInvalid = true;
+    delete instance.account;
+    instance.directory = new Map();
+    instance.grants.clear();
+    delete instance.client;
+    if (!alreadyInvalid) yield* retireInvalidSelections(instance);
+    yield* update(instance, (previous) => {
+      const { account: _account, scopes: _scopes, ...rest } = previous;
+      return { ...rest, environments: new Map(), listed: false, error };
+    });
+    if (expireAuthentication && !alreadyInvalid && instance.login.onAuthenticationExpired)
+      yield* instance.login.onAuthenticationExpired;
+  });
+
+  const expireAuthentication = (instance: Instance, error: ConnectionAttemptError) =>
+    !instance.accountInvalid && current(instance)
+      ? invalidateSession(instance, error, true)
+      : Effect.void;
+
+  const withAuthenticationExpiry = <A>(
+    instance: Instance,
+    effect: Effect.Effect<A, ConnectionAttemptError>,
+  ): Effect.Effect<A, ConnectionAttemptError> =>
+    effect.pipe(
+      Effect.catchIf(
+        (error) => error._tag === "ConnectionBlockedError" && error.reason === "authentication",
+        (error) => expireAuthentication(instance, error).pipe(Effect.andThen(Effect.fail(error))),
+      ),
+    );
+
   const authenticate = Effect.fn("KodeConnectInstances.authenticate")(function* (
     instance: Instance,
   ) {
@@ -459,15 +496,7 @@ export const make = Effect.gen(function* () {
       error._tag === "ConnectionBlockedError" &&
       (error.reason === "authentication" || error.reason === "configuration")
     ) {
-      instance.accountInvalid = true;
-      instance.directory = new Map();
-      instance.grants.clear();
-      delete instance.client;
-      yield* retireInvalidSelections(instance);
-      yield* update(instance, (previous) => {
-        const { account: _account, scopes: _scopes, ...rest } = previous;
-        return { ...rest, environments: new Map(), listed: false, error };
-      });
+      yield* invalidateSession(instance, error, error.reason === "authentication");
     } else {
       yield* update(instance, (previous) => ({ ...previous, error }));
     }
@@ -529,6 +558,14 @@ export const make = Effect.gen(function* () {
               Effect.gen(function* () {
                 const result = yield* withCrypto(client.status(item)).pipe(Effect.result);
                 yield* assertCurrent(instance);
+                if (
+                  Result.isFailure(result) &&
+                  result.failure._tag === "ConnectionBlockedError" &&
+                  result.failure.reason === "authentication"
+                ) {
+                  yield* expireAuthentication(instance, result.failure);
+                  return yield* result.failure;
+                }
                 if (
                   Result.isFailure(result) &&
                   result.failure._tag === "ConnectionBlockedError" &&
@@ -749,15 +786,19 @@ export const make = Effect.gen(function* () {
     if (!instance?.account || !entry) return yield* notCurrent();
     const target = targetFor(instance, entry);
     return yield* Effect.gen(function* () {
-      yield* withCrypto(confirmKodeConnectTarget(instance.login.service, entry));
+      yield* withAuthenticationExpiry(
+        instance,
+        withCrypto(confirmKodeConnectTarget(instance.login.service, entry)),
+      );
       // A host identity proof establishes the machine; the signed mint receipt additionally
       // establishes this account/key's authority before the registry accepts a route.
       return yield* instance.grantLocks.withLock(
         environmentId,
         Effect.gen(function* () {
           yield* requireTarget(target);
-          const grant = yield* clientFor(instance).pipe(
-            Effect.flatMap((client) => withCrypto(client.grant(entry))),
+          const grant = yield* withAuthenticationExpiry(
+            instance,
+            clientFor(instance).pipe(Effect.flatMap((client) => withCrypto(client.grant(entry)))),
           );
           yield* requireTarget(target);
           instance.grants.set(environmentId, { grant });
@@ -815,27 +856,33 @@ export const make = Effect.gen(function* () {
           const grant =
             saved && !saved.issued && timestamp(saved.grant.result.expiresAt) > now
               ? saved.grant
-              : yield* clientFor(instance).pipe(
-                  Effect.flatMap((client) => withCrypto(client.grant(entry))),
+              : yield* withAuthenticationExpiry(
+                  instance,
+                  clientFor(instance).pipe(
+                    Effect.flatMap((client) => withCrypto(client.grant(entry))),
+                  ),
                 );
           yield* requireTarget(target);
           instance.grants.set(target.environmentId, { grant });
-          const exchange = yield* withCrypto(
-            grant.exchange().pipe(
-              Effect.mapError((error) =>
-                approvalCode(error)
-                  ? new ConnectionTransientError({
-                      reason: "approval-pending",
-                      detail: "Approve this device on the Kode host.",
-                      verificationCode: connectDeviceVerificationCode(
-                        target.source.proofKeyThumbprint,
-                      ),
-                      hop: "server",
-                      failureCause: "approval_pending",
-                    })
-                  : rejectedCredential(error)
-                    ? notCurrent()
-                    : mapError(error),
+          const exchange = yield* withAuthenticationExpiry(
+            instance,
+            withCrypto(
+              grant.exchange().pipe(
+                Effect.mapError((error) =>
+                  approvalCode(error)
+                    ? new ConnectionTransientError({
+                        reason: "approval-pending",
+                        detail: "Approve this device on the Kode host.",
+                        verificationCode: connectDeviceVerificationCode(
+                          target.source.proofKeyThumbprint,
+                        ),
+                        hop: "server",
+                        failureCause: "approval_pending",
+                      })
+                    : rejectedCredential(error)
+                      ? notCurrent()
+                      : mapError(error),
+                ),
               ),
             ),
           ).pipe(
@@ -881,6 +928,7 @@ export const make = Effect.gen(function* () {
   const authorize = Effect.fn("KodeConnectInstances.authorize")(function* (
     target: KodeConnectConnectionTarget,
   ): Effect.fn.Return<AuthorizedRemoteEnvironment, ConnectionAttemptError> {
+    const { instance } = yield* requireTarget(target);
     let issued = yield* issue(target);
     const open = (value: Issued) =>
       withCrypto(
@@ -901,7 +949,14 @@ export const make = Effect.gen(function* () {
       issued = yield* issue(target, issued.exchange.token.access_token);
       socket = yield* open(issued).pipe(Effect.result);
     }
-    if (Result.isFailure(socket)) return yield* socket.failure;
+    if (Result.isFailure(socket)) {
+      if (
+        socket.failure._tag === "ConnectionBlockedError" &&
+        socket.failure.reason === "authentication"
+      )
+        yield* expireAuthentication(instance, socket.failure);
+      return yield* socket.failure;
+    }
     yield* requireTarget(target);
     return {
       ...asHttp(target, issued),
@@ -915,7 +970,10 @@ export const make = Effect.gen(function* () {
   ) {
     const issued = yield* issue(target, rejectedAccessToken);
     const { instance, entry } = yield* requireTarget(target);
-    yield* withCrypto(confirmKodeConnectTarget(instance.login.service, entry));
+    yield* withAuthenticationExpiry(
+      instance,
+      withCrypto(confirmKodeConnectTarget(instance.login.service, entry)),
+    );
     yield* requireTarget(target);
     return asHttp(target, issued);
   });
@@ -958,13 +1016,23 @@ export const make = Effect.gen(function* () {
         return yield* notCurrent();
     });
     const client = yield* clientFor(instance);
-    const challenge = yield* withCrypto(client.challengeLink(input.registration));
-    yield* check;
-    const proof = yield* prepare(challenge).pipe(
-      Effect.tapError(() => withCrypto(client.unlinkHost(challenge.binding)).pipe(Effect.ignore)),
+    const challenge = yield* withAuthenticationExpiry(
+      instance,
+      withCrypto(client.challengeLink(input.registration)),
     );
     yield* check;
-    const result = yield* withCrypto(client.completeLink(challenge, proof));
+    const proof = yield* prepare(challenge).pipe(
+      Effect.tapError(() =>
+        withAuthenticationExpiry(instance, withCrypto(client.unlinkHost(challenge.binding))).pipe(
+          Effect.ignore,
+        ),
+      ),
+    );
+    yield* check;
+    const result = yield* withAuthenticationExpiry(
+      instance,
+      withCrypto(client.completeLink(challenge, proof)),
+    );
     yield* check;
     yield* refreshInstance(instance).pipe(Effect.ignore);
     return result;
@@ -984,7 +1052,10 @@ export const make = Effect.gen(function* () {
         continue;
       const result = yield* Effect.gen(function* () {
         const client = yield* clientFor(instance);
-        const result = yield* withCrypto(client.unlinkHost(binding));
+        const result = yield* withAuthenticationExpiry(
+          instance,
+          withCrypto(client.unlinkHost(binding)),
+        );
         yield* refreshInstance(instance).pipe(Effect.ignore);
         return result.revocations.some(
           (revocation) => revocation.target.kind === "binding" && revocation.status === "confirmed",
@@ -1011,7 +1082,11 @@ export const make = Effect.gen(function* () {
     linkHost,
     unlinkHost,
     authorities,
-    persistedLoginId: (id: string) => Effect.sync(() => instances.get(id)?.login.persistedLoginId),
+    persistedLoginId: (id: string) =>
+      Effect.sync(() => {
+        const instance = instances.get(id);
+        return instance && !instance.accountInvalid ? instance.login.persistedLoginId : undefined;
+      }),
     signIn,
     signOut,
     setEnabled,

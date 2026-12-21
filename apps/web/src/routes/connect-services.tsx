@@ -4,8 +4,8 @@ import { useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import {
+  type ConnectResume,
   isConnectServerBuild,
-  type legacyConnectLocation,
   loadDefaultService,
 } from "../cloud/connectServer";
 import { useEnvironments } from "../state/environments";
@@ -16,7 +16,7 @@ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalon
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
-    resumeConnect?: true | NonNullable<ReturnType<typeof legacyConnectLocation>>;
+    resumeConnect?: ConnectResume;
   }
 }
 

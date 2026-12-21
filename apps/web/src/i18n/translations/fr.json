@@ -7333,6 +7333,7 @@
   "bc8c52fd255ea8d0": "Commiter sur une nouvelle branche",
   "2d786f6466f42ba1": "Abandonner",
   "809d74fd98dd8b0f": "Basculer sur une branche de fonctionnalité et continuer",
+  "43274f66d0d39c3b": "Échec de la connexion à Connect",
   "a9c009ddc444e832": "Ignorer",
   "6df5a5badc04a75a": "Cet ordinateur est éteint",
   "ae659281075cedc6": "Aucun ordinateur connecté",
@@ -16473,6 +16474,8 @@
   "318e47cb88f2b022": "Clients sur cette machine",
   "4e8cd5d0917d4178": "cet appareil",
   "3285a72e3c54dfb1": "Appareil inconnu",
+  "4b400791c90f0800": ["Impossible de supprimer ", ["host"]],
+  "c243c9572dc5071e": ["Connexion requise · ", ["service"]],
   "b09a0f4fc8e2dfd5": "Échec de la mise à jour de l’exposition réseau.",
   "423906ca882e2e7a": "Impossible de mettre à jour l’accès réseau",
   "b676c03278242d7b": "Échec de la configuration de Tailscale HTTPS.",
@@ -23744,6 +23747,9 @@
   "d18b147cb51c2ef0": "More commit actions",
   "f22b8a1ad592d93e": "Vos agents tournent sur votre ordinateur. Lancez d’abord Kode dessus.",
   "dfacd8ef02f9b18e": "Gérer les services Connect",
+  "a228171cd4982718": "Choisir un environnement",
+  "955e3074c601869f": "Sélectionnez un hôte depuis votre compte Connect connecté.",
+  "bfd92c40f73dac77": "Choisir un environnement",
   "ff66e853f3e8766f": [
     "Ignorez l’installation si vous avez déjà ",
     {
@@ -24112,12 +24118,37 @@
   "e403343a6973db4b": "Accédez à vos ordinateurs de travail via le service privé de votre organisation.",
   "f159833c745c41d1": "Échec de la requête au service Connect",
   "c569f3686f09493b": "Vérifiez le service et reconnectez-vous.",
+  "8bd309fc6f7d4f9e": "Connexion requise",
+  "7069a98890d5d20a": [
+    "Reconnectez-vous à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour rétablir la connexion à",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "0e35b1d6ed6bb8d1": [
+    "Reconnectez-vous à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "95b454b9a70ff6eb": "Reconnectez-vous pour rétablir vos services Connect.",
   "e20243336eb6238c": "Vérifiez l’adresse du service, le réseau et le client OAuth enregistré.",
   "a59e451b41017f2b": "Ne continuez que si ces informations correspondent au service auquel vous souhaitez faire confiance.",
   "81b2df1da7cb00d0": "Collez l’adresse ou la référence d’un service Connect de confiance. Vérifiez son identité avant de vous connecter. Une référence d’hôte ne trouve que des environnements auxquels vous avez déjà accès.",
   "1c80b24703decff4": "URI de redirection",
   "0925167a3f931cf6": "Mon Connect",
   "8df57b2f005b8408": "Connexion en attente",
+  "7a5f67f0a5d21dab": "Connexion requise",
   "6ac112d1fd762a45": "Déconnecté",
   "cc90c83fc96a6415": "Actualisation",
   "72f938f9d7e26b1d": "Connectez-vous à T3 Connect dans l’application de bureau ou mobile.",

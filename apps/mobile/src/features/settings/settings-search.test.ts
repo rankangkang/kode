@@ -9,6 +9,7 @@ const SECTIONS = [
     rows: [
       { id: "account", label: "T3 Account" },
       { id: "SettingsEnvironments", label: "Environments" },
+      { id: "SettingsConnectServices", label: "Connect services" },
     ],
   },
   {
@@ -49,7 +50,10 @@ describe("filterSettingsSections", () => {
     { query: "appear", expected: [["Interface", ["Appearance"]]] },
     { query: "dark mode", expected: [["Interface", ["Appearance"]]] },
     { query: "vibration", expected: [["Interface", ["Chat"]]] },
-    { query: "Connect services", expected: [["Connections", ["Environments"]]] },
+    { query: "Connect services", expected: [["Connections", ["Connect services"]]] },
+    { query: "Kode Connect", expected: [["Connections", ["Connect services"]]] },
+    { query: "reauth", expected: [["Connections", ["Connect services"]]] },
+    { query: "OAuth", expected: [["Connections", ["Environments", "Connect services"]]] },
     { query: "haptics", expected: [["Interface", ["Chat"]]] },
     { query: "read aloud", expected: [["Interface", ["Voice"]]] },
     {

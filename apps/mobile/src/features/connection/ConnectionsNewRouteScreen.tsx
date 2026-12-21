@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAuth } from "@clerk/expo";
@@ -30,7 +31,9 @@ import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from
 import { ConnectionQrScanCard } from "./ConnectionQrScanCard";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { connectErrorMessage, runConnectCommand } from "../cloud/kodeConnectAuth";
 import { CloudEnvironmentRows } from "./CloudEnvironmentRows";
+import { useConnectRecoveryActions } from "./ConnectRecoveryBanner";
 import {
   autoConnectReport,
   devAutoConnectAttemptAtom,
@@ -303,6 +306,7 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
+          <ConnectServiceHostsSection />
           {signInFirst ? signIn : null}
           <ConnectionQrScanCard
             description={gt`Scan the code from ${{ command: "kode pair" }} or desktop Connections settings`}
@@ -365,6 +369,124 @@ function PairingForm({
         </View>
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+function ConnectServiceHostsSection() {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const instances = useAtomValue(connectManagement.instances);
+  const connectActions = useConnectRecoveryActions();
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const availableHosts = instances.flatMap((instance) => {
+    if (
+      instance.providerId !== "kode-connect" ||
+      !instance.enabled ||
+      instance.reauthRequired ||
+      !instance.account
+    )
+      return [];
+    return instance.environments
+      .filter(
+        (record) =>
+          !record.selected && !record.conflict && !record.local && record.availability === "online",
+      )
+      .map((record) => ({ instance, record }));
+  });
+  const reauthServices = instances.filter(
+    (instance) =>
+      instance.providerId === "kode-connect" &&
+      instance.enabled &&
+      instance.reauthRequired === true,
+  );
+  if (availableHosts.length === 0 && reauthServices.length === 0) return null;
+
+  const selectHost = async (instanceId: string, environmentId: EnvironmentId) => {
+    const key = `${instanceId}:${environmentId}`;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusyKey(key);
+    let selected = false;
+    try {
+      await runConnectCommand(connectManagement.select, {
+        providerId: "kode-connect",
+        instanceId,
+        environmentId,
+      });
+      selected = true;
+    } catch (error) {
+      Dialog.alert(
+        gt`Could not use connection`,
+        connectErrorMessage(error, gt`Check the service and try again.`),
+      );
+    }
+    busyRef.current = false;
+    setBusyKey(null);
+    if (!selected || !navigation.isFocused()) return;
+    if (!navigation.canGoBack()) {
+      navigation.dispatch(StackActions.replace("Home"));
+    } else {
+      leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
+    }
+  };
+
+  return (
+    <View collapsable={false} className="gap-2">
+      <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+        {gt`Available from Connect services`}
+      </Text>
+      <View
+        collapsable={false}
+        className="overflow-hidden rounded-[26px] border-continuous border border-transparent bg-grouped-card"
+      >
+        {availableHosts.map(({ instance, record }, index) => (
+          <View
+            key={`${instance.id}:${record.environmentId}`}
+            className={index > 0 ? "border-t border-border-subtle" : undefined}
+          >
+            <ListRowLayout
+              icon="server.rack"
+              label={record.label}
+              description={instance.name}
+              accessory={
+                <Button
+                  label={gt`Use this connection`}
+                  size="compact"
+                  loading={busyKey === `${instance.id}:${record.environmentId}`}
+                  disabled={busyKey !== null}
+                  onPress={() => void selectHost(instance.id, record.environmentId)}
+                />
+              }
+            />
+          </View>
+        ))}
+        {reauthServices.map((instance, index) => (
+          <View
+            key={instance.id}
+            className={
+              availableHosts.length > 0 || index > 0 ? "border-t border-border-subtle" : undefined
+            }
+          >
+            <ListRowLayout
+              icon="cloud"
+              label={instance.name}
+              description={gt`Sign in required`}
+              accessory={
+                <Button
+                  label={gt`Sign in`}
+                  size="compact"
+                  tone="primary"
+                  loading={connectActions.activeSignInInstanceId === instance.id}
+                  disabled={connectActions.activeSignInInstanceId !== null || busyKey !== null}
+                  onPress={() => void connectActions.signIn(instance)}
+                />
+              }
+            />
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }
 

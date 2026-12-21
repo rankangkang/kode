@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { selectKodeConnectVersion } from "@t3tools/contracts/kode-connect";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
@@ -23,6 +24,7 @@ import {
 } from "./catalogStore.ts";
 import type { kodeSessionStore } from "./providerCatalog.ts";
 import { type ConnectProofKeyStore } from "./proofKeys.ts";
+import type { KodeConnectSource } from "./source.ts";
 import {
   connectSignInRequired,
   discoverConnectOAuthProfile,
@@ -86,6 +88,7 @@ function serviceFor(instance: StoredConnectInstance): KodeConnectService | undef
 export const makePersistentConnectSessions = Effect.fn("PersistentConnectSessions.make")(function* (
   catalog: ReturnType<typeof kodeSessionStore>,
   keys: ConnectProofKeyStore["Service"],
+  notifyManagement: Effect.Effect<void> = Effect.void,
 ) {
   const context = yield* Effect.context<
     HttpClient.HttpClient | Digest.Digest | SecureRandom.SecureRandom
@@ -142,7 +145,11 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     instance.account?.keyId === expected.account?.keyId &&
     instance.account?.issuer === expected.account?.issuer &&
     instance.account?.subject === expected.account?.subject &&
-    instance.account?.proofKeyThumbprint === expected.account?.proofKeyThumbprint;
+    instance.account?.proofKeyThumbprint === expected.account?.proofKeyThumbprint &&
+    instance.reauthAccount?.keyId === expected.reauthAccount?.keyId &&
+    instance.reauthAccount?.issuer === expected.reauthAccount?.issuer &&
+    instance.reauthAccount?.subject === expected.reauthAccount?.subject &&
+    instance.reauthAccount?.proofKeyThumbprint === expected.reauthAccount?.proofKeyThumbprint;
   const current = (expected: StoredConnectInstance) =>
     catalog.read.pipe(
       Effect.map((document) =>
@@ -150,21 +157,72 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       ),
     );
 
+  const markAccountExpired = Effect.fn("PersistentConnectSessions.markAccountExpired")(function* (
+    expected: StoredConnectInstance,
+    claimId?: string,
+  ) {
+    yield* catalog.update((document) => {
+      const instance = document.instances.find((value) => matching(value, expected));
+      if (
+        !instance?.account ||
+        (claimId !== undefined && instance.account.refreshClaim?.id !== claimId)
+      )
+        return document;
+      const {
+        account,
+        reauthAccount: _reauthAccount,
+        rememberedKeyId: _rememberedKeyId,
+        ...configuration
+      } = instance;
+      return replaceConnectInstance(document, instance.instanceId, {
+        ...configuration,
+        reauthAccount: {
+          issuer: account.issuer,
+          subject: account.subject,
+          keyId: account.keyId,
+          proofKeyThumbprint: account.proofKeyThumbprint,
+        },
+      });
+    });
+    yield* notifyManagement;
+  });
+
+  const notifyAuthenticationExpired = (instance: StoredConnectInstance, claimId?: string) =>
+    markAccountExpired(instance, claimId).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not mark the Kode Connect session for reauthentication.", {
+          error,
+        }),
+      ),
+    );
+
   const clearAccount = Effect.fn("PersistentConnectSessions.clearAccount")(function* (
     expected: StoredConnectInstance,
     claimId?: string,
   ) {
+    const expectedKeyId = expected.account?.keyId ?? expected.reauthAccount?.keyId;
     const saved = yield* catalog.update((document) => {
       const instance = document.instances.find((value) => matching(value, expected));
       if (!instance || (claimId !== undefined && instance.account?.refreshClaim?.id !== claimId))
         return document;
-      const { account: _account, ...configuration } = instance;
+      const {
+        account: _account,
+        reauthAccount: _reauthAccount,
+        rememberedKeyId: _rememberedKeyId,
+        ...configuration
+      } = instance;
+      const rememberedKeyId =
+        instance.account?.keyId ?? instance.reauthAccount?.keyId ?? instance.rememberedKeyId;
       return replaceConnectInstance(document, instance.instanceId, {
         ...configuration,
-        ...(instance.account ? { rememberedKeyId: instance.account.keyId } : {}),
+        ...(rememberedKeyId ? { rememberedKeyId } : {}),
       });
     });
-    return !saved.instances.some((value) => value.account?.keyId === expected.account?.keyId);
+    if (expectedKeyId === undefined) return true;
+    return !saved.instances.some(
+      (value) =>
+        value.account?.keyId === expectedKeyId || value.reauthAccount?.keyId === expectedKeyId,
+    );
   });
 
   const revokeSavedTokens = Effect.fn("PersistentConnectSessions.revokeSavedTokens")(function* (
@@ -215,7 +273,13 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     const service = serviceFor(instance);
     const account = instance.account;
     if (!service || !account || !instance.enabled) return yield* connectSignInRequired();
-    const key = yield* checkedKey(account);
+    const key = yield* checkedKey(account).pipe(
+      Effect.tapError((error) =>
+        error._tag === "ConnectionBlockedError" && error.reason === "authentication"
+          ? notifyAuthenticationExpired(instance)
+          : Effect.void,
+      ),
+    );
     let lastAccount = account;
     let cached = initial;
     const checkCurrent = (target?: KodeConnectConnectionTarget) =>
@@ -317,7 +381,8 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
           Effect.mapError((error) =>
             error._tag === "ConnectionBlockedError"
               ? error
-              : error._tag === "KodeConnectClientError" && error.code === "invalid_token"
+              : error._tag === "KodeConnectClientError" &&
+                  (error.code === "invalid_token" || error.code === "invalid_dpop_proof")
                 ? connectSignInRequired()
                 : error._tag === "KodeConnectClientError" && error.code === "service_unavailable"
                   ? genericUnavailable()
@@ -336,7 +401,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       }).pipe(
         Effect.tapError((error) =>
           error._tag === "ConnectionBlockedError" && error.reason === "authentication"
-            ? clearAccount(instance, claim.id).pipe(Effect.ignore)
+            ? notifyAuthenticationExpired(instance, claim.id)
             : Effect.void,
         ),
         Effect.ensuring(releaseClaim),
@@ -356,6 +421,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       },
       checkCurrent,
       readAccessToken: readAccessToken(),
+      onAuthenticationExpired: notifyAuthenticationExpired(instance),
       invalidateAccessToken: (token: string) =>
         Effect.sync(() => {
           if (cached?.accessToken === token) cached = undefined;
@@ -424,8 +490,12 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       if (
         document.instances.some(
           (value) =>
-            value.account?.keyId === input.keyId ||
-            value.account?.proofKeyThumbprint === session.clientKeyThumbprint,
+            value.instanceId !== input.instanceId &&
+            (value.account?.keyId === input.keyId ||
+              value.reauthAccount?.keyId === input.keyId ||
+              value.rememberedKeyId === input.keyId ||
+              value.account?.proofKeyThumbprint === session.clientKeyThumbprint ||
+              value.reauthAccount?.proofKeyThumbprint === session.clientKeyThumbprint),
         )
       )
         return document;
@@ -452,13 +522,17 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       )
     )
       return yield* identityConflict();
+    const previousKeyId =
+      previous?.account?.keyId ?? previous?.reauthAccount?.keyId ?? previous?.rememberedKeyId;
     return {
       login: yield* makeLogin(instance, { accessToken: input.accessToken, expiresAtEpochMs }),
       // The runtime must retire its old generation/socket before waiting on remote revocation.
       retirePrevious:
         previous?.account && previous.account.keyId !== input.keyId
           ? closeSaved(previous, previous.account)
-          : Effect.void,
+          : previousKeyId !== undefined && previousKeyId !== input.keyId
+            ? discardUnusedKey(previousKeyId).pipe(Effect.ignore)
+            : Effect.void,
     };
   });
 
@@ -488,6 +562,7 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
         enabled: existing?.enabled ?? true,
         ...(existing?.rememberedKeyId ? { rememberedKeyId: existing.rememberedKeyId } : {}),
         ...(existing?.account ? { account: existing.account } : {}),
+        ...(existing?.reauthAccount ? { reauthAccount: existing.reauthAccount } : {}),
       });
     });
     const instance = stored.instances.find((value) => value.instanceId === input.instanceId);
@@ -523,28 +598,49 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
       yield* discardUnusedKey(expected.account.keyId).pipe(Effect.ignore);
       yield* revokeSavedTokens(expected, expected.account);
     }
+    const endMatches = (latest: StoredConnectInstance) => {
+      if (!same(latest.discovery, expected.discovery) || latest.platform !== expected.platform)
+        return false;
+      if (action === "enable") return !latest.account;
+      if (matching(latest, expected)) return true;
+      if (!latest.account && !latest.reauthAccount) return true;
+      return (
+        expected.account !== undefined &&
+        latest.reauthAccount !== undefined &&
+        latest.reauthAccount.issuer === expected.account.issuer &&
+        latest.reauthAccount.subject === expected.account.subject &&
+        latest.reauthAccount.keyId === expected.account.keyId &&
+        latest.reauthAccount.proofKeyThumbprint === expected.account.proofKeyThumbprint
+      );
+    };
     yield* catalog.update((document) => {
       const latest = document.instances.find((value) => value.instanceId === id);
-      if (
-        !latest ||
-        !same(latest.discovery, expected.discovery) ||
-        latest.platform !== expected.platform ||
-        (latest.account && (action !== "enable" || !matching(latest, expected)))
-      )
-        return document;
-      const { rememberedKeyId: _remembered, ...disabled } = latest;
-      return replaceConnectInstance(
-        document,
-        id,
-        action === "remove"
-          ? undefined
-          : {
-              ...(action === "disable" ? disabled : latest),
-              enabled: action === "disable" ? false : action === "enable" ? true : latest.enabled,
-            },
-      );
+      if (!latest || !endMatches(latest)) return document;
+      if (action === "enable") {
+        if (latest.enabled) return document;
+        return replaceConnectInstance(document, id, { ...latest, enabled: true });
+      }
+      const {
+        account: _account,
+        reauthAccount: _reauthAccount,
+        rememberedKeyId: _rememberedKeyId,
+        ...configuration
+      } = latest;
+      if (action === "sign-out") {
+        const rememberedKeyId =
+          latest.account?.keyId ?? latest.reauthAccount?.keyId ?? latest.rememberedKeyId;
+        return replaceConnectInstance(document, id, {
+          ...configuration,
+          ...(rememberedKeyId ? { rememberedKeyId } : {}),
+        });
+      }
+      if (action === "disable") {
+        return replaceConnectInstance(document, id, { ...configuration, enabled: false });
+      }
+      return replaceConnectInstance(document, id, undefined);
     });
-    const keyId = expected.account?.keyId ?? expected.rememberedKeyId;
+    const keyId =
+      expected.account?.keyId ?? expected.reauthAccount?.keyId ?? expected.rememberedKeyId;
     if (keyId && (action === "remove" || action === "disable")) yield* discardUnusedKey(keyId);
   });
 
@@ -566,7 +662,10 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     const saved = yield* catalog.read;
     if (
       !saved.instances.some(
-        (value) => value.account?.keyId === keyId || value.rememberedKeyId === keyId,
+        (value) =>
+          value.account?.keyId === keyId ||
+          value.reauthAccount?.keyId === keyId ||
+          value.rememberedKeyId === keyId,
       ) &&
       !(saved.pendingLogins ?? []).some((value) => value.keyId === keyId)
     )
@@ -603,13 +702,19 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     yield* cancelPending(
       (login) => login.expiresAt <= now || login.instanceId === input.instanceId,
     );
-    const remembered = instance.rememberedKeyId
-      ? yield* keys.load(instance.rememberedKeyId)
-      : Option.none();
-    const { keyId, key } =
-      instance.rememberedKeyId && Option.isSome(remembered)
-        ? { keyId: instance.rememberedKeyId, key: remembered.value }
-        : yield* keys.create;
+    const candidateKeyId = instance.reauthAccount?.keyId ?? instance.rememberedKeyId;
+    let reusable: Effect.Success<typeof keys.create> | undefined;
+    if (candidateKeyId) {
+      const loaded = yield* keys.load(candidateKeyId);
+      if (Option.isSome(loaded)) {
+        const matchesThumbprint =
+          instance.reauthAccount === undefined ||
+          (yield* provide(thumbprint(loaded.value.publicJwk))) ===
+            instance.reauthAccount.proofKeyThumbprint;
+        if (matchesThumbprint) reusable = { keyId: candidateKeyId, key: loaded.value };
+      }
+    }
+    const { keyId, key } = reusable ?? (yield* keys.create);
     return yield* Effect.gen(function* () {
       const authorization = yield* provide(
         prepareConnectAuthorization({
@@ -762,11 +867,30 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     return instance;
   });
 
+  const removeSelection = Effect.fn("PersistentConnectSessions.removeSelection")(
+    function* (selection: {
+      readonly environmentId: EnvironmentId;
+      readonly source: KodeConnectSource;
+    }) {
+      yield* catalog.update((document) => {
+        const selections = document.selections.filter(
+          (value) =>
+            value.environmentId !== selection.environmentId ||
+            !same(value.source, selection.source),
+        );
+        return selections.length === document.selections.length
+          ? document
+          : { ...document, selections };
+      });
+    },
+  );
+
   return {
     restore: makeLogin,
     completeLogin,
     configure,
     end,
+    markAccountExpired,
     checkedKey,
     clearAccount,
     keys,
@@ -776,5 +900,6 @@ export const makePersistentConnectSessions = Effect.fn("PersistentConnectSession
     cancelPending,
     discardUnusedKey,
     rename,
+    removeSelection,
   };
 });

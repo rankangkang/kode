@@ -1,12 +1,17 @@
 import { useAuth } from "@clerk/react";
+import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { deriveConnectRecoveryState } from "@t3tools/client-runtime/state/connect";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { T } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { signInConnect, useConnectSignInPending } from "../cloud/kodeConnectAuth";
+import { connectManagement } from "../connection/connect";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { InstallT3Commands } from "./InstallT3Commands";
@@ -16,12 +21,40 @@ import { CloudEnvironmentConnectRows } from "./cloud/CloudEnvironmentConnectList
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
+import { Spinner } from "./ui/spinner";
+import { toastManager } from "./ui/toast";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 /** Home screen for the hosted app before any computer is added. */
 export function HostedEmptyState() {
+  const gt = useGT();
+  const messages = useMessages();
   const cloudEnabled = hasCloudPublicConfig();
   const localEnvironmentOff = isLocalEnvironmentDisabled();
+  const instances = useAtomValue(connectManagement.instances);
+  const isConnectReady = useAtomValue(connectManagement.isReady);
+  const recovery = deriveConnectRecoveryState(instances, isConnectReady, {
+    hasActiveEnvironment: false,
+  });
+  const singleRecovery =
+    recovery.status === "reauth-required" && recovery.instances.length === 1
+      ? recovery.instances[0]
+      : null;
+  const singleInstance = singleRecovery
+    ? (instances.find((instance) => instance.id === singleRecovery.instanceId) ?? null)
+    : null;
+  const signInPending = useConnectSignInPending(singleInstance?.id ?? null);
+  const signIn = () => {
+    if (!singleInstance) return;
+    void signInConnect(singleInstance).catch((error) => {
+      toastManager.add({
+        type: "error",
+        title: gt`Connect sign-in failed`,
+        description:
+          thrownErrorMessage(error, messages) ?? gt`Check the service and sign in again.`,
+      });
+    });
+  };
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -34,36 +67,108 @@ export function HostedEmptyState() {
           </div>
         </WorkspacePageHeader>
 
-        <Empty className="flex-1">
-          <EmptyHeader>
-            <EmptyTitle>
-              {localEnvironmentOff ? <T>This computer is off</T> : <T>No computer connected</T>}
-            </EmptyTitle>
-            <EmptyDescription>
-              {localEnvironmentOff ? (
-                <T>Turn it back on, or connect a different computer.</T>
-              ) : cloudEnabled ? (
-                <T>Your agents run on your computer.</T>
+        {recovery.status === "loading" ? null : recovery.status === "reauth-required" ? (
+          <Empty className="flex-1">
+            <EmptyHeader>
+              <EmptyTitle>
+                <T>Sign in required</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                {singleRecovery ? (
+                  singleRecovery.pendingHostLabels.length > 0 ? (
+                    <T>
+                      Sign in to <Var>{singleRecovery.name}</Var> again to reconnect{" "}
+                      <Var>{singleRecovery.pendingHostLabels.join(", ")}</Var>.
+                    </T>
+                  ) : (
+                    <T>
+                      Sign in to <Var>{singleRecovery.name}</Var> again.
+                    </T>
+                  )
+                ) : (
+                  <T>Sign in again to reconnect your Connect services.</T>
+                )}
+              </EmptyDescription>
+            </EmptyHeader>
+            {recovery.instances.length > 1 ? (
+              <ul className="w-full max-w-sm space-y-1 text-left text-sm text-muted-foreground">
+                {recovery.instances.map((instance) => (
+                  <li key={instance.instanceId} className="wrap-anywhere">
+                    <bdi className="font-medium text-foreground">{instance.name}</bdi>
+                    {instance.pendingHostLabels.length > 0 ? (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <bdi>{instance.pendingHostLabels.join(", ")}</bdi>
+                      </>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <EmptyContent>
+              {singleInstance ? (
+                <Button size="sm" disabled={signInPending} onClick={signIn}>
+                  {signInPending ? <Spinner size="sm" /> : null}
+                  <T>Sign in</T>
+                </Button>
               ) : (
-                <T>Your agents run on your computer. Start Kode there first.</T>
+                <Button render={<Link to="/connect-services" />} size="sm">
+                  <T>Sign in</T>
+                </Button>
               )}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            {localEnvironmentOff ? (
-              <Button render={<Link to="/settings/connections" />} size="sm">
-                <T>Open Environments</T>
+              <Button render={<Link to="/connect-services" />} variant="outline" size="sm">
+                <T>Manage Connect services</T>
               </Button>
-            ) : (
-              <ol className="w-full space-y-4 text-left">
-                {cloudEnabled ? <T3ConnectSteps /> : <PairingSteps />}
-              </ol>
-            )}
-            <Button render={<Link to="/connect-services" />} variant="outline" size="sm">
-              <T>Manage Connect services</T>
-            </Button>
-          </EmptyContent>
-        </Empty>
+            </EmptyContent>
+          </Empty>
+        ) : recovery.status === "select-host" ? (
+          <Empty className="flex-1">
+            <EmptyHeader>
+              <EmptyTitle>
+                <T>Choose an environment</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>Select a host from your signed-in Connect account.</T>
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button render={<Link to="/connect-services" />} size="sm">
+                <T>Choose environment</T>
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <Empty className="flex-1">
+            <EmptyHeader>
+              <EmptyTitle>
+                {localEnvironmentOff ? <T>This computer is off</T> : <T>No computer connected</T>}
+              </EmptyTitle>
+              <EmptyDescription>
+                {localEnvironmentOff ? (
+                  <T>Turn it back on, or connect a different computer.</T>
+                ) : cloudEnabled ? (
+                  <T>Your agents run on your computer.</T>
+                ) : (
+                  <T>Your agents run on your computer. Start Kode there first.</T>
+                )}
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              {localEnvironmentOff ? (
+                <Button render={<Link to="/settings/connections" />} size="sm">
+                  <T>Open Environments</T>
+                </Button>
+              ) : (
+                <ol className="w-full space-y-4 text-left">
+                  {cloudEnabled ? <T3ConnectSteps /> : <PairingSteps />}
+                </ol>
+              )}
+              <Button render={<Link to="/connect-services" />} variant="outline" size="sm">
+                <T>Manage Connect services</T>
+              </Button>
+            </EmptyContent>
+          </Empty>
+        )}
       </div>
     </SidebarInset>
   );

@@ -16,6 +16,7 @@ import {
   type StoredConnectSelection,
   type StoredConnectInstance,
   type ConnectPlatform,
+  ownsConnectSource,
 } from "./catalogStore.ts";
 import {
   type ConnectDirectoryView,
@@ -38,19 +39,22 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
   const registry = yield* EnvironmentRegistry;
   const instances = yield* KodeConnectInstances;
   const keys = Option.getOrUndefined(yield* Effect.serviceOption(ConnectProofKeyStore));
-  const persistent =
-    catalog && keys ? yield* makePersistentConnectSessions(catalog, keys) : undefined;
   const lifecycle = yield* KeyedLock.make<string>();
   const keyLifecycle = yield* KeyedLock.make<string>();
   const random = yield* SecureRandom.SecureRandom;
+  const managementVersion = yield* SubscriptionRef.make(0);
+  const notifyManagement = SubscriptionRef.update(managementVersion, (value) => value + 1).pipe(
+    Effect.asVoid,
+  );
   const storageUnavailable = () =>
     new ConnectionBlockedError({
       reason: "configuration",
       detail: "Secure multi-Connect storage is unavailable on this client.",
     });
-
-  const managementVersion = yield* SubscriptionRef.make(0);
-  const notifyManagement = SubscriptionRef.update(managementVersion, (value) => value + 1);
+  const persistent =
+    catalog && keys
+      ? yield* makePersistentConnectSessions(catalog, keys, notifyManagement)
+      : undefined;
 
   const snapshot = Effect.fn("ConnectRuntime.kodeSnapshot")(function* (
     saved: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>,
@@ -63,19 +67,47 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
     const durableInstances = durable
       ? new Map(durable.instances.map((value) => [value.instanceId, value]))
       : undefined;
-    for (const instance of live.values()) {
-      const stored = durableInstances?.get(instance.instanceId);
+    const ids = new Set<string>([
+      ...live.keys(),
+      ...(durable ? durable.instances.map((value) => value.instanceId) : []),
+    ]);
+    for (const id of ids) {
+      const instance = live.get(id);
+      const stored = durableInstances?.get(id);
       if (durableInstances && !stored) continue;
+      if (!instance && !stored) continue;
       const version =
         stored &&
         selectKodeConnectVersion(stored.discovery, stored.discovery.serviceId, stored.platform);
-      const account = instance.account ?? stored?.account;
+      const account = instance?.account ?? stored?.account;
+      const pendingSelections =
+        durable && stored
+          ? durable.selections
+              .filter((selection) => {
+                if (
+                  selection.source.instanceId !== stored.instanceId ||
+                  !ownsConnectSource(stored, selection.source)
+                )
+                  return false;
+                const active = saved.get(selection.environmentId)?.target;
+                return !(
+                  active?._tag === "KodeConnectConnectionTarget" &&
+                  Equal.equals(active.source, selection.source)
+                );
+              })
+              .map(({ environmentId, label, enabled, source }) => ({
+                environmentId,
+                label,
+                enabled,
+                source,
+              }))
+          : undefined;
       rows.push({
-        id: instance.instanceId,
-        name: stored?.name ?? instance.name,
+        id,
+        name: stored?.name ?? instance!.name,
         providerId: "kode-connect",
-        serviceId: instance.serviceId,
-        enabled: stored?.enabled ?? instance.enabled,
+        serviceId: instance?.serviceId ?? stored!.discovery.serviceId,
+        enabled: stored?.enabled ?? instance!.enabled,
         ...(stored
           ? {
               signingKeyId: stored.discovery.signingIdentity.keyId,
@@ -88,49 +120,63 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
             }
           : {}),
         ...(account ? { account: { subject: account.subject, issuer: account.issuer } } : {}),
-        ...(instance.generation ? { generation: instance.generation } : {}),
-        ...(instance.scopes ? { scopes: instance.scopes } : {}),
-        listed: instance.listed,
-        refreshing: instance.refreshing,
-        ...(instance.error ? { error: instance.error } : {}),
-        environments: [...instance.environments.values()].map(
-          ({ target, availability }): ConnectDirectoryView => {
-            const occupiedEntry = saved.get(target.environmentId);
-            const local = isLocalPlatformEntry(occupiedEntry);
-            const occupied = occupiedEntry?.target;
-            const selected =
-              !local &&
-              occupied?._tag === "KodeConnectConnectionTarget" &&
-              Equal.equals(occupied.source, target.source);
-            const conflict =
-              occupied === undefined || local
-                ? undefined
-                : occupied._tag !== "KodeConnectConnectionTarget"
-                  ? "unverified-legacy-identity"
-                  : occupied.source.hostKeyId !== target.source.hostKeyId
-                    ? "host-key-mismatch"
-                    : undefined;
-            return {
-              environmentId: target.environmentId,
-              label: target.label,
-              endpoint: target.endpoint,
-              availability,
-              source: { providerId: "kode-connect", ...target.source },
-              selected,
-              ...(selected && occupied.transport ? { transport: occupied.transport } : {}),
-              ...(local ? { local: true } : {}),
-              ...(conflict ? { conflict } : {}),
-              ...(conflict === "unverified-legacy-identity" && occupiedEntry
-                ? {
-                    savedConnection: {
-                      target: occupiedEntry.target,
-                      profile: occupiedEntry.profile,
-                    },
-                  }
-                : {}),
-            };
-          },
-        ),
+        ...(stored?.reauthAccount
+          ? {
+              reauthAccount: {
+                subject: stored.reauthAccount.subject,
+                issuer: stored.reauthAccount.issuer,
+              },
+            }
+          : {}),
+        ...(stored?.enabled && !stored.account && stored.reauthAccount
+          ? { reauthRequired: true }
+          : {}),
+        ...(pendingSelections !== undefined ? { pendingSelections } : {}),
+        ...(instance?.generation ? { generation: instance.generation } : {}),
+        ...(instance?.scopes ? { scopes: instance.scopes } : {}),
+        listed: instance?.listed ?? false,
+        refreshing: instance?.refreshing ?? false,
+        ...(instance?.error ? { error: instance.error } : {}),
+        environments: instance
+          ? [...instance.environments.values()].map(
+              ({ target, availability }): ConnectDirectoryView => {
+                const occupiedEntry = saved.get(target.environmentId);
+                const local = isLocalPlatformEntry(occupiedEntry);
+                const occupied = occupiedEntry?.target;
+                const selected =
+                  !local &&
+                  occupied?._tag === "KodeConnectConnectionTarget" &&
+                  Equal.equals(occupied.source, target.source);
+                const conflict =
+                  occupied === undefined || local
+                    ? undefined
+                    : occupied._tag !== "KodeConnectConnectionTarget"
+                      ? "unverified-legacy-identity"
+                      : occupied.source.hostKeyId !== target.source.hostKeyId
+                        ? "host-key-mismatch"
+                        : undefined;
+                return {
+                  environmentId: target.environmentId,
+                  label: target.label,
+                  endpoint: target.endpoint,
+                  availability,
+                  source: { providerId: "kode-connect", ...target.source },
+                  selected,
+                  ...(selected && occupied.transport ? { transport: occupied.transport } : {}),
+                  ...(local ? { local: true } : {}),
+                  ...(conflict ? { conflict } : {}),
+                  ...(conflict === "unverified-legacy-identity" && occupiedEntry
+                    ? {
+                        savedConnection: {
+                          target: occupiedEntry.target,
+                          profile: occupiedEntry.profile,
+                        },
+                      }
+                    : {}),
+                };
+              },
+            )
+          : [],
       });
     }
     return rows as ReadonlyArray<ConnectInstanceView>;
@@ -163,6 +209,14 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
       _tag: "KodeConnectConnectionRegistration",
       target: record.target,
     });
+  });
+
+  const removeSelection = Effect.fn("ConnectRuntime.removeSelection")(function* (selection: {
+    readonly environmentId: EnvironmentId;
+    readonly source: KodeConnectSource;
+  }) {
+    if (!persistent) return yield* storageUnavailable();
+    yield* persistent.removeSelection(selection).pipe(Effect.ensuring(notifyManagement));
   });
 
   const publishConfiguration = (instance: StoredConnectInstance, error?: ConnectionAttemptError) =>
@@ -221,6 +275,7 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
           ...latest,
           selections: latest.selections.filter((value) => !Equal.equals(value, selection)),
         }));
+        yield* notifyManagement;
         continue;
       }
       if (record.availability !== "online") continue;
@@ -380,6 +435,7 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
   return {
     snapshot,
     select,
+    removeSelection,
     changes: [
       SubscriptionRef.changes(instances.state).pipe(Stream.map(() => undefined)),
       SubscriptionRef.changes(managementVersion).pipe(Stream.map(() => undefined)),

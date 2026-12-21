@@ -91,6 +91,19 @@ describe("opening a workspace tab", () => {
     expect(back.routes.at(-1)).toMatchObject({ key: "thread", params: thread.params });
   });
 
+  it("remembers Connect services as a split-view Settings page", () => {
+    const selections = workspaceSelectionsIn(
+      [home, settings, { key: "connect-services", name: "SettingsConnectServices" }],
+      {},
+    );
+    expect(selections.settings).toBe("SettingsConnectServices");
+    expect(
+      names(
+        workspaceTabNavigationState({ routes: [home, settings] }, "settings", selections, columns),
+      ),
+    ).toEqual(["Home", "Settings", "SettingsConnectServices"]);
+  });
+
   it("reopens a draft the tab showed after its last chat, until another chat opens", () => {
     const columns = { columns: true, check: available };
     const draft = { key: "draft", name: "Thread", params: { draft: { requestId: "r" } } };

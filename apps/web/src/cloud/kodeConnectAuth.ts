@@ -8,11 +8,15 @@ import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { connectManagement } from "../connection/connect";
 import { toastManager } from "../components/ui/toast";
+import { shareConnectSignIn } from "./connectSignInPending";
 import {
+  type ConnectAuthDestination,
   isConnectServerBuild,
   rememberConnectDestination,
   takeConnectDestination,
 } from "./connectServer";
+
+export { useConnectSignInPending } from "./connectSignInPending";
 
 const OWNER_KEY = isConnectServerBuild
   ? "kode-connect-web:oauth-owner"
@@ -48,7 +52,7 @@ export function connectRedirectUri() {
   return new URL("/connect-callback", window.location.origin).href;
 }
 
-export async function signInConnect(instance: ConnectInstanceView) {
+async function signInConnectNow(instance: ConnectInstanceView) {
   if (window.desktopBridge) {
     const bridge = window.desktopBridge.connectAuth;
     if (!bridge || !instance.issuer) throw new Error(m(msg("Update Kode to use Connect sign-in.")));
@@ -95,10 +99,14 @@ export async function signInConnect(instance: ConnectInstanceView) {
     }
     return;
   }
-  return signInBrowserConnect(instance.id);
+  return signInBrowserConnectNow(instance.id);
 }
 
-export async function signInBrowserConnect(instanceId: string) {
+export function signInConnect(instance: ConnectInstanceView) {
+  return shareConnectSignIn(instance.id, () => signInConnectNow(instance));
+}
+
+async function signInBrowserConnectNow(instanceId: string) {
   const redirectUri = connectRedirectUri();
   if (!window.isSecureContext)
     throw new Error(m(msg("Connect sign-in requires HTTPS or a trusted local address.")));
@@ -107,8 +115,12 @@ export async function signInBrowserConnect(instanceId: string) {
     ownerId: tabOwner(),
     redirectUri,
   });
-  if (isConnectServerBuild) rememberConnectDestination(instanceId, login.state);
+  rememberConnectDestination(instanceId, login.state);
   window.location.assign(login.authorizationUrl);
+}
+
+export function signInBrowserConnect(instanceId: string) {
+  return shareConnectSignIn(instanceId, () => signInBrowserConnectNow(instanceId));
 }
 
 export async function cancelConnectSignIn(id: string) {
@@ -124,8 +136,8 @@ export async function cancelConnectSignIn(id: string) {
 }
 
 /** Strip the callback before routing, analytics, or any subsequent requests see its code. */
-export function startKodeConnectAuthDelivery() {
-  if (window.desktopBridge || window.location.pathname !== "/connect-callback") return;
+export function startKodeConnectAuthDelivery(): ConnectAuthDestination | null {
+  if (window.desktopBridge || window.location.pathname !== "/connect-callback") return null;
   const callbackUrl = window.location.href;
   window.history.replaceState(null, "", "/connect-services");
   const ownerId = sessionStorage.getItem(OWNER_KEY);
@@ -134,10 +146,12 @@ export function startKodeConnectAuthDelivery() {
       type: "error",
       title: m(msg("Connect sign-in could not finish. Return to the original tab and try again.")),
     });
-    return;
+    return null;
   }
-  const destination = isConnectServerBuild ? takeConnectDestination(callbackUrl) : null;
-  if (destination) window.history.replaceState(null, "", destination);
+  const destination = takeConnectDestination(callbackUrl);
+  if (destination) {
+    window.history.replaceState(destination.state ?? null, "", destination.to);
+  }
   void runConnectCommand(connectManagement.finishLogin, { ownerId, callbackUrl }).then(
     () => toastManager.add({ type: "success", title: m(msg("Connect signed in.")) }),
     () =>
@@ -146,4 +160,5 @@ export function startKodeConnectAuthDelivery() {
         title: m(msg("Connect sign-in could not finish. Check the service and sign in again.")),
       }),
   );
+  return destination;
 }
