@@ -1,0 +1,4 @@
+interface:
+  display_name: "Kode Local Release"
+  short_description: "Verify, publish, and install Kode builds locally"
+  default_prompt: "Use $kode-local-release to publish or adopt a Kode build on this machine."
