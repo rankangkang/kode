@@ -13,7 +13,6 @@ interface AuthorityTracker {
   readonly family: (environmentId: EnvironmentId) => Atom.Atom<string>;
   readonly current: (environmentId: EnvironmentId) => string;
 }
-
 // Legacy callers keep their existing atom keys. Every explicit V1 selection gets a new
 // key, even when switching back to a previously selected account or device.
 const trackers = new WeakMap<object, AuthorityTracker>();
@@ -110,11 +109,51 @@ export function targetMatchesAuthority(
     authority
   );
 }
+const authorityFor = (
+  authorities: ReadonlyMap<EnvironmentId, string>,
+  environmentId: EnvironmentId,
+) => authorities.get(environmentId) ?? LEGACY_AUTHORITY;
+
+export const currentEnvironmentAuthority = (environmentId: EnvironmentId) =>
+  Effect.serviceOption(KodeConnectInstances).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(LEGACY_AUTHORITY),
+        onSome: (instances) =>
+          SubscriptionRef.get(instances.authorities).pipe(
+            Effect.map((authorities) => authorityFor(authorities, environmentId)),
+          ),
+      }),
+    ),
+  );
+
+export const environmentAuthorityChanges = (environmentId: EnvironmentId) =>
+  Stream.unwrap(
+    Effect.serviceOption(KodeConnectInstances).pipe(
+      Effect.map(
+        Option.match({
+          onNone: () => Stream.succeed(LEGACY_AUTHORITY),
+          onSome: (instances) =>
+            SubscriptionRef.changes(instances.authorities).pipe(
+              Stream.map((authorities) => authorityFor(authorities, environmentId)),
+              Stream.changes,
+            ),
+        }),
+      ),
+    ),
+  );
 
 export function followAuthorityStream<A, E, R>(
   environmentId: EnvironmentId,
   authority: string,
   stream: Stream.Stream<A, E, R>,
+  options?: {
+    readonly onRemoved?: Stream.Stream<
+      A,
+      E,
+      Exclude<R, EnvironmentSupervisor.EnvironmentSupervisor>
+    >;
+  },
 ) {
   return followStreamInEnvironment(
     environmentId,
@@ -131,17 +170,6 @@ export function followAuthorityStream<A, E, R>(
         ),
       ),
     ),
+    options,
   );
-}
-
-export function authorityScopedWritable<A, R, E>(
-  runtime: Atom.AtomRuntime<R, E>,
-  environmentId: EnvironmentId,
-  atomFor: (authority: string) => Atom.Writable<A, A>,
-) {
-  const authority = environmentAuthorityAtom(runtime, environmentId);
-  return Atom.writable<A, A>(
-    (get) => get(atomFor(get(authority))),
-    (ctx, value) => ctx.set(atomFor(ctx.get(authority)), value),
-  ).pipe(Atom.setIdleTTL(0));
 }

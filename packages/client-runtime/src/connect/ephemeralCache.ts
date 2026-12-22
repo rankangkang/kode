@@ -44,6 +44,20 @@ export function makeEphemeralEnvironmentCache() {
         threads.set(value.projection.thread.id, value);
       }),
     ),
+    saveThreadIfNewer: Effect.fn("EphemeralEnvironmentCache.saveThreadIfNewer")(
+      (_, snapshot, wanted) =>
+        Effect.sync(() => {
+          if (closed || !wanted()) return false;
+          const threadId = snapshot.projection.thread.id;
+          const stored = threads.get(threadId);
+          if (stored !== undefined && stored.snapshotSequence >= snapshot.snapshotSequence) {
+            return false;
+          }
+          if (!wanted()) return false;
+          threads.set(threadId, snapshot);
+          return true;
+        }),
+    ),
     removeThread: Effect.fn("EphemeralEnvironmentCache.removeThread")((_, id) =>
       write(() => {
         threads.delete(id);
@@ -107,6 +121,15 @@ export const scopeLegacyCache = Effect.fn("scopeLegacyCache")(function* (
       ),
       saveThread: Effect.fn("ScopedLegacyCache.saveThread")((id, value) =>
         write(store.saveThread(id, value)),
+      ),
+      saveThreadIfNewer: Effect.fn("ScopedLegacyCache.saveThreadIfNewer")((id, value, wanted) =>
+        writes.withPermit(
+          Effect.suspend(() =>
+            closed
+              ? Effect.succeed(false)
+              : store.saveThreadIfNewer(id, value, () => !closed && wanted()),
+          ),
+        ),
       ),
       removeThread: Effect.fn("ScopedLegacyCache.removeThread")((id, thread) =>
         write(store.removeThread(id, thread)),

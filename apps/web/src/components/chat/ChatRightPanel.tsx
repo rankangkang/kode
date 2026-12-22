@@ -1,28 +1,41 @@
-import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { ChatPanelPosition } from "@t3tools/contracts/settings";
+import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
+import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
+import { useThreadPreviewState } from "../../previewStateStore";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
 
 type ChatRightPanelProps = Omit<
   RightPanelTabsProps,
-  "mode" | "inlineSize" | "maximized" | "position"
+  | "mode"
+  | "inlineSize"
+  | "maximized"
+  | "position"
+  | "previewSessions"
+  | "desktopByTabId"
+  | "previewRuntimeTabId"
+  | "widthStorageKey"
 > & {
+  readonly threadRef: ScopedThreadRef;
   readonly sheet: boolean;
   readonly position: ChatPanelPosition;
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
-  readonly widthStorageKey: string;
-  readonly heightStorageKey: string;
+  readonly widthStorageKey: string | undefined;
+  readonly heightStorageKey: string | undefined;
   readonly sheetAnimationDurationMs: number;
   readonly onCloseSheet: () => void;
 };
 
 /**
- * The panel's size state lives here rather than in ChatView, so resizing
- * does not rerender the conversation.
+ * The right panel, inline beside the chat column or as a sheet on narrow
+ * layouts. Resize and browser preview state live here rather than in ChatView
+ * so frequent updates stay localized to the panel.
  */
 export function ChatRightPanel(props: ChatRightPanelProps) {
   const {
+    threadRef,
     sheet,
     position,
     workspaceLayoutElement,
@@ -40,6 +53,9 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     widthStorageKey,
     heightStorageKey,
   });
+  const previewState = useThreadPreviewState(threadRef);
+  const resolvePreviewRuntimeTabId = (tabId: string) =>
+    previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId);
   if (!sheet) {
     return (
       <RightPanelTabs
@@ -48,6 +64,9 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
         position={position}
         maximized={maximized}
         inlineSize={inlineSize}
+        previewSessions={previewState.sessions}
+        desktopByTabId={previewState.desktopByTabId}
+        previewRuntimeTabId={resolvePreviewRuntimeTabId}
       />
     );
   }
@@ -62,6 +81,9 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
         mode="sheet"
         inlineSize={inlineSize}
         layoutControls={layoutControls}
+        previewSessions={previewState.sessions}
+        desktopByTabId={previewState.desktopByTabId}
+        previewRuntimeTabId={resolvePreviewRuntimeTabId}
       />
     </RightPanelSheet>
   );

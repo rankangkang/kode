@@ -13,7 +13,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
-import type { ReviewSectionItem } from "./reviewModel";
+import { getReviewSectionIdForCheckpoint, type ReviewSectionItem } from "./reviewModel";
 import { useReviewHeaderPresentation } from "./useReviewHeaderPresentation";
 import { T, useGT, Var, plural, part as gtPart } from "gt-react-native";
 import {
@@ -546,6 +546,9 @@ function ReviewFileNavigator({ files, sectionId, onSelectFile, ref }: ReviewFile
 type ReviewSheetProps = StaticScreenProps<{
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  /** A turn's changed file to open at, from a chat file link's Open diff. */
+  readonly turnCount?: number;
+  readonly path?: string;
 }>;
 
 export function ReviewSheet(props: ReviewSheetProps) {
@@ -557,7 +560,12 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const selectDetail = useSelectWorkspaceDetail();
   const insets = useSafeAreaInsets();
   const { themeAppearance: selectedTheme } = useAppearancePreferences();
-  const { environmentId, threadId } = props.route.params;
+  const {
+    environmentId,
+    threadId,
+    turnCount: initialTurnCount,
+    path: initialPath,
+  } = props.route.params;
   const environment = useEnvironmentPresentation(environmentId);
   const retryEnvironment = useRetryEnvironment();
   const isEnvironmentReady = environment.presentation?.connection.phase === "connected";
@@ -594,6 +602,13 @@ export function ReviewSheet(props: ReviewSheetProps) {
     repositorySelection !== null && repositorySelection.sectionId === selectedSection?.id
       ? (repositoryGroups?.find((group) => group.key === repositorySelection.key) ?? null)
       : null;
+  // A file link's Open diff names a file of one turn; it stays shown even as a hidden test file.
+  const initialFilePath =
+    initialTurnCount !== undefined &&
+    selectedSection?.id ===
+      getReviewSectionIdForCheckpoint({ checkpointTurnCount: initialTurnCount })
+      ? initialPath
+      : undefined;
   const {
     headerDiffSummary,
     nativeReviewDiffData,
@@ -611,6 +626,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     selectedSection,
     draftMessage,
     draftContext,
+    includePath: initialFilePath,
     repositoryFilter:
       selectedRepository === null || repositoryGroups === undefined
         ? null
@@ -642,6 +658,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
     if (isRefreshing) setFallbackScrollViewKey((key) => key + 1);
   }
   const reviewFileNavigatorRef = useRef<ReviewFileNavigatorHandle>(null);
+  const initialFileId =
+    initialFilePath === undefined
+      ? undefined
+      : nativeReviewDiffData.files.find((file) => file.path === initialFilePath)?.id;
   const reviewFiles = parsedDiff.kind === "files" ? parsedDiff.files : [];
   const canWriteGit = useEnvironmentScope(environmentId ?? null, AuthSourceControlWriteScope);
   const stageGit = useAtomCommand(vcsEnvironment.stageChanges);
@@ -1174,6 +1194,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
                     collapsedFileIdsJson={nativeBridge.collapsedFileIdsJson}
                     collapsedCommentIdsJson={nativeBridge.collapsedCommentIdsJson}
                     contentResetKey={`${reviewCache.threadKey}:${reviewContentKey}`}
+                    initialFileId={initialFileId ?? ""}
                     contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
                     contentInsetTop={listHeader ? 0 : topContentInset}
                     contentInsetBottom={effectiveBottomContentInset}

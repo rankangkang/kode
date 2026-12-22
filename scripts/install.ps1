@@ -248,7 +248,9 @@ function Test-KodeRuntime([string] $directory, [string] $runtimeVersion) {
   $productMarker = Join-Path $directory ".kode-runtime"
   try {
     return ([IO.File]::Exists((Join-Path $directory "t3.exe")) -and
+      [IO.File]::Exists($marker) -and
       [IO.File]::ReadAllText($marker).Trim() -eq $runtimeVersion -and
+      [IO.File]::Exists($productMarker) -and
       [IO.File]::ReadAllText($productMarker).Trim() -eq $runtimeVersion)
   } catch [IO.IOException] { return $false }
 }

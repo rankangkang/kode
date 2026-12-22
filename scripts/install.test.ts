@@ -533,7 +533,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
         env: { [pathKey]: `${binDir}\\;${process.env[pathKey] ?? ""}` },
       });
       expect(slashed.code, slashed.output).toBe(0);
-      expect(slashed.output).toContain("to use T3 Code here");
+      expect(slashed.output).toContain("to use Kode here");
       // The same when the install folder itself is given with a trailing separator.
       const bothSlashed = await installOver({
         script: "install.ps1",
@@ -542,25 +542,35 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
         env: { [pathKey]: `${binDir}\\;${process.env[pathKey] ?? ""}` },
       });
       expect(bothSlashed.code, bothSlashed.output).toBe(0);
-      expect(bothSlashed.output).toContain("to use T3 Code here");
+      expect(bothSlashed.output).toContain("to use Kode here");
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
   });
 });
 
-describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer checksum", () => {
-  it.each(
-    ["home\\data", "home\ndata"].flatMap((homeName) =>
-      [
-        { validChecksum: true, validProduct: true },
-        { validChecksum: false, validProduct: true },
-        { validChecksum: true, validProduct: false },
-      ].map((row) => ({ homeName, ...row })),
+describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer archive", () => {
+  it.each([
+    ...["home\\data", "home\ndata"].flatMap((homeName) =>
+      [true, false].flatMap((validChecksum) =>
+        [true, false].map((validProduct) => ({
+          homeName,
+          validChecksum,
+          validProduct,
+          cache: "empty",
+        })),
+      ),
     ),
-  )(
-    "verifies home $homeName with valid checksum $validChecksum and product $validProduct",
-    async ({ homeName, validChecksum, validProduct }) => {
+    { homeName: "home", validChecksum: true, validProduct: true, cache: "missing binary" },
+    {
+      homeName: "home",
+      validChecksum: true,
+      validProduct: true,
+      cache: "non-executable binary",
+    },
+  ])(
+    "installs with $cache in $homeName and valid checksum $validChecksum and product $validProduct",
+    async ({ homeName, validChecksum, validProduct, cache }) => {
       const availableTools = ["sha256sum", "shasum"].filter(
         (tool) =>
           NodeChildProcess.spawnSync("sh", ["-c", 'command -v "$1"', "sh", tool]).status === 0,
@@ -582,8 +592,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
             "tar",
             "gzip",
             "cut",
-            "curl",
             "cat",
+            "curl",
             "wc",
             "grep",
             "mkdir",
@@ -610,6 +620,16 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
           );
           if (validProduct)
             await NodeFSP.writeFile(NodePath.join(root, stem, ".kode-runtime"), `${version}\n`);
+          if (cache !== "empty") {
+            const cached = NodePath.join(home, "runtime", "versions", version);
+            await NodeFSP.mkdir(cached, { recursive: true });
+            await NodeFSP.writeFile(NodePath.join(cached, ".install-complete"), `${version}\n`);
+            await NodeFSP.writeFile(NodePath.join(cached, ".kode-runtime"), `${version}\n`);
+            if (cache === "non-executable binary")
+              await NodeFSP.writeFile(NodePath.join(cached, "t3"), "#!/bin/sh\n", {
+                mode: 0o644,
+              });
+          }
           const archivePath = NodePath.join(root, archiveName);
           NodeChildProcess.execFileSync("tar", ["-czf", archivePath, "-C", root, stem]);
           const archive = await NodeFSP.readFile(archivePath);

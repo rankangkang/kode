@@ -253,6 +253,25 @@ it.effect("runs at most two release lookups at once", () =>
   }),
 );
 
+it.effect("retries a failed lookup instead of caching the failure", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const service = yield* makeService(() => {
+      calls += 1;
+      return Effect.succeed(
+        calls === 1 ? new Response(null, { status: 503 }) : Response.json(metadata(stable)),
+      );
+    });
+    const first = yield* service.get({ spec: stable }).pipe(Effect.result);
+    expect(Result.isFailure(first)).toBe(true);
+    expect(yield* service.get({ spec: stable })).toEqual({
+      version: stable,
+      databaseMigration: 42,
+    });
+    expect(calls).toBe(2);
+  }),
+);
+
 it.effect.each(["--registry=https://example.com", "../other", "other-package@latest", "*", ""])(
   "rejects invalid release specs before requesting metadata: %s",
   (spec) =>

@@ -2,6 +2,7 @@ import { uncommittedReviewSource } from "@t3tools/client-runtime/state/review";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import {
+  branchChangesStatusRevision,
   revisionedQuery,
   workingTreeStatusRevision,
 } from "@t3tools/client-runtime/state/revisionedQuery";
@@ -16,7 +17,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
 import { useCheckpointDiff } from "../../state/queries";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
-import { useEnvironmentPresentation } from "../../state/presentation";
+import { useEnvironmentConnection } from "../../state/presentation";
 import { lastReviewGitSectionsAtom, reviewEnvironment } from "../../state/review";
 import { reviewTurnDiffText } from "@t3tools/client-runtime/state/thread-repositories";
 import { lastReviewTurnDiffsAtom } from "../../state/reviewTurnDiffs";
@@ -63,11 +64,11 @@ export function useReviewSections(input: {
   const fileAccessSession = useEnvironmentQuery(
     environmentId === undefined ? null : environmentSession.sessionStateAtom(environmentId),
   );
-  const fileEnvironment = useEnvironmentPresentation(environmentId ?? null);
+  const fileEnvironment = useEnvironmentConnection(environmentId ?? null);
   const fileAccess = resolveFilesystemReadAccess(
     {
       isCatalogReady: fileEnvironment.isReady,
-      connection: fileEnvironment.presentation?.connection ?? null,
+      connection: fileEnvironment.connection,
       session: fileAccessSession.data,
       sessionError: fileAccessSession.error,
     },
@@ -124,7 +125,17 @@ export function useReviewSections(input: {
       unstagedPreview.refresh();
     },
   };
-  const branchPreview = useEnvironmentQuery(diffPreviewQuery("branch-range"));
+  const branchDetail = branchChangesStatusRevision(gitStatus.data);
+  const branchQuery = diffPreviewQuery("branch-range");
+  const branchPreview = useEnvironmentQuery(
+    branchQuery
+      ? revisionedQuery(
+          branchQuery,
+          null,
+          branchDetail === undefined ? {} : { detail: branchDetail },
+        )
+      : null,
+  );
   const lastGitSections = useAtomValue(
     environmentId !== undefined && selectedThreadCwd !== null
       ? lastReviewGitSectionsAtom(environmentId, selectedThreadCwd)

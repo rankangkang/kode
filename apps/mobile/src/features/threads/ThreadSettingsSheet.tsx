@@ -986,6 +986,7 @@ function ModelRail() {
                       iconUrl={model.providerIconUrl}
                       displayName={model.providerLabel}
                       accentColor={model.providerBadge?.accentColor}
+                      badgeText={model.providerBadge.initials}
                       showBadge
                       surfaceClassName={selected ? "border-grouped-card" : "border-screen"}
                       size={24}
@@ -1252,7 +1253,7 @@ function ThreadSettingsModelsScreen() {
         hideBarWithBottomSearch
         hideBottomBorder
       />
-      <ScreenContent surface="screen">
+      <ScreenContent surface="screen" avoidsKeyboard>
         <ThreadSettingsMainContent
           topInset={Math.max(searchToolbarInset ? 12 : 0, overlap)}
           bottomInset={insets.bottom}
@@ -1337,10 +1338,7 @@ export function ExistingThreadSettingsRouteScreen({
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
       onSelectModel={(option) => {
-        const selection = withStoredThreadModelOptions(
-          option.selection,
-          selectedThread.modelSelection,
-        );
+        const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
         rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
         updateModelSelection(selection);
       }}

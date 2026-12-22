@@ -2,7 +2,7 @@ import type { ProviderInstanceId } from "@t3tools/contracts";
 import {
   normalizeAcpRegistryCommands,
   type AcpRegistryAvailableCommands,
-} from "@t3tools/provider-acp-registry/server";
+} from "@t3tools/provider-acp-registry/server/AcpRegistryCommands";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import * as Deferred from "effect/Deferred";

@@ -1,5 +1,5 @@
 import { ProviderInstanceId } from "@t3tools/contracts";
-import { normalizeAcpRegistryCommands } from "@t3tools/provider-acp-registry/server";
+import { normalizeAcpRegistryCommands } from "@t3tools/provider-acp-registry/server/AcpRegistryCommands";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

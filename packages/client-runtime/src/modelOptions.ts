@@ -1,6 +1,7 @@
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
+  resolveProviderInstanceInitials,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import { msg, mSource, type M } from "gt-i18n";
@@ -15,12 +16,9 @@ import type {
 import {
   isManagedDriverAllowed,
   isProviderDriverKind,
-  resolveProjectProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
 } from "@t3tools/contracts";
-import {
-  buildExplicitProviderOptionSelectionsFromDescriptors,
-  getProviderOptionDescriptors,
-} from "@t3tools/shared/model";
+import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
@@ -41,6 +39,7 @@ export type ModelOption = {
   readonly providerKey: string;
   readonly providerLabel: string;
   readonly providerDriver: string;
+  readonly supportsAudioInput?: boolean;
   readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly providerIconUrl?: string | undefined;
   readonly providerBadge?:
@@ -48,6 +47,7 @@ export type ModelOption = {
         readonly displayName: string;
         readonly accentColor?: string;
         readonly showBadge: boolean;
+        readonly initials: string;
       }
     | undefined;
   readonly isDefault: boolean;
@@ -89,16 +89,14 @@ function providerDisplayLabel(provider: {
 
 function isProviderEnabledForProject(
   config: T3ServerConfig | null | undefined,
-  provider:
-    | { readonly instanceId: ModelSelection["instanceId"]; readonly enabled: boolean }
-    | undefined,
+  provider: T3ServerConfig["providers"][number] | undefined,
   projectId: ProjectId | null,
 ): boolean {
   if (!provider) {
     return false;
   }
   return config?.settings
-    ? resolveProjectProviderInstanceEnabled(config.settings, projectId, provider.instanceId)
+    ? resolveReportedProviderEnabled(config.settings, projectId, provider)
     : provider.enabled;
 }
 
@@ -118,9 +116,7 @@ function isProjectDisabledOverride(
 
 function isDisabledForProject(
   config: T3ServerConfig | null | undefined,
-  provider:
-    | { readonly instanceId: ModelSelection["instanceId"]; readonly enabled: boolean }
-    | undefined,
+  provider: T3ServerConfig["providers"][number] | undefined,
   instanceId: ModelSelection["instanceId"],
   projectId: ProjectId | null,
 ): boolean {
@@ -150,31 +146,6 @@ function isDriverDisallowed(config: T3ServerConfig | null | undefined, driver: s
     isProviderDriverKind(driver) &&
     !isManagedDriverAllowed(policy, driver)
   );
-}
-
-function normalizeSelectionOptions(
-  selection: ModelSelection,
-  capabilities: ModelCapabilities | null,
-): ModelSelection {
-  if (!capabilities) {
-    return selection;
-  }
-  if (!selection.options?.length) {
-    return { instanceId: selection.instanceId, model: selection.model };
-  }
-  const options = buildExplicitProviderOptionSelectionsFromDescriptors(
-    getProviderOptionDescriptors({
-      caps: capabilities,
-      selections: selection.options,
-    }),
-    selection.options,
-  );
-  return options
-    ? { ...selection, options }
-    : {
-        instanceId: selection.instanceId,
-        model: selection.model,
-      };
 }
 
 const configsForCwd = new WeakMap<T3ServerConfig, Map<string | null, T3ServerConfig>>();
@@ -354,18 +325,17 @@ export function resolveThreadModelSelection(
 
 // Rows built after a pick on another instance carry no options for the thread's own model.
 export function withStoredThreadModelOptions(
-  selection: ModelSelection,
+  option: ModelOption,
   stored: ModelSelection,
 ): ModelSelection {
-  if (
-    (selection.options?.length ?? 0) > 0 ||
-    !stored.options?.length ||
-    selection.instanceId !== stored.instanceId ||
-    selection.model !== stored.model
-  ) {
-    return selection;
-  }
-  return { ...selection, options: stored.options };
+  const { selection } = option;
+  const pick =
+    !selection.options?.length &&
+    selection.instanceId === stored.instanceId &&
+    selection.model === stored.model
+      ? stored
+      : selection;
+  return normalizeSelectionOptions(pick, option.providerDriver, option.capabilities);
 }
 
 // A config is replaced, never changed, when the server pushes one. Thread screens, drafts and
@@ -442,6 +412,8 @@ function computeModelOptions(
         : undefined;
   };
   const badgeEntries = (config?.providers ?? []).map((provider) => ({
+    instanceId: provider.instanceId,
+    displayName: resolveProviderInstanceDisplayName(provider),
     driverKind: provider.driver,
     enabled: provider.enabled,
     acpRegistryAgentId: registryAgentId(provider.instanceId),
@@ -454,22 +426,22 @@ function computeModelOptions(
     const accentColor = normalizeProviderAccentColor(
       snapshot?.accentColor ?? instance?.accentColor,
     );
-    return {
+    const entry = {
+      instanceId,
       displayName: resolveProviderInstanceDisplayName({
         instanceId,
         driver,
         displayName: snapshot?.displayName ?? instance?.displayName,
       }),
+      driverKind: driver,
+      acpRegistryAgentId: registryAgentId(instanceId),
+      enabled: snapshot?.enabled ?? instance?.enabled ?? false,
+    };
+    return {
+      displayName: entry.displayName,
       ...(accentColor ? { accentColor } : {}),
-      showBadge: shouldShowInstanceBadge(
-        {
-          driverKind: driver,
-          accentColor,
-          acpRegistryAgentId: registryAgentId(instanceId),
-          enabled: snapshot?.enabled ?? instance?.enabled ?? false,
-        },
-        badgeEntries,
-      ),
+      showBadge: shouldShowInstanceBadge({ ...entry, accentColor }, badgeEntries),
+      initials: resolveProviderInstanceInitials(entry, badgeEntries),
     };
   };
 
@@ -514,6 +486,7 @@ function computeModelOptions(
         providerKey: provider.instanceId,
         providerLabel,
         providerDriver: provider.driver,
+        ...(model.supportsAudioInput ? { supportsAudioInput: true } : {}),
         providerBadge,
         ...(provider.supportedRuntimeModes === undefined
           ? {}
@@ -531,6 +504,7 @@ function computeModelOptions(
             instanceId: provider.instanceId,
             model: model.slug,
           },
+          provider.driver,
           model.capabilities,
         ),
       });
@@ -551,10 +525,11 @@ function computeModelOptions(
     if (existing) {
       options.set(key, {
         ...existing,
-        selection:
-          existing.providerDriver === "antigravity"
-            ? fallbackModelSelection
-            : normalizeSelectionOptions(fallbackModelSelection, existing.capabilities),
+        selection: normalizeSelectionOptions(
+          fallbackModelSelection,
+          existing.providerDriver,
+          existing.capabilities,
+        ),
       });
     } else if (
       // A hidden model adds no row. Hidden models are saved by slug, also for a saved alias.

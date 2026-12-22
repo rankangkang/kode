@@ -335,6 +335,15 @@ fs.readFileSync = (file, ...rest) => {
           [VERSION],
         );
 
+        // A surviving marker alone cannot make a missing executable runnable.
+        yield* fs.remove(path.join(staleOnlyDir, "t3"));
+        const repaired = yield* run(process.execPath, [launcher, "--version"], {
+          cwd: root,
+          env: { ...env, T3CODE_HOME: staleOnlyHome },
+        });
+        assert.equal(repaired.stdout.trim(), `t3 v${VERSION}`, repaired.stderr);
+        assert.equal(repaired.exitCode, 0);
+
         release.failNextRequests(403);
         const denied = yield* run(process.execPath, [launcher, "--version"], {
           cwd: root,

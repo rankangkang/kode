@@ -202,7 +202,10 @@ export function ComposerEditor({
           token.type === "mention" ? token.value : contextRecordFileName(displayRecord),
         );
         return {
-          type: token.type === "citation" || token.type === "excerpt" ? "context" : token.type,
+          type:
+            token.type === "citation" || token.type === "excerpt" || token.type === "secret"
+              ? "context"
+              : token.type,
           source: token.source,
           start: token.start,
           end: token.end,
@@ -218,7 +221,7 @@ export function ComposerEditor({
                 ? model.label
                 : token.type === "context"
                   ? contextChipLabel(token.label, record !== undefined, messages)
-                  : token.type === "citation" || token.type === "excerpt"
+                  : token.type === "citation" || token.type === "excerpt" || token.type === "secret"
                     ? token.value
                     : fileDisplayName(token.value),
           detail: token.type === "context" ? composerChipSizeSuffix(record, messages, locale) : "",

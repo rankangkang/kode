@@ -306,7 +306,7 @@ export class EnvironmentInternalError extends Schema.TaggedError<EnvironmentInte
   }
 
   override get message(): string {
-    return `The environment failed to answer this request (${this.reason}).`;
+    return this.detail?.trim() || `The environment failed to answer this request (${this.reason}).`;
   }
 }
 
@@ -1036,6 +1036,9 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
   .add(
     HttpApiEndpoint.get("cloudKeys", "/api/voice/cloud/keys", {
       headers: OptionalBearerHeaders,
+      query: Schema.Struct({
+        warm: Schema.optionalKey(CloudSpeechProvider),
+      }),
       success: CloudSpeechKeys,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),

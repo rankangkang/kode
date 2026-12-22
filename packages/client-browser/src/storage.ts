@@ -11,6 +11,7 @@ import {
   StoredOrchestrationShellSnapshot,
   StoredOrchestrationThreadSnapshot,
   decodeOrDiscardOrchestrationCache,
+  lastConnectedRoutesFromCatalog,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   removeCatalogValue,
@@ -18,6 +19,7 @@ import {
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
   setConnectionPinnedInCatalog,
+  setLastConnectedRouteInCatalog,
   setRoutesInCatalog,
   replaceCatalogValue,
   Persistence,
@@ -25,6 +27,7 @@ import {
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
+  storedThreadIsOlderThan,
 } from "@t3tools/client-runtime/platform";
 import { TokenStore } from "@t3tools/client-runtime/authorization";
 import { msg, mSource, type M } from "gt-i18n";
@@ -369,6 +372,41 @@ export function createBrowserStorage(options: BrowserStorageOptions) {
         resume(Effect.fail(catalogError("write", cause)));
       }
     }).pipe(Effect.withSpan("web.connectionStorage.writeDatabaseValue"));
+  }
+
+  // The read and the write share a transaction, so another tab cannot write between them.
+  function replaceDatabaseValueOnConnection(
+    database: IDBDatabase,
+    storeName: string,
+    key: IDBValidKey,
+    value: unknown,
+    replaces: (stored: unknown) => boolean,
+  ) {
+    return Effect.callback<boolean, ConnectionTransientError>((resume) => {
+      try {
+        const transaction = database.transaction(storeName, "readwrite");
+        const store = transaction.objectStore(storeName);
+        let wrote = false;
+        transaction.addEventListener("abort", () => {
+          resume(
+            Effect.fail(
+              catalogError("write", transaction.error ?? m(msg("Unknown IndexedDB write error"))),
+            ),
+          );
+        });
+        transaction.addEventListener("complete", () => {
+          resume(Effect.succeed(wrote));
+        });
+        const read = store.get(key);
+        read.addEventListener("success", () => {
+          if (!replaces(read.result)) return;
+          store.put(value, key);
+          wrote = true;
+        });
+      } catch (cause) {
+        resume(Effect.fail(catalogError("write", cause)));
+      }
+    }).pipe(Effect.withSpan("web.connectionStorage.replaceDatabaseValue"));
   }
 
   function removeDatabaseValueOnConnection(
@@ -1041,6 +1079,10 @@ export function createBrowserStorage(options: BrowserStorageOptions) {
           Effect.map((document) => document.pinnedEnvironmentIds),
           Effect.mapError((cause) => persistenceError("list-pinned-targets", cause)),
         ),
+        listLastConnectedRoutes: catalog.read.pipe(
+          Effect.map(lastConnectedRoutesFromCatalog),
+          Effect.mapError((cause) => persistenceError("list-targets", cause)),
+        ),
       });
       const registrationStore = Persistence.ConnectionRegistrationStore.of({
         register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
@@ -1084,6 +1126,13 @@ export function createBrowserStorage(options: BrowserStorageOptions) {
               .pipe(Effect.mapError((cause) => persistenceError("set-connection-pinned", cause)));
           },
         ),
+        setLastConnectedRoute: Effect.fn(
+          "Persistence.ConnectionRegistrationStore.setLastConnectedRoute",
+        )(function (environmentId, routeId) {
+          return catalog
+            .update((document) => setLastConnectedRouteInCatalog(document, environmentId, routeId))
+            .pipe(Effect.mapError((cause) => persistenceError("set-connection-routes", cause)));
+        }),
       });
       const profileStore = ProfileStore.make({
         get: (connectionId) =>
@@ -1297,6 +1346,32 @@ export function createBrowserStorage(options: BrowserStorageOptions) {
                     writeDatabaseValue(database, THREAD_STORE_NAME, key, payload),
                 });
               }),
+            );
+          },
+          Effect.mapError((cause) =>
+            cause._tag === "ConnectionPersistenceError"
+              ? cause
+              : persistenceError("save-thread", cause),
+          ),
+        ),
+        saveThreadIfNewer: Effect.fn("storage.saveThreadIfNewer")(
+          function* (environmentId, snapshot, wanted) {
+            if (!wanted()) return false;
+            const threadId = snapshot.projection.thread.id;
+            const encoded = yield* encodeStoredThreadSnapshot({
+              environmentId,
+              threadId,
+              snapshot,
+            }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+            if (Option.isNone(encoded)) return false;
+            return yield* withDatabase(database, (opened) =>
+              replaceDatabaseValueOnConnection(
+                opened,
+                THREAD_STORE_NAME,
+                threadCacheKey(environmentId, threadId),
+                encoded.value,
+                (stored) => wanted() && storedThreadIsOlderThan(stored, snapshot.snapshotSequence),
+              ),
             );
           },
           Effect.mapError((cause) =>

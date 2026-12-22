@@ -97,7 +97,8 @@ export const KODE_RUNTIME_PUBLISH_SCRIPT = `kode_publish_runtime() (
   done
   trap 'if [ "$(cat "$lock" 2>/dev/null || true)" = "$$" ]; then rm -f "$lock"; fi' EXIT
   trap 'exit 1' HUP INT TERM
-  if [ -x "$target/t3" ] && [ "$(cat "$target/.install-complete" 2>/dev/null)" = "$version" ] &&
+  if [ -f "$target/t3" ] && [ -x "$target/t3" ] &&
+    [ "$(cat "$target/.install-complete" 2>/dev/null)" = "$version" ] &&
     [ "$(cat "$target/.kode-runtime" 2>/dev/null)" = "$version" ]; then
     exit 0
   fi

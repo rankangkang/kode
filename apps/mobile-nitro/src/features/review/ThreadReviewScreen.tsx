@@ -1,24 +1,32 @@
 import { useLocalReviewFiles } from "./useLocalReviewFiles.ts";
-import { uncommittedReviewSource } from "@t3tools/client-runtime/state/review";
-import {
-  revisionedQuery,
-  workingTreeStatusRevision,
-} from "@t3tools/client-runtime/state/revisionedQuery";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { AuthSourceControlWriteScope, type GitPartialChangeInput } from "@t3tools/contracts";
-import { useEnvironmentScope } from "../../state/server.ts";
-import { vcsEnvironment } from "../../state/vcs.ts";
-import { confirmAlert, showAlert } from "../../ui/uikit.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadCheckpointSummaries } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { reviewTurnDiffText } from "@t3tools/client-runtime/state/thread-repositories";
 import { buildCheckpointDiffTargets } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import {
+  branchChangesStatusRevision,
+  revisionedQuery,
+  workingTreeStatusRevision,
+} from "@t3tools/client-runtime/state/revisionedQuery";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { uncommittedReviewSource } from "@t3tools/client-runtime/state/review";
+import {
+  AuthSourceControlWriteScope,
+  type EnvironmentId,
+  type GitPartialChangeInput,
+  type ScopedThreadRef,
+  type ThreadId,
+  type VcsStatusResult,
+} from "@t3tools/contracts";
 import {
   buildReviewCommentTarget,
   formatReviewSelectedRangeLabel,
   getSelectedReviewCommentLines,
 } from "@t3tools/shared/reviewCommentFormat";
+import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
+import { vcsEnvironment } from "../../state/vcs.ts";
+import { confirmAlert, showAlert } from "../../ui/uikit.ts";
 import { AsyncResult } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -49,7 +57,6 @@ import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
-import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, chooseOption } from "../../ui/uikit.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
@@ -73,19 +80,25 @@ import {
   resolveReviewSelectedSectionId,
   reviewDefaultSectionFor,
 } from "./reviewModel.ts";
+import { useFloatingBottom } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-/** A git preview of the thread's folder, or nothing while it cannot be read. */
+/**
+ * A git preview of the thread's folder, or nothing while it cannot be read. It follows Git
+ * status too: a checkout, pull or reset outside a turn moves no workspace mutation id.
+ */
 function useGitPreview(
   environmentId: EnvironmentId,
   cwd: string | null,
   sourceKind: ReviewGitSectionKind,
+  status: VcsStatusResult | null,
 ) {
-  const statusResult = useOptionalAtomValue(
-    cwd === null ? null : vcsEnvironment.status({ environmentId, input: { cwd } }),
-  );
-  const status = statusResult && AsyncResult.getOrElse(statusResult, () => null);
-  const revision = workingTreeStatusRevision(status);
+  const detail =
+    sourceKind === "working-tree"
+      ? workingTreeStatusRevision(status)
+      : sourceKind === "branch-range"
+        ? branchChangesStatusRevision(status)
+        : workingTreeStatusRevision(status);
   const atom =
     cwd === null
       ? null
@@ -100,7 +113,7 @@ function useGitPreview(
             },
           }),
           null,
-          revision === undefined ? {} : { detail: revision },
+          detail === undefined ? {} : { detail },
         );
   return { atom, result: useOptionalAtomValue(atom) };
 }
@@ -119,7 +132,9 @@ export interface ThreadReviewInspectorProps {
 export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewInspectorProps }) {
   const m = useMessages();
   const theme = useTheme();
-  const insets = useSafeArea("bottom", "left", "right");
+  const insets = useSafeArea("left", "right");
+  const selectionBarBottom = useFloatingBottom(12);
+  const quoteBarBottom = useFloatingBottom(16);
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const routeParams = useRoute().params as DetailRoutes["ThreadReview"];
   const inspector = props?.inspector;
@@ -134,8 +149,12 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const { thread, cwd, projectName } = useThreadWorkspace(threadRef);
   const access = useFilesystemReadAccess(environmentId);
   const gitCwd = access.canReadFiles ? cwd : null;
-  const staged = useGitPreview(environmentId, gitCwd, "staged");
-  const unstaged = useGitPreview(environmentId, gitCwd, "unstaged");
+  const statusResult = useOptionalAtomValue(
+    gitCwd === null ? null : vcsEnvironment.status({ environmentId, input: { cwd: gitCwd } }),
+  );
+  const status = statusResult === null ? null : AsyncResult.getOrElse(statusResult, () => null);
+  const staged = useGitPreview(environmentId, gitCwd, "staged", status);
+  const unstaged = useGitPreview(environmentId, gitCwd, "unstaged", status);
   const combined = uncommittedReviewSource(
     [staged, unstaged].flatMap((query) =>
       query.result ? (AsyncResult.getOrElse(query.result, () => null)?.sources ?? []) : [],
@@ -148,7 +167,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
         ? AsyncResult.map(staged.result, (data) => ({ ...data, sources: [combined] }))
         : unstaged.result,
   };
-  const branch = useGitPreview(environmentId, gitCwd, "branch-range");
+  const branch = useGitPreview(environmentId, gitCwd, "branch-range", status);
   const previewFor = (kind: ReviewGitSectionKind) =>
     kind === "staged"
       ? staged
@@ -176,12 +195,21 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
       ),
     [thread],
   );
+  // A file link's Open diff names a turn and a file in it; the selection starts on that turn.
+  const target = inspector === undefined ? routeParams : null;
+  const targetSectionId =
+    target?.turnCount === undefined
+      ? null
+      : getReviewSectionIdForCheckpoint({ checkpointTurnCount: target.turnCount });
   const reviewKey = `${environmentId}:${threadId}`;
-  const storedSectionId = useAtomValue(
+  const persistedSectionId = useAtomValue(
     preferencesAtom,
     (preferences) => preferences.reviewSelections?.[reviewKey] ?? null,
   );
+  const [pickedSectionId, setPickedSectionId] = useState<string | null>(null);
+  const storedSectionId = pickedSectionId ?? targetSectionId ?? persistedSectionId;
   const setStoredSectionId = (id: string) => {
+    setPickedSectionId(id);
     const current = appAtomRegistry.get(preferencesAtom).reviewSelections ?? {};
     void savePreferences({
       reviewSelections: Object.fromEntries(
@@ -259,14 +287,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   // Pending comments live in an app atom; a refreshed diff moves the lines they quote.
   useEffect(() => {
     if (sectionId === undefined || parsed.kind !== "files") return;
-    relocateReviewComments(
-      threadRef,
-      sectionId,
-      parsed.files.map((file) => ({
-        path: file.path,
-        lines: file.rows.filter((row) => row.kind === "line"),
-      })),
-    );
+    relocateReviewComments(threadRef, sectionId, parsed.files);
   }, [parsed, sectionId, threadRef]);
   const comments = useMemo(
     () =>
@@ -509,10 +530,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const [gitBusy, setGitBusy] = useState(false);
   const localReview =
     section?.kind === "working-tree" || section?.kind === "staged" || section?.kind === "unstaged";
-  const gitStatusResult = useOptionalAtomValue(
-    cwd ? vcsEnvironment.status({ environmentId, input: { cwd } }) : null,
-  );
-  const gitStatus = gitStatusResult ? AsyncResult.getOrElse(gitStatusResult, () => null) : null;
+  const gitStatus = status;
   const stagedCount = gitStatus?.workingTree.stagedFileCount ?? 0;
 
   const mutateGit = async (
@@ -807,6 +825,14 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
         <ReviewDiffView
           data={data}
           contentResetKey={sectionKey}
+          initialFileId={
+            target?.path !== undefined &&
+            target.turnCount !== undefined &&
+            section?.id ===
+              getReviewSectionIdForCheckpoint({ checkpointTurnCount: target.turnCount })
+              ? data.files.find((file) => file.path === target.path)?.id
+              : undefined
+          }
           collapsedFileIds={[...collapsed]}
           viewedFileIds={[...viewed]}
           selectedRowIds={selectedRowIds}
@@ -863,7 +889,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
             position: "absolute",
             left: insets.left + 16,
             right: insets.right + 16,
-            bottom: insets.bottom + 12,
+            bottom: selectionBarBottom,
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
@@ -916,7 +942,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
             position: "absolute",
             left: insets.left + 24,
             right: insets.right + 24,
-            bottom: insets.bottom + 16,
+            bottom: quoteBarBottom,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",

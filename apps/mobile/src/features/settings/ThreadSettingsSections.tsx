@@ -111,6 +111,12 @@ export function SettingsLabsRouteScreen() {
                 void savePreferences({ boringSidebarEnabled: value });
               }}
             />
+            <SettingsSwitchRow
+              icon="paintbrush"
+              label={gt`Group color background`}
+              value={preferences.value.sidebarThreadGroupTint === true}
+              onValueChange={(value) => void savePreferences({ sidebarThreadGroupTint: value })}
+            />
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">
             {gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
@@ -139,6 +145,12 @@ export function SettingsLabsRouteScreen() {
           icon="arrow.down.right.and.arrow.up.left"
           setting="backgroundCompactionEnabled"
           description={m(backgroundCompactionDescription)}
+        />
+        <MachineBetaSection
+          title={gt`MCP gateway`}
+          icon="server.rack"
+          setting="mcpGatewayEnabled"
+          description={gt`Agents reach HTTP MCP servers through T3 Code, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.`}
         />
       </ScrollView>
     </SettingsScreen>
@@ -354,7 +366,8 @@ export function NewThreadSettingsSection() {
 type MachineBetaSetting =
   | "fastWorktreeCheckout"
   | "threadGroupsEnabled"
-  | "backgroundCompactionEnabled";
+  | "backgroundCompactionEnabled"
+  | "mcpGatewayEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
 function MachineBetaSection({

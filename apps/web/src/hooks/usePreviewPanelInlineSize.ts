@@ -14,23 +14,26 @@ const SIBLING_COLUMN_MIN_WIDTH = 360;
 const SIBLING_COLUMN_MIN_HEIGHT = 320;
 const PREVIEW_PANEL_DEFAULT_WIDTH = 540;
 
-function measurePanelSizes(container?: HTMLElement | null) {
-  const viewportWidth = typeof window === "undefined" ? 1280 : window.innerWidth;
-  const viewportHeight = typeof window === "undefined" ? 800 : window.innerHeight;
+function measurePanelSizes(
+  viewportWidth = typeof window === "undefined" ? 1280 : window.innerWidth,
+  viewportHeight = typeof window === "undefined" ? 800 : window.innerHeight,
+  containerWidth?: number,
+  containerHeight?: number,
+) {
   return {
     maxWidth: getMaxSize(
       viewportWidth,
-      container?.clientWidth,
+      containerWidth,
       PREVIEW_PANEL_MIN_WIDTH,
       SIBLING_COLUMN_MIN_WIDTH,
     ),
     maxHeight: getMaxSize(
       viewportHeight,
-      container?.clientHeight,
+      containerHeight,
       PREVIEW_PANEL_MIN_HEIGHT,
       SIBLING_COLUMN_MIN_HEIGHT,
     ),
-    defaultHeight: Math.floor((container?.clientHeight ?? viewportHeight) / 2),
+    defaultHeight: Math.floor((containerHeight ?? viewportHeight) / 2),
   };
 }
 
@@ -70,9 +73,18 @@ export function usePreviewPanelInlineSize(
   });
   const observeContainer = (host: HTMLElement) => {
     const layout = container ?? (enabled ? host.parentElement : null);
+    // The panel's own window: a thread pop-out has its own width and height.
+    const view = host.ownerDocument.defaultView ?? window;
+    let containerWidth: number | undefined;
+    let containerHeight: number | undefined;
     // Only derived sizes are stored, so a sidebar drag skips renders once the cap stops changing.
     const measure = () => {
-      const next = measurePanelSizes(layout);
+      const next = measurePanelSizes(
+        view.innerWidth,
+        view.innerHeight,
+        containerWidth,
+        containerHeight,
+      );
       setSizes((current) =>
         (
           stacked
@@ -83,20 +95,32 @@ export function usePreviewPanelInlineSize(
           : next,
       );
     };
-    measure();
     let frame = 0;
     const onResize = () => {
       if (frame !== 0) return;
-      frame = window.requestAnimationFrame(() => {
+      frame = view.requestAnimationFrame(() => {
         frame = 0;
         measure();
       });
     };
-    window.addEventListener("resize", onResize);
-    const stopObserving = layout ? observeResize(layout, measure) : undefined;
+    view.addEventListener("resize", onResize);
+    // The first observation is flushed before paint, so the width is clamped without an
+    // over-wide flash and without forcing layout from the ref callback.
+    let stopObserving: (() => void) | undefined;
+    if (layout) {
+      stopObserving = observeResize(layout, (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) return;
+        containerWidth = entry.contentRect.width;
+        containerHeight = entry.contentRect.height;
+        measure();
+      });
+    } else {
+      measure();
+    }
     return () => {
-      window.removeEventListener("resize", onResize);
-      if (frame !== 0) window.cancelAnimationFrame(frame);
+      view.removeEventListener("resize", onResize);
+      if (frame !== 0) view.cancelAnimationFrame(frame);
       stopObserving?.();
     };
   };

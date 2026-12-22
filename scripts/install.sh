@@ -135,7 +135,8 @@ kode_publish_runtime() (
   done
   trap 'if [ "$(cat "$lock" 2>/dev/null || true)" = "$$" ]; then rm -f "$lock"; fi' EXIT
   trap 'exit 1' HUP INT TERM
-  if [ -x "$target/t3" ] && [ "$(cat "$target/.install-complete" 2>/dev/null)" = "$version" ] &&
+  if [ -f "$target/t3" ] && [ -x "$target/t3" ] &&
+    [ "$(cat "$target/.install-complete" 2>/dev/null)" = "$version" ] &&
     [ "$(cat "$target/.kode-runtime" 2>/dev/null)" = "$version" ]; then
     exit 0
   fi
@@ -341,7 +342,8 @@ archive="${stem}.tar.gz"
 versions_dir="${t3_home}/runtime/versions"
 target_dir="${versions_dir}/${version}"
 
-if [ -x "${target_dir}/t3" ] && [ "$(cat "${target_dir}/.install-complete" 2>/dev/null)" = "$version" ] &&
+if [ -f "${target_dir}/t3" ] && [ -x "${target_dir}/t3" ] &&
+  [ "$(cat "${target_dir}/.install-complete" 2>/dev/null)" = "$version" ] &&
   [ "$(cat "${target_dir}/.kode-runtime" 2>/dev/null)" = "$version" ]; then
   step "Version ${version} is already downloaded."
 else

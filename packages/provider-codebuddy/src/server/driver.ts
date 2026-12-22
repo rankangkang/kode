@@ -2,7 +2,7 @@ import { ProviderDriverKind } from "@t3tools/contracts";
 import {
   makeAcpRegistryDriver,
   type AcpRegistryDriverEnv,
-} from "@t3tools/provider-acp-registry/server";
+} from "@t3tools/provider-acp-registry/server/driver";
 import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";

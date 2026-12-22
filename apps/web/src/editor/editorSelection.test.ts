@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
+import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
 import {
   collectSelectionExcerpts,
   editorSelectionLabel,

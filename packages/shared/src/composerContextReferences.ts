@@ -7,15 +7,20 @@ import {
   type EnvironmentId,
   type KnownComposerContextRecord,
   type ScopedThreadRef,
+  type EnvironmentContextRecord,
   type ThreadContextRecord,
 } from "@t3tools/contracts";
 
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
-import { promptLiteralRanges, isInsideMarkdownCode } from "./promptLiteralRanges.ts";
+import {
+  markdownLinkExclusionRanges,
+  promptLiteralRanges,
+  isInsideMarkdownCode,
+} from "./promptLiteralRanges.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
-export { isInsideMarkdownCode };
+export { isInsideMarkdownCode, markdownLinkExclusionRanges };
 
 const CONTEXT_PROTOCOL = "t3-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
@@ -101,6 +106,20 @@ export function threadContextRecord(ref: ScopedThreadRef, title: string): Thread
     environmentId: ref.environmentId,
     threadId: ref.threadId,
     title: label,
+  };
+}
+
+/** One record per machine, so mentioning the same machine twice reuses its chip. */
+export function environmentContextRecord(
+  environmentId: EnvironmentId,
+  label: string,
+): EnvironmentContextRecord {
+  return {
+    version: 1,
+    kind: "environment",
+    contextId: toKindScopedComposerContextId("environment", environmentId),
+    label: sanitizeComposerContextLabel(label, "environment"),
+    environmentId,
   };
 }
 

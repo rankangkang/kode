@@ -39,15 +39,15 @@ type ParsedFilePatch = AsyncResult.AsyncResult<
   { source: ReviewDiffPreviewSource; parsed: ReviewParsedDiff },
   unknown
 >;
-const normalizedFiles = new WeakMap<
-  ParsedFilePatch,
-  {
-    stat: ReviewDiffFileStat;
-    diffHash: string;
-    locale: string;
-    file: ReviewRenderableFile;
-  }
->();
+interface CachedReviewFile {
+  stat: ReviewDiffFileStat;
+  diffHash: string;
+  locale: string;
+  file: ReviewRenderableFile;
+}
+const normalizedFiles = new WeakMap<ParsedFilePatch, CachedReviewFile>();
+// A file not requested yet has no patch to key on, so its placeholder is kept by stat.
+const unrequestedFiles = new WeakMap<ReviewDiffFileStat, CachedReviewFile>();
 
 function getCachedReviewFile(
   stat: ReviewDiffFileStat,
@@ -56,7 +56,7 @@ function getCachedReviewFile(
   resolve: MessageResolver,
   locale: string,
 ): ReviewRenderableFile {
-  const cached = patch && normalizedFiles.get(patch);
+  const cached = patch ? normalizedFiles.get(patch) : unrequestedFiles.get(stat);
   if (cached && cached.stat === stat && cached.diffHash === diffHash && cached.locale === locale)
     return cached.file;
   const parsed = patch?._tag === "Success" ? patch.value.parsed : null;
@@ -108,7 +108,9 @@ function getCachedReviewFile(
               : resolve(msg("Loading diff…")),
         }),
   };
-  if (patch) normalizedFiles.set(patch, { stat, diffHash, locale, file });
+  const entry = { stat, diffHash, locale, file };
+  if (patch) normalizedFiles.set(patch, entry);
+  else unrequestedFiles.set(stat, entry);
   return file;
 }
 
@@ -160,6 +162,8 @@ export function useReviewDiffData(input: {
   readonly draftContext: OrchestrationMessageContext | undefined;
   /** Shows one folder of a turn's patch; `folders` lists every folder, NUL-separated. */
   readonly repositoryFilter: { readonly folder: string; readonly folders: string } | null;
+  /** A file kept even when test files are hidden, as the one a file link opened. */
+  readonly includePath?: string | undefined;
 }) {
   const { draftMessage, draftContext, selectedSection, threadKey } = input;
   const messages = useMessages();
@@ -207,34 +211,43 @@ export function useReviewDiffData(input: {
     () => new Set([...seedIndices, ...(requested.scope === scope ? requested.indices : [])]),
     [requested, scope, seedIndices],
   );
+  const queryAt = useMemo(() => {
+    if (!environmentId || !cwd || !lazySource) return null;
+    const queryCache: Array<ReturnType<typeof reviewEnvironment.diffFilePatch> | undefined> = [];
+    return (index: number) => {
+      const file = lazySource.files?.[index];
+      if (!file) return null;
+      const cached = queryCache[index];
+      if (cached !== undefined) return cached;
+      const query = reviewEnvironment.diffFilePatch({
+        environmentId,
+        input: {
+          cacheKey: `${scope}:${file.sourceKind ?? lazySource.kind}:${file.fingerprint ?? lazySource.diffHash}`,
+          // Newer preview revisions refresh patches read under an older one.
+          preview: { cwd, sourceKind: file.sourceKind ?? lazySource.kind },
+          request: {
+            cwd,
+            ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
+            ...(lazySource.mergeBase ? { mergeBase: lazySource.mergeBase } : {}),
+            file: {
+              path: file.path,
+              previousPath: file.previousPath,
+              ...(file.changeType ? { changeType: file.changeType } : {}),
+              sourceKind: file.sourceKind ?? lazySource.kind,
+            },
+          },
+        },
+      });
+      queryCache[index] = query;
+      return query;
+    };
+  }, [environmentId, cwd, lazySource, scope]);
   const queries = useMemo(
     () =>
-      !environmentId || !cwd || !lazySource
-        ? []
-        : (lazySource.files ?? []).map((file, index) =>
-            indices.has(index)
-              ? reviewEnvironment.diffFilePatch({
-                  environmentId,
-                  input: {
-                    cacheKey: `${scope}:${file.sourceKind ?? lazySource.kind}:${file.fingerprint ?? lazySource.diffHash}`,
-                    // Newer preview revisions refresh patches read under an older one.
-                    preview: { cwd, sourceKind: file.sourceKind ?? lazySource.kind },
-                    request: {
-                      cwd,
-                      ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
-                      ...(lazySource.mergeBase ? { mergeBase: lazySource.mergeBase } : {}),
-                      file: {
-                        path: file.path,
-                        previousPath: file.previousPath,
-                        ...(file.changeType ? { changeType: file.changeType } : {}),
-                        sourceKind: file.sourceKind ?? lazySource.kind,
-                      },
-                    },
-                  },
-                })
-              : null,
-          ),
-    [environmentId, cwd, lazySource, indices, scope],
+      queryAt
+        ? (lazyFiles ?? []).map((_, index) => (indices.has(index) ? queryAt(index) : null))
+        : [],
+    [queryAt, lazyFiles, indices],
   );
   const parsedQuery = useMemo(
     () =>
@@ -313,9 +326,10 @@ export function useReviewDiffData(input: {
       (comment) => comment.sectionId === selectedSectionId && comment.text.trim().length > 0,
     );
   }, [inlineReviewComments, selectedSectionId]);
+  const { includePath } = input;
   const shownDiff = useMemo(
-    () => filterPullRequestTestFiles(parsedDiff, hideTestFiles),
-    [parsedDiff, hideTestFiles],
+    () => filterPullRequestTestFiles(parsedDiff, hideTestFiles, includePath),
+    [parsedDiff, hideTestFiles, includePath],
   );
   const fileFilter = {
     ...hideTestFilesPreference,

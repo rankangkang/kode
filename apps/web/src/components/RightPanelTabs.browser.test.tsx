@@ -155,6 +155,7 @@ it("keeps tab clicks, close clicks, and sorting after displaced pointer movement
 function panel(
   activeSurface: RightPanelSurface,
   surfaces: RightPanelSurface[] = [BROWSER_SURFACE, DIFF_SURFACE],
+  overrides: Partial<RightPanelTabsProps> = {},
 ) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
@@ -208,7 +209,7 @@ function panel(
       </div>
     ),
   };
-  return <RightPanelTabs {...props} />;
+  return <RightPanelTabs {...props} {...overrides} />;
 }
 
 it("keeps overflowed chat panel tabs clear of the native window controls and layout toolbar", async () => {
@@ -429,4 +430,33 @@ describe("side chat tab", () => {
     expect(tooltipTitle.element().closest("button")).toBeNull();
     expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
   });
+});
+
+// regression: #19079
+it("closes the tab even when the pointer moves past the drag threshold", async () => {
+  const onCloseSurface = vi.fn();
+  const onMoveSurfaces = vi.fn();
+  await using screen = await render(
+    panel(BROWSER_SURFACE, undefined, { onCloseSurface, onMoveSurfaces }),
+  );
+  const close = screen.getByRole("button", { name: "Close Diff" }).element();
+  const pointer = (type: string, clientX: number) =>
+    close.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        isPrimary: true,
+        pointerType: "mouse",
+        buttons: type === "pointerup" ? 0 : 1,
+        clientX,
+      }),
+    );
+  await act(() => {
+    pointer("pointerdown", 100);
+    pointer("pointermove", 20);
+    pointer("pointerup", 20);
+    close.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  expect(onMoveSurfaces).not.toHaveBeenCalled();
+  expect(onCloseSurface).toHaveBeenCalledExactlyOnceWith(DIFF_SURFACE);
 });

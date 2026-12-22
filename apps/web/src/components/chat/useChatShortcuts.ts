@@ -1,12 +1,15 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import {
   findStepFromShortcut,
+  isUseSelectionForFindShortcut,
   resolveChatShortcutCommand,
   resolveShortcutCommand,
   type ShortcutMatchContext,
 } from "../../keybindings";
+import { isEditableFocused } from "../../lib/editableFocus";
 import { eventDocument, isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { isTerminalCloseConfirmPending } from "../../lib/terminalCloseConfirm";
 import {
@@ -18,6 +21,7 @@ import { getTerminalFocusOwner, type TerminalFocusOwner } from "../../lib/termin
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import { isRightPanelShortcutBlockedByContextMenu } from "../../shortcuts/rightPanelShortcuts";
 import type { BranchToolbarHandle } from "../BranchToolbar";
+import { setThreadFindSelection } from "./threadFindStore";
 import { isInsideComposerFloatingLayer } from "./composerEventScope";
 import {
   ESCAPE_LAYER_SELECTOR,
@@ -48,6 +52,8 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "thread.toggleRead",
   "thread.steerQueuedMessage",
   "thread.editQueuedMessage",
+  "thread.previousTurn",
+  "thread.nextTurn",
 ]);
 // The narrow right panel renders as a sheet-popup, so it must not block closing itself.
 const OPEN_LAYER = `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-slot="sheet-popup"])`;
@@ -118,6 +124,17 @@ function sideChatPaneForSelection(target: EventTarget | null): HTMLElement | nul
     : null;
 }
 
+function selectedThreadFindQuery(doc: Document, threadKey: string): string {
+  const selection = doc.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return "";
+  // Both ends must be in this chat's timeline, even when the window also shows a side chat.
+  const node = selection.getRangeAt(0).commonAncestorContainer;
+  const element = isElementOfAnyWindow(node) ? node : node.parentElement;
+  const viewport = element?.closest<HTMLElement>("[data-thread-find-key]");
+  if (viewport?.dataset.threadFindKey !== threadKey || isEditableFocused(element)) return "";
+  return normalizeThreadSearchQuery(selection.toString().replace(/[\r\n]+/g, " "));
+}
+
 interface ChatShortcutsInput {
   readonly enabled: boolean;
   /**
@@ -133,6 +150,7 @@ interface ChatShortcutsInput {
     readonly modelPickerOpen: boolean;
   };
   readonly threadFindActive: boolean;
+  readonly threadFindKey?: string | null;
   /** Takes type-to-focus keys and the composer and branch toolbar chords. */
   readonly composerRef: ComposerHandleRef;
   readonly branchToolbarRef: { readonly current: BranchToolbarHandle | null };
@@ -167,16 +185,45 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     pendingStops.current.add(event);
     return true;
   };
+  const findStepRef = useRef<((delta: 1 | -1) => void) | null>(null);
+  const handleFindShortcut = (event: KeyboardEvent) => {
+    if (!event.metaKey && !event.ctrlKey) return false;
+    const step = input.threadFindActive ? findStepFromShortcut(event) : null;
+    if (step === null && !isUseSelectionForFindShortcut(event)) return false;
+
+    const target = isElementOfAnyWindow(event.target) ? event.target : null;
+    const doc = view.document;
+    const context = input.getShortcutContext(event.target);
+    const inBar = target?.closest("[data-thread-find-bar]");
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      context.terminalFocus ||
+      context.previewFocus ||
+      context.modelPickerOpen ||
+      doc.querySelector(OPEN_LAYER) ||
+      (!inBar && target?.closest('[role="search"], [role="searchbox"], input[type="search"]')) ||
+      (context.editableFocus && (step === null || (!inBar && !context.composerFocus)))
+    ) {
+      // Only step shortcuts must bypass the branch picker. Cmd+E can have a custom binding.
+      return step !== null;
+    }
+
+    if (step !== null) {
+      findStepRef.current?.(step);
+    } else {
+      if (!input.threadFindKey) return false;
+      const query = selectedThreadFindQuery(doc, input.threadFindKey);
+      if (!query) return false;
+      setThreadFindSelection(input.threadFindKey, query);
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  };
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]")) {
-      return;
-    }
-    // The find input steps matches on Mod+(Shift+)G, which can collide with chat bindings.
-    if (
-      isElementOfAnyWindow(event.target) &&
-      event.target.matches("[data-thread-find-bar] input") &&
-      findStepFromShortcut(event) !== null
-    ) {
       return;
     }
     const doc = eventDocument(event);
@@ -192,6 +239,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     }
     if (!input.enabled || isCommandPaletteOpen(view)) return;
     const inSideChatPane = sideChatOwnerFor(event.target) !== null;
+    if (!inSideChatPane && handleFindShortcut(event)) return;
     const terminalFocusOwner = getTerminalFocusOwner(doc);
     if (event.defaultPrevented && terminalFocusOwner === null) return;
     let cachedShortcutContext: ReturnType<ChatShortcutsInput["getShortcutContext"]> | undefined;
@@ -213,6 +261,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       if (
         !claimsCiteSelection &&
         !shortcutContext.terminalFocus &&
+        !shortcutContext.previewFocus &&
         !shortcutContext.modelPickerOpen &&
         input.composerRef.current?.insertTextAtEnd(event.key) === true
       ) {
@@ -294,6 +343,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         (sideChatOwnerFor(event.target) !== pane || !isSideChatCommandTarget(event.target))
       )
         return;
+      if (!selectionOnly && handleFindShortcut(event)) return;
       const command = resolveChatShortcutCommand(
         event,
         input.keybindings,
@@ -386,4 +436,5 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       }
     };
   }, [composerElement, embedded, view]);
+  return findStepRef;
 }

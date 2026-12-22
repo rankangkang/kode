@@ -1,4 +1,3 @@
-import { fromYaml } from "@t3tools/shared/schemaYaml";
 import {
   ServerNpmReleaseError,
   ServerNpmReleaseInput,
@@ -25,6 +24,7 @@ import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -84,6 +84,7 @@ export const resolveMirrorVersion = Effect.fn("NpmRelease.resolveMirrorVersion")
     Effect.mapError(() => unreadable),
     Effect.timeoutOrElse({ duration: Duration.seconds(30), orElse: () => Effect.fail(unreadable) }),
   );
+  const { fromYaml } = yield* Effect.promise(() => import("@t3tools/shared/schemaYaml"));
   const { version } = yield* Schema.decodeEffect(
     fromYaml(Schema.Struct({ version: Schema.String })),
   )(body).pipe(Effect.mapError(() => unreadable));
@@ -168,10 +169,8 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
   });
 
   const permits = yield* Semaphore.make(2);
-  const cache = yield* Cache.make({
-    capacity: 32,
-    timeToLive: Duration.minutes(1),
-    lookup: (spec: string) =>
+  const cache = yield* Cache.makeWith(
+    (spec: string) =>
       permits
         .withPermits(1)(lookup(spec))
         .pipe(
@@ -183,7 +182,11 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
               ),
           }),
         ),
-  });
+    {
+      capacity: 32,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(1) : Duration.zero),
+    },
+  );
   return NpmRelease.of({
     get: Effect.fn("NpmRelease.get")(function* (input) {
       const { spec } = yield* decodeInput(input).pipe(

@@ -1,4 +1,5 @@
 import { type PointerEvent, useState } from "react";
+import { isPressMove } from "~/lib/pressPointer";
 
 export interface ResizeBounds {
   readonly min: number;
@@ -34,6 +35,7 @@ interface ActiveDrag<T extends HTMLElement> {
   session: ResizeSession;
   target: T;
   pointerId: number;
+  pointerType: string;
   startPosition: number;
   pendingPosition: number;
   width: number;
@@ -106,12 +108,14 @@ function createResizeDrag<T extends HTMLElement>() {
       event.preventDefault();
       event.stopPropagation();
       const onBlur = () => finish(!session.cancelOnInterrupt);
-      window.addEventListener("blur", onBlur);
+      const doc = event.currentTarget.ownerDocument;
+      doc.defaultView?.addEventListener("blur", onBlur);
       const position = pointerPosition(event, session.edge);
       drag = {
         session,
         target: event.currentTarget,
         pointerId: event.pointerId,
+        pointerType: event.pointerType,
         startPosition: position,
         pendingPosition: position,
         width: session.width,
@@ -119,12 +123,12 @@ function createResizeDrag<T extends HTMLElement>() {
         frame: null,
         onBlur,
       };
-      document.body.style.cursor = isVertical(session.edge) ? "row-resize" : "col-resize";
-      document.body.style.userSelect = "none";
+      doc.body.style.cursor = isVertical(session.edge) ? "row-resize" : "col-resize";
+      doc.body.style.userSelect = "none";
     },
     onPointerMove(event: PointerEvent<T>) {
       const active = drag;
-      if (!active || active.pointerId !== event.pointerId) return;
+      if (!active || !isPressMove(active, event)) return;
       event.preventDefault();
       active.pendingPosition = pointerPosition(event, active.session.edge);
       if (Math.abs(active.pendingPosition - active.startPosition) > 2) active.moved = true;

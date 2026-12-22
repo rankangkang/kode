@@ -316,6 +316,12 @@ describe("mobile SQLite environment cache store", () => {
       expect(Option.getOrThrow(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID))).toEqual(
         snapshot,
       );
+      const newer = { ...snapshot, snapshotSequence: snapshot.snapshotSequence + 1 };
+      expect(yield* store.saveThreadIfNewer(ENVIRONMENT_ID, newer, () => true)).toBe(true);
+      expect(
+        Option.getOrThrow(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID)).snapshotSequence,
+      ).toBe(newer.snapshotSequence);
+      expect(memory.values.get(oldId)).toBe(raw);
       expect(memory.removed).toEqual([]);
     }),
   );

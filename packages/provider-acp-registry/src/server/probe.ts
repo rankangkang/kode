@@ -42,9 +42,14 @@ import {
 } from "@t3tools/provider-acp/server/sessionConfig";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import {
+  normalizeAcpRegistryCommands,
+  type AcpRegistryAvailableCommands,
+} from "./AcpRegistryCommands.ts";
+
+export { normalizeAcpRegistryCommands, type AcpRegistryAvailableCommands };
 
 const MAX_AUTH_METHODS = 32;
-const MAX_MODELS = 256;
 const MAX_ID_LENGTH = 128;
 const MAX_NAME_LENGTH = 160;
 const MAX_DESCRIPTION_LENGTH = 1_024;
@@ -122,23 +127,14 @@ function normalizedModel(id: string, candidate: AcpRegistryProbeModel): AcpRegis
 
 function normalizeModels(
   candidates: ReadonlyArray<AcpRegistryProbeModel>,
-  currentModelId: string | null,
 ): ReadonlyArray<AcpRegistryProbeModel> {
   const seen = new Set<string>();
   const models: Array<AcpRegistryProbeModel> = [];
   for (const candidate of candidates) {
-    if (models.length === MAX_MODELS) break;
     const id = boundedOpaqueValue(candidate.id, MAX_ID_LENGTH);
     if (id === undefined || seen.has(id)) continue;
     seen.add(id);
     models.push(normalizedModel(id, candidate));
-  }
-  // Keep the running model visible even when its advertised position exceeds the cap.
-  if (currentModelId !== null && models.length === MAX_MODELS && !seen.has(currentModelId)) {
-    const current = candidates.find((candidate) => candidate.id === currentModelId);
-    if (current !== undefined) {
-      models[MAX_MODELS - 1] = normalizedModel(currentModelId, current);
-    }
   }
   return models;
 }
@@ -209,11 +205,6 @@ export function normalizeAcpRegistryAuthMethods(
   return normalized;
 }
 
-export interface AcpRegistryAvailableCommands {
-  readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
-}
-
 export interface AcpRegistryLiveConfiguration {
   readonly supportsAudioInput?: boolean;
   readonly models: ReadonlyArray<AcpRegistryProbeModel>;
@@ -261,7 +252,7 @@ export function normalizeAcpRegistryLiveConfiguration(
   const effortOption =
     configOptions.find((option) => option.category === "thought_level") ??
     configOptions.find(isAcpThoughtLevelOption);
-  const models = normalizeModels(candidates, boundedCurrentModelId).map((model) => {
+  const models = normalizeModels(candidates).map((model) => {
     const reasoningEffort = advertisedReasoningEffort(
       effortOption,
       modelState?.availableModels.find((info) => info.modelId === model.id)?._meta,
@@ -301,42 +292,6 @@ function acpRegistryAdvertisesModelCatalog(
     (modelOption !== undefined && flattenSelectChoices(modelOption.options).length > 1) ||
     (modelState?.availableModels?.length ?? 0) > 1
   );
-}
-
-export function normalizeAcpRegistryCommands(
-  commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
-): AcpRegistryAvailableCommands {
-  const seen = new Set<string>();
-  const slashCommands: Array<ServerProviderSlashCommand> = [];
-  const skills: Array<ServerProviderSkill> = [];
-  for (const command of commands) {
-    const name = boundedOpaqueValue(command.name, MAX_ID_LENGTH);
-    if (name === undefined) continue;
-    const key = name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const description = boundedText(command.description, MAX_DESCRIPTION_LENGTH);
-    const hint = command.input ? boundedText(command.input.hint, MAX_DESCRIPTION_LENGTH) : "";
-    const isDollarSkill = name.startsWith("$");
-    if (isDollarSkill || command._meta?.["cognition.ai/category"] === "Skills") {
-      const skillName = isDollarSkill ? boundedOpaqueValue(name.slice(1), MAX_ID_LENGTH) : name;
-      if (skillName === undefined) continue;
-      skills.push({
-        name: skillName,
-        ...(description ? { description } : {}),
-        path: `acp://skill/${encodeURIComponent(skillName)}`,
-        scope: "agent",
-        enabled: true,
-      });
-    } else {
-      slashCommands.push({
-        name,
-        ...(description ? { description } : {}),
-        ...(hint ? { input: { hint } } : {}),
-      });
-    }
-  }
-  return { slashCommands, skills };
 }
 
 export function acpRegistryProbeResult(
