@@ -23,6 +23,7 @@ import type { browserCommand } from "./cli/browser.ts";
 import type { claudeHistoryCommand } from "./cli/claudeHistory.ts";
 import type { mcpCommand } from "./cli/connect.ts";
 import type { doctorCommand } from "./cli/doctor.ts";
+import type { editorCommand } from "./cli/editor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { installCommand } from "./cli/install.ts";
 import type { pairCommand } from "./cli/pair.ts";
@@ -171,6 +172,7 @@ type LoadedCliSubcommand =
   | typeof appCommand
   | typeof pairCommand
   | typeof authCommand
+  | typeof editorCommand
   | typeof environmentCommand
   | typeof mcpCommand
   | typeof browserCommand
@@ -252,6 +254,11 @@ function makeSubcommandEntries(
       name: "auth",
       description: "Manage the local auth control plane for headless deployments.",
       load: () => import("./cli/auth.ts").then((m) => m.authCommand),
+    },
+    {
+      name: "editor",
+      description: "Open files in the running Kode Editor.",
+      load: () => import("./cli/editor.ts").then((m) => m.editorCommand),
     },
     {
       name: "environment",

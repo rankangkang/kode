@@ -1,10 +1,6 @@
-import { ReaderRevision } from "@t3tools/contracts";
+import { EditorPath, isEditorPath, ReaderRevision } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-export const EditorPath = Schema.String.check(
-  Schema.isMaxLength(4096),
-  Schema.isPattern(/^(?![~/])(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!.*[\\:\0]).+$/),
-);
-export const isEditorPath = Schema.is(EditorPath);
+export { EditorPath, isEditorPath };
 
 const coordinate = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const point = Schema.Tuple([coordinate, coordinate]);
