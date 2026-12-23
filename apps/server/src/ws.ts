@@ -1,5 +1,6 @@
 import type * as Scope from "effect/Scope";
 import { isKodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
+import * as EditorOpenRequests from "./editor/EditorOpenRequests.ts";
 import * as BrowserOpenRequests from "./preview/BrowserOpenRequests.ts";
 import {
   AgentToolsListError,
@@ -3552,6 +3553,7 @@ const layerWsRpc = (
           yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
         const settingsImport = yield* SettingsImport.SettingsImport;
         const browserOpenRequests = yield* BrowserOpenRequests.BrowserOpenRequests;
+        const editorOpenRequests = yield* EditorOpenRequests.EditorOpenRequests;
         const readerQuery = yield* makeReaderLanguageSession(connectionScope);
         const readerLanguages = yield* ReaderLanguageRegistry;
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -4770,6 +4772,8 @@ const layerWsRpc = (
           [WS_METHODS.editorQueryLanguage]: readerQuery.query,
           [WS_METHODS.editorLanguageServers]: readerQuery.listServers,
           [WS_METHODS.editorManageLanguageServerInstallation]: readerLanguages.manageInstallation,
+          [WS_METHODS.editorOpen]: (input) => editorOpenRequests.open(input),
+          [WS_METHODS.subscribeEditorOpenRequests]: (_input) => editorOpenRequests.requests,
           [WS_METHODS.projectsWatchFile]: (input) => workspaceFileSystem.watchFile(input),
           [WS_METHODS.projectsMutateEntry]: (input) =>
             workspaceFileSystem.mutateEntry(input).pipe(
@@ -5331,6 +5335,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const browserRequests = yield* BrowserOpenRequests.BrowserOpenRequests;
+    const editorOpenRequests = yield* EditorOpenRequests.EditorOpenRequests;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const readerLanguages = yield* ReaderLanguageRegistry;
@@ -5370,7 +5375,10 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
               Layer.provide(Layer.succeed(ReaderLanguageRegistry, readerLanguages)),
               Layer.provide(
-                Layer.succeed(BrowserOpenRequests.BrowserOpenRequests, browserRequests),
+                Layer.merge(
+                  Layer.succeed(BrowserOpenRequests.BrowserOpenRequests, browserRequests),
+                  Layer.succeed(EditorOpenRequests.EditorOpenRequests, editorOpenRequests),
+                ),
               ),
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(

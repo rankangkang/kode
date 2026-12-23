@@ -125,6 +125,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   editorTools: Schema.optionalKey(Schema.Boolean),
   /** Older Kode servers advertised the editor tools under this name. */
   editorPlugins: Schema.optionalKey(Schema.Boolean),
+  editorOpenRequests: Schema.optionalKey(Schema.Boolean),
   editorLanguageServers: Schema.optionalKey(Schema.Boolean),
   editorLanguageServerManagement: Schema.optionalKey(Schema.Boolean),
   guardedProjectWrites: Schema.optionalKey(Schema.Boolean),

@@ -1535,6 +1535,12 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:editor:blame",
       tag: WS_METHODS.editorBlame,
     }),
+    editorOpenRequests: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:editor:open-requests",
+      tag: WS_METHODS.subscribeEditorOpenRequests,
+      idleTtlMs: 0,
+      transform: (stream) => stream.pipe(Stream.rechunk(1)),
+    }),
     readerLanguageServers,
     manageReaderLanguageServerInstallation: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:editor:manage-language-server-installation",

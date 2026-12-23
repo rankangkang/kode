@@ -214,6 +214,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.editorQueryLanguage]: "workspace",
   [WS_METHODS.editorLanguageServers]: "workspace",
   [WS_METHODS.editorManageLanguageServerInstallation]: "workspace",
+  [WS_METHODS.editorOpen]: "workspace",
+  [WS_METHODS.subscribeEditorOpenRequests]: "workspace",
   [WS_METHODS.projectsListIgnoredFiles]: "workspace",
   [WS_METHODS.projectsReadFile]: "workspace",
   [WS_METHODS.projectsWatchFile]: "workspace",

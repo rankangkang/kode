@@ -198,7 +198,9 @@ function EditorWorkspacePanel(
         )?.status
       : undefined,
   );
-  const externalRequest = useEditorOpenRequest((state) => state.request);
+  const externalRequest = useEditorOpenRequest(
+    (state) => state.requests[props.workspaceKey] ?? null,
+  );
 
   const updateWorkspace = (patch: Partial<EditorWorkspace>) =>
     storeWorkspace((current) => {
@@ -246,9 +248,15 @@ function EditorWorkspacePanel(
   const openExternal = useStableCallback((target: EditorLocation) => open(target));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- consume the host's file-open request for this workspace
   useEffect(() => {
-    if (!props.active || externalRequest?.key !== props.workspaceKey) return;
-    useEditorOpenRequest.setState({ request: null });
-    openExternal(externalRequest.location);
+    if (!props.active || externalRequest === null) return;
+    useEditorOpenRequest.setState((state) => {
+      const requests = { ...state.requests };
+      delete requests[props.workspaceKey];
+      return { requests };
+    });
+    if (Date.now() <= externalRequest.expiresAt) {
+      openExternal(externalRequest.location);
+    }
   }, [props.active, props.workspaceKey, externalRequest, openExternal]);
 
   const locationNow = () =>

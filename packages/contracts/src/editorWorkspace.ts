@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const ReaderQueryKind = Schema.Literals([
   "definition",
@@ -13,6 +13,13 @@ export type ReaderQueryKind = typeof ReaderQueryKind.Type;
 export function isReaderTypeScriptPath(path: string): boolean {
   return /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path);
 }
+
+export const EditorPath = Schema.String.check(
+  Schema.isMaxLength(4096),
+  Schema.isPattern(/^(?![~/])(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!.*[\\:\0]).+$/),
+);
+export type EditorPath = typeof EditorPath.Type;
+export const isEditorPath = Schema.is(EditorPath);
 
 // The host owns the catalog; paired clients must accept IDs added by newer hosts.
 export const ReaderLanguageServerPresetId = Schema.String.check(
@@ -178,3 +185,62 @@ export const ReaderQuery = Schema.Struct({
   revision: Schema.optionalKey(ReaderRevision),
 });
 export type ReaderQuery = typeof ReaderQuery.Type;
+
+export const EditorOpenInput = Schema.Struct({
+  /** Absolute host path. The CLI resolves relative arguments before calling the server. */
+  path: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
+  line: Schema.optionalKey(position),
+  column: Schema.optionalKey(position),
+  /** The Kode thread whose Editor should open the file. */
+  threadId: Schema.optionalKey(ThreadId),
+});
+export type EditorOpenInput = typeof EditorOpenInput.Type;
+
+export const EditorOpenWorkspaceMatch = Schema.Struct({
+  workspaceRoot: Schema.NonEmptyString,
+  path: EditorPath,
+});
+export type EditorOpenWorkspaceMatch = typeof EditorOpenWorkspaceMatch.Type;
+
+export const EditorOpenRequest = Schema.Struct({
+  requestId: Schema.NonEmptyString,
+  threadId: Schema.optionalKey(ThreadId),
+  workspaceRoot: Schema.NonEmptyString,
+  path: EditorPath,
+  line: Schema.optionalKey(position),
+  column: Schema.optionalKey(position),
+  workspaceMatches: Schema.optionalKey(Schema.Array(EditorOpenWorkspaceMatch)),
+});
+export type EditorOpenRequest = typeof EditorOpenRequest.Type;
+
+export const EditorOpenRequestErrorReason = Schema.Literals([
+  "file_not_found",
+  "invalid_path",
+  "outside_workspace",
+  "thread_not_found",
+  "no_client",
+  "workspace_unavailable",
+]);
+export type EditorOpenRequestErrorReason = typeof EditorOpenRequestErrorReason.Type;
+
+export class EditorOpenRequestError extends Schema.TaggedError<EditorOpenRequestError>()(
+  "EditorOpenRequestError",
+  { reason: EditorOpenRequestErrorReason, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "file_not_found":
+        return "The file does not exist or cannot be read.";
+      case "invalid_path":
+        return "Only regular files inside the workspace can be opened in Editor.";
+      case "outside_workspace":
+        return "The file is not inside a Kode workspace.";
+      case "thread_not_found":
+        return "The Kode thread does not exist or is no longer open.";
+      case "no_client":
+        return "No connected Kode client can open Editor.";
+      case "workspace_unavailable":
+        return "The thread's workspace is not available on this Kode server.";
+    }
+  }
+}

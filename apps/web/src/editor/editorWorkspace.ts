@@ -44,22 +44,41 @@ export const editorWorkspaceKey = (threadRef: ScopedThreadRef, cwd: string) =>
 export const editorTabKey = (tab: typeof EditorTab.Type) =>
   tab.revision ? JSON.stringify([tab.revision, tab.path]) : tab.path;
 
+const EDITOR_OPEN_REQUEST_TTL_MS = 30_000;
+
 export const useEditorOpenRequest = create<{
-  readonly request: { readonly key: string; readonly location: EditorLocation } | null;
-}>(() => ({ request: null }));
+  readonly requests: Readonly<
+    Record<string, { readonly location: EditorLocation; readonly expiresAt: number }>
+  >;
+}>(() => ({ requests: {} }));
+
+function queueEditorOpenRequest(threadRef: ScopedThreadRef, cwd: string, location: EditorLocation) {
+  const now = Date.now();
+  const key = editorWorkspaceKey(threadRef, cwd);
+  useEditorOpenRequest.setState((state) => {
+    const requests: Record<
+      string,
+      { readonly location: EditorLocation; readonly expiresAt: number }
+    > = {};
+    for (const [entryKey, entry] of Object.entries(state.requests)) {
+      if (entry.expiresAt >= now) requests[entryKey] = entry;
+    }
+    requests[key] = { location, expiresAt: now + EDITOR_OPEN_REQUEST_TTL_MS };
+    return { requests };
+  });
+}
 
 export function requestCodeEditorFile(
   threadRef: ScopedThreadRef,
   cwd: string,
   path: string,
   line?: number,
+  column?: number,
 ) {
   if (!isEditorPath(path)) return;
-  useEditorOpenRequest.setState({
-    request: {
-      key: editorWorkspaceKey(threadRef, cwd),
-      location: { path, ...(line && line > 0 ? { viewport: { line, column: 1 } } : {}) },
-    },
+  queueEditorOpenRequest(threadRef, cwd, {
+    path,
+    ...(line && line > 0 ? { viewport: { line, column: column && column > 0 ? column : 1 } } : {}),
   });
 }
 
@@ -69,19 +88,14 @@ export function requestCodeEditorSelection(
   selection: EditorSelection,
 ) {
   if (!isEditorPath(selection.path)) return;
-  useEditorOpenRequest.setState({
-    request: {
-      key: editorWorkspaceKey(threadRef, cwd),
-      location: {
-        path: selection.path,
-        ...(selection.revision ? { revision: selection.revision } : {}),
-        viewport: {
-          line: selection.end[0],
-          column: selection.end[1],
-          anchorLine: selection.start[0],
-          anchorColumn: selection.start[1],
-        },
-      },
+  queueEditorOpenRequest(threadRef, cwd, {
+    path: selection.path,
+    ...(selection.revision ? { revision: selection.revision } : {}),
+    viewport: {
+      line: selection.end[0],
+      column: selection.end[1],
+      anchorLine: selection.start[0],
+      anchorColumn: selection.start[1],
     },
   });
 }

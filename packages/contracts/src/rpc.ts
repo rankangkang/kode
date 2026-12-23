@@ -1,5 +1,8 @@
 import { BrowserOpenRequest, BrowserOpenAnswerInput, BrowserOpenRequestError } from "./preview.ts";
 import {
+  EditorOpenInput,
+  EditorOpenRequest,
+  EditorOpenRequestError,
   EditorRequestError,
   ReaderDocumentInput,
   ReaderDocument,
@@ -572,6 +575,8 @@ export const WS_METHODS = {
   editorQueryLanguage: "editorPlugins.query",
   editorLanguageServers: "editor.languageServers",
   editorManageLanguageServerInstallation: "editor.manageLanguageServerInstallation",
+  editorOpen: "editor.open",
+  subscribeEditorOpenRequests: "editor.subscribeOpenRequests",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -1891,6 +1896,17 @@ const WsEditorManageLanguageServerInstallationRpc = Rpc.make(
     error: Schema.Union([EditorRequestError, EnvironmentAuthorizationError]),
   },
 );
+const WsEditorOpenRpc = Rpc.make(WS_METHODS.editorOpen, {
+  payload: EditorOpenInput,
+  success: EditorOpenRequest,
+  error: Schema.Union([EditorOpenRequestError, EnvironmentAuthorizationError]),
+});
+const WsSubscribeEditorOpenRequestsRpc = Rpc.make(WS_METHODS.subscribeEditorOpenRequests, {
+  payload: Schema.Struct({}),
+  success: EditorOpenRequest,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
 
 const WsProjectsListEntriesRpc = Rpc.make(WS_METHODS.projectsListEntries, {
   payload: ProjectListEntriesInput,
@@ -3058,6 +3074,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsEditorQueryLanguageRpc,
   WsEditorLanguageServersRpc,
   WsEditorManageLanguageServerInstallationRpc,
+  WsEditorOpenRpc,
+  WsSubscribeEditorOpenRequestsRpc,
   WsProjectsListEntriesRpc,
   WsProjectsListIgnoredFilesRpc,
   WsProjectsReadFileRpc,
