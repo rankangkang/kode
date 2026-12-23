@@ -207,7 +207,27 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
       ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
       const word = hostShellWord(yield* HostProcess.Platform, baseDir);
       expect(reason).toContain(`copy ${databasePath} and any -wal and -shm files`);
-      expect(reason).toContain(`\`t3 update --yes --base-dir ${word}\``);
+      expect(reason).toContain(`\`kode update --yes --base-dir ${word}\``);
+      expect(reason).not.toContain("`t3 update");
+    }),
+  );
+
+  it.effect("names a Kode update command when an upstream t3 is first on PATH", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const binDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-preflight-path-" });
+      yield* fs.writeFileString(path.join(binDir, "t3"), "#!/bin/sh\nexit 1\n", {
+        mode: 0o755,
+      });
+      const databasePath = yield* makeDatabase();
+      const { reason } = yield* askPreflight(
+        databasePath,
+        JSON.stringify({ ...launcher, update: timedOut }),
+        { PATH: binDir },
+      );
+      expect(reason).toContain("`kode update --yes --base-dir ");
+      expect(reason).not.toContain("`t3 update");
     }),
   );
 

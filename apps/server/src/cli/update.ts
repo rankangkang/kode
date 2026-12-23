@@ -25,7 +25,7 @@ import {
   ensurePinnedRuntimeInstalled,
   findPosixLaunchers,
   generatedWindowsShimTarget,
-  launcherOwnsVersionsDir,
+  isVersionExecutable,
   isUnpublishedRelease,
   pinnedRuntimePaths,
   pinnedRuntimeReady,
@@ -193,11 +193,11 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
       .pipe(Effect.orElseSucceed(() => versionsDir));
     // So does a shim written through a junction to this home.
     const ownsTarget = (candidate: string) =>
-      launcherOwnsVersionsDir(path, versionsDir, candidate) ||
-      launcherOwnsVersionsDir(path, realVersionsDir, candidate)
+      isVersionExecutable(path, versionsDir, candidate) ||
+      isVersionExecutable(path, realVersionsDir, candidate)
         ? Effect.succeed(true)
         : fs.realPath(candidate).pipe(
-            Effect.map((real) => launcherOwnsVersionsDir(path, realVersionsDir, real)),
+            Effect.map((real) => isVersionExecutable(path, realVersionsDir, real)),
             Effect.orElseSucceed(() => false),
           );
     const repointed: Array<string> = [];
@@ -255,16 +255,21 @@ const findWindowsShims = Effect.fn("cli.update.find_windows_shims")(function* (
     ...(environment["PATH"] ?? environment["Path"] ?? "").split(";"),
   ]
     .filter((entry) => entry.trim().length > 0)
-    .map((directory) => ({
-      shimPath: path.join(directory, "kode.cmd"),
-      parseTarget: windowsShimTarget,
-    }));
+    .flatMap((directory) =>
+      ["kode.cmd", "t3.cmd"].map((name) => ({
+        shimPath: path.join(directory, name),
+        parseTarget: windowsShimTarget,
+      })),
+    );
   if (versionsDir !== undefined) {
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));
     for (const shimPath of recorded.split(/\r?\n/)) {
-      if (path.isAbsolute(shimPath) && path.basename(shimPath).toLowerCase() === "kode.cmd") {
+      if (
+        path.isAbsolute(shimPath) &&
+        ["kode.cmd", "t3.cmd"].includes(path.basename(shimPath).toLowerCase())
+      ) {
         candidates.push({ shimPath, parseTarget: generatedWindowsShimTarget });
       }
     }

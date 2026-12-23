@@ -753,12 +753,10 @@ export function launcherOwnsVersionsDir(
   return relative.length > 0 && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
-/**
- * A launch agent's PATH names the runtime it was installed with, and a launcher started before an
- * update keeps passing that on. Point it at this runtime so agent shells run this `t3`.
- */
-export const pointServicePathAtRuntime = Effect.fn("pinnedRuntime.pointServicePathAtRuntime")(
-  function* (baseDir: string, version: string) {
+/** Old launch agents put the internal `t3` on PATH, shadowing the user's upstream command. */
+export const removeServiceRuntimeFromPath = Effect.fn("pinnedRuntime.removeServiceRuntimeFromPath")(
+  function* (baseDir: string) {
+    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const platform = yield* HostProcess.Platform;
     const environment = yield* HostProcess.Environment;
@@ -766,16 +764,21 @@ export const pointServicePathAtRuntime = Effect.fn("pinnedRuntime.pointServicePa
     if (environment[SERVICE_LAUNCHER_CONTEXT_ENV] === undefined || servicePath === undefined)
       return;
     const versionsDir = pinnedRuntimeVersionsDir(path, baseDir);
-    const { versionDir } = pinnedRuntimePaths(path, baseDir, version, platform);
+    const realVersionsDir = yield* fs
+      .realPath(versionsDir)
+      .pipe(Effect.orElseSucceed(() => versionsDir));
     const delimiter = platform === "win32" ? ";" : ":";
-    environment.PATH = servicePath
-      .split(delimiter)
-      .map((directory) =>
-        directory !== "" && launcherOwnsVersionsDir(path, versionsDir, directory)
-          ? versionDir
-          : directory,
-      )
-      .join(delimiter);
+    const directories = yield* Effect.forEach(servicePath.split(delimiter), (directory) =>
+      Effect.gen(function* () {
+        if (!path.isAbsolute(directory)) return [directory];
+        const real = yield* fs.realPath(directory).pipe(Effect.orElseSucceed(() => directory));
+        return launcherOwnsVersionsDir(path, versionsDir, directory) ||
+          launcherOwnsVersionsDir(path, realVersionsDir, real)
+          ? []
+          : [directory];
+      }),
+    );
+    environment.PATH = directories.flat().join(delimiter);
   },
 );
 
@@ -787,9 +790,12 @@ export const resolveLauncherPath = Effect.gen(function* () {
   const cwd = yield* HostProcess.WorkingDirectory;
   const environment = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
+  const fold = (value: string | undefined) => (platform === "win32" ? value?.toLowerCase() : value);
   if (invokedAs.includes("/") || invokedAs.includes("\\")) {
     return path.resolve(cwd, invokedAs);
   }
+  const name = path.basename(invokedAs);
+  const legacyT3 = platform === "win32" ? /^t3(?:\.(?:exe|cmd))?$/i.test(name) : name === "t3";
   const delimiter = platform === "win32" ? ";" : ":";
   const searchPath = environment["PATH"] ?? "";
   for (const directory of searchPath.split(delimiter)) {
@@ -803,6 +809,35 @@ export const resolveLauncherPath = Effect.gen(function* () {
       info.value.type === "File" &&
       (platform === "win32" || (info.value.mode & 0o111) !== 0)
     ) {
+      if (legacyT3) {
+        const executable = yield* HostProcess.ExecutablePath;
+        const realExecutable = yield* fs
+          .realPath(executable)
+          .pipe(Effect.orElseSucceed(() => executable));
+        const resolved = yield* fs.realPath(candidate).pipe(Effect.orElseSucceed(() => undefined));
+        if (fold(resolved) !== fold(realExecutable)) {
+          if (Option.isSome(yield* fs.readLink(candidate).pipe(Effect.option))) return undefined;
+          let target: string | undefined;
+          if (platform === "win32") {
+            if (path.extname(candidate).toLowerCase() !== ".cmd" || info.value.size > 4096n) {
+              return undefined;
+            }
+            const contents = yield* fs.readFileString(candidate).pipe(Effect.option);
+            target = Option.isSome(contents)
+              ? generatedWindowsShimTarget(contents.value)
+              : undefined;
+          } else {
+            target = yield* readPosixLauncherTarget(candidate);
+          }
+          if (
+            target === undefined ||
+            fold(yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target))) !==
+              fold(realExecutable)
+          ) {
+            return undefined;
+          }
+        }
+      }
       return candidate;
     }
   }
@@ -920,6 +955,9 @@ export const findPosixLaunchers = Effect.fn("cloud.pinned_runtime.find_posix_lau
       .readFileString(path.join(path.dirname(input.versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));
     const cwd = yield* HostProcess.WorkingDirectory;
+    const installBinDir =
+      environment["T3CODE_INSTALL_BIN_DIR"] ||
+      path.join(yield* HostProcess.HomeDirectory, ".local", "bin");
     const searchPath = environment["PATH"] ?? "";
     const candidates = [
       // PATH first, resolved like the shell does: it decides which t3 the user runs. An empty
@@ -927,21 +965,25 @@ export const findPosixLaunchers = Effect.fn("cloud.pinned_runtime.find_posix_lau
       ...(searchPath.length === 0 ? [] : searchPath.split(":")).flatMap((directory) =>
         ["kode", "t3"].map((name) => path.resolve(cwd, directory || ".", name)),
       ),
-      path.join(
-        environment["T3CODE_INSTALL_BIN_DIR"] ||
-          path.join(yield* HostProcess.HomeDirectory, ".local", "bin"),
-        "kode",
-      ),
+      ...["kode", "t3"].map((name) => path.join(installBinDir, name)),
       ...recorded.split(/\r?\n/),
     ].filter((candidate) => path.isAbsolute(candidate));
     for (const candidate of candidates) {
       // The script itself, so an alias that links to it keeps working.
       const script = yield* realPath(candidate);
       if (script === undefined || launchers.includes(script)) continue;
+      if (
+        path.basename(candidate) === "t3" &&
+        script === executable &&
+        Option.isSome(yield* fs.readLink(candidate).pipe(Effect.option))
+      ) {
+        if (!launchers.includes(candidate)) launchers.push(candidate);
+        continue;
+      }
       // Like the shell, pass over a script nobody can execute.
       const info = yield* fs.stat(script).pipe(Effect.option);
       if (Option.isNone(info) || (info.value.mode & 0o111) === 0) continue;
-      const target = yield* readPosixLauncherTarget(script);
+      const target: string | undefined = yield* readPosixLauncherTarget(script);
       if (target !== undefined && (yield* realPath(target)) === executable) launchers.push(script);
     }
     return launchers;
@@ -988,7 +1030,7 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
   const launchersFile = path.join(baseDir, PINNED_RUNTIME_DIR, PINNED_RUNTIME_LAUNCHERS_FILE);
   const recorded = (yield* fs.readFileString(launchersFile).pipe(Effect.orElseSucceed(() => "")))
     .split(/\r?\n/)
-    .filter((launcher) => launcher.trim().length > 0);
+    .filter((launcher) => path.isAbsolute(launcher));
   const found = [
     environment["T3CODE_INSTALL_BIN_DIR"] || path.join(home, ".local", "bin"),
     ...(environment["PATH"] ?? environment["Path"] ?? "").split(platform === "win32" ? ";" : ":"),
@@ -999,9 +1041,10 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
   const realVersionsDir = yield* fs
     .realPath(versionsDir)
     .pipe(Effect.orElseSucceed(() => versionsDir));
+  const fold = (value: string) => (platform === "win32" ? value.toLowerCase() : value);
   const inVersionsDir = (candidate: string) =>
-    launcherOwnsVersionsDir(path, versionsDir, candidate) ||
-    launcherOwnsVersionsDir(path, realVersionsDir, candidate);
+    isVersionExecutable(path, fold(versionsDir), fold(candidate)) ||
+    isVersionExecutable(path, fold(realVersionsDir), fold(candidate));
   const unrecorded: Array<string> = [];
   const targets: Array<string> = [];
   for (const launcher of [...recorded, ...found]) {
@@ -1042,8 +1085,9 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
     ) {
       continue;
     }
+    if (!inVersionsDir(target)) continue;
     targets.push(target);
-    if (inVersionsDir(target) && !recorded.includes(launcher) && !unrecorded.includes(launcher)) {
+    if (!recorded.includes(launcher) && !unrecorded.includes(launcher)) {
       unrecorded.push(launcher);
     }
   }

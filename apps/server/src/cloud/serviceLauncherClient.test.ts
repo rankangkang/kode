@@ -353,7 +353,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-      const baseDir = path.join(root, ".t3");
+      const baseDir = path.join(root, ".kode");
       const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "t3.exe");
       const shim = path.join(root, ".local/bin/kode.cmd");
       for (const file of [exe("1.0.0"), exe("2.0.0")]) {
@@ -362,7 +362,16 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       }
       yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
       yield* fs.writeFileString(shim, `@echo off\r\n"${exe("1.0.0")}" %*`);
-      yield* fs.writeFileString(path.join(baseDir, "runtime/launchers"), `${shim}\n`);
+      const legacy = path.join(root, "legacy-bin", "t3.cmd");
+      const upstream = path.join(path.dirname(shim), "t3.cmd");
+      yield* fs.makeDirectory(path.dirname(legacy));
+      yield* fs.writeFileString(legacy, `@echo off\r\n"${exe("1.0.0")}" %*`);
+      const upstreamContents = `@echo off\r\n"${path.join(root, ".t3", "runtime", "versions", "0.1.15", "t3.exe")}" %*`;
+      yield* fs.writeFileString(upstream, upstreamContents);
+      yield* fs.writeFileString(
+        path.join(baseDir, "runtime/launchers"),
+        `${shim}\n${legacy}\n${upstream}\n`,
+      );
 
       yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
         Effect.provideService(HostProcess.Environment, {
@@ -373,6 +382,8 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       );
 
       assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${exe("2.0.0")}" %*`);
+      assert.equal(yield* fs.readFileString(legacy), `@echo off\r\n"${exe("2.0.0")}" %*`);
+      assert.equal(yield* fs.readFileString(upstream), upstreamContents);
     }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
 
@@ -402,6 +413,59 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
 
       assert.equal(yield* fs.readFileString(installed), "user-owned file");
       assert.equal(yield* fs.readLink(onPath), foreign);
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
+  it.effect("updates kode without touching an upstream ~/.t3 t3 during self-update", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "kode-self-update-coexist-" }),
+      );
+      const kodeHome = path.join(root, ".kode");
+      const exe = (version: string) => path.join(kodeHome, "runtime/versions", version, "t3");
+      const upstreamExe = path.join(root, ".t3/runtime/versions/0.1.15/t3");
+      for (const file of [exe("1.0.0"), exe("2.0.0"), upstreamExe]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, file === upstreamExe ? "upstream t3\n" : "", {
+          mode: 0o755,
+        });
+      }
+      const binDir = path.join(root, ".local", "bin");
+      yield* fs.makeDirectory(binDir, { recursive: true });
+      const kodeLauncher = path.join(binDir, "kode");
+      yield* fs.writeFileString(kodeLauncher, posixLauncherScript(exe("1.0.0")), { mode: 0o755 });
+      const upstreamLauncher = path.join(binDir, "t3");
+      yield* fs.symlink(upstreamExe, upstreamLauncher);
+      const legacyLauncher = path.join(root, "legacy-bin", "t3");
+      const recordedLauncher = path.join(root, "recorded-bin", "t3");
+      for (const launcher of [legacyLauncher, recordedLauncher]) {
+        yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+        yield* fs.symlink(exe("1.0.0"), launcher);
+      }
+      yield* fs.writeFileString(
+        path.join(kodeHome, "runtime", "launchers"),
+        `${upstreamLauncher}\n${recordedLauncher}\n`,
+      );
+
+      yield* ServiceLauncherClient.repointLaunchers({
+        baseDir: kodeHome,
+        targetVersion: "2.0.0",
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          HOME: root,
+          PATH: `${binDir}:${path.dirname(legacyLauncher)}`,
+          T3CODE_INSTALL_BIN_DIR: binDir,
+        }),
+      );
+
+      assert.equal(yield* fs.readFileString(kodeLauncher), posixLauncherScript(exe("2.0.0")));
+      for (const launcher of [legacyLauncher, recordedLauncher]) {
+        assert.equal(yield* fs.readFileString(launcher), posixLauncherScript(exe("2.0.0")));
+      }
+      assert.equal(yield* fs.readLink(upstreamLauncher), upstreamExe);
+      assert.equal(yield* fs.readFileString(upstreamExe), "upstream t3\n");
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 });

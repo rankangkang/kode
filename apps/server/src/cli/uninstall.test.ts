@@ -151,6 +151,84 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
         assert.isFalse(yield* fs.readLink(launcher).pipe(Effect.isSuccess));
       }),
   );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "uninstalls kode without changing an upstream ~/.t3 t3",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "kode-uninstall-coexist-" }),
+        );
+        const kodeHome = path.join(root, ".kode");
+        const kodeExe = path.join(kodeHome, "runtime/versions/1.0.0/t3");
+        const upstreamExe = path.join(root, ".t3/runtime/versions/0.1.15/t3");
+        const binDir = path.join(root, ".local/bin");
+        const kodeLauncher = path.join(binDir, "kode");
+        const upstreamLauncher = path.join(binDir, "t3");
+        for (const file of [kodeExe, upstreamExe]) {
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, file === upstreamExe ? "upstream t3\n" : "", {
+            mode: 0o755,
+          });
+        }
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        yield* fs.symlink(kodeExe, kodeLauncher);
+        yield* fs.symlink(upstreamExe, upstreamLauncher);
+        const legacyLauncher = path.join(root, "legacy-bin", "t3");
+        yield* fs.makeDirectory(path.dirname(legacyLauncher));
+        yield* fs.symlink(kodeExe, legacyLauncher);
+        yield* fs.writeFileString(
+          path.join(kodeHome, "runtime/launchers"),
+          `${upstreamLauncher}\n${kodeLauncher}\n`,
+        );
+        const settings = path.join(kodeHome, "userdata/settings.json");
+        yield* fs.makeDirectory(path.dirname(settings), { recursive: true });
+        yield* fs.writeFileString(settings, "{}\n");
+
+        const bootServiceLayer = BootService.layer({
+          baseDir: kodeHome,
+          logsDir: path.join(kodeHome, "userdata/logs"),
+          cliVersion: packageJson.version,
+        }).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(ProcessRunner.ProcessRunner, makeSystemdProcessRunner()),
+              Layer.succeed(HostProcess.Platform, "linux"),
+              Layer.succeed(HostProcess.UserId, 1000),
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: root } })),
+            ),
+          ),
+        );
+
+        yield* Command.runWith(uninstallCommand, { version: packageJson.version })([
+          "--base-dir",
+          kodeHome,
+          "--yes",
+        ]).pipe(
+          Effect.provide(bootServiceLayer),
+          Effect.provideService(HostProcess.Environment, {
+            HOME: root,
+            PATH: `${binDir}:${path.dirname(legacyLauncher)}`,
+            T3CODE_INSTALL_BIN_DIR: binDir,
+          }),
+          Effect.provideService(HostProcess.HomeDirectory, root),
+          Effect.provideService(HostProcess.IsExecutable, true),
+          Effect.provideService(HostProcess.ExecutablePath, kodeExe),
+          Effect.provideService(HostProcess.InvokedAs, "kode"),
+          Effect.provideService(HostProcess.WorkingDirectory, root),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+        );
+
+        assert.isFalse(yield* fs.exists(kodeLauncher));
+        assert.isFalse(yield* fs.readLink(legacyLauncher).pipe(Effect.isSuccess));
+        assert.isFalse(yield* fs.exists(path.join(kodeHome, "runtime")));
+        assert.isTrue(yield* fs.exists(settings));
+        assert.equal(yield* fs.readFileString(upstreamExe), "upstream t3\n");
+        assert.equal(yield* fs.readLink(upstreamLauncher), upstreamExe);
+      }),
+  );
 });
 
 it.layer(NodeServices.layer)("kode uninstall launcher", (it) => {

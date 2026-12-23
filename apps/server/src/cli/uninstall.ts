@@ -119,7 +119,7 @@ export const findRecordedLaunchers = Effect.fn("cli.uninstall.find_recorded_laun
     .readFileString(path.join(path.dirname(versionsDir), "launchers"))
     .pipe(Effect.orElseSucceed(() => ""));
   const owned: Array<string> = [];
-  for (const launcher of recorded.split(/\r?\n/).filter(Boolean)) {
+  for (const launcher of recorded.split(/\r?\n/).filter((launcher) => path.isAbsolute(launcher))) {
     if (yield* ownsLauncher(launcher, versionsDir)) owned.push(launcher);
   }
   return owned;
@@ -144,7 +144,11 @@ const findUnrecordedLaunchers = Effect.fn("cli.uninstall.find_unrecorded_launche
       .split(platform === "win32" ? ";" : ":")
       .filter((directory) => path.isAbsolute(directory)),
   ]
-    .map((directory) => path.join(directory, platform === "win32" ? "kode.cmd" : "kode"))
+    .flatMap((directory) =>
+      (platform === "win32" ? ["kode.cmd", "t3.cmd"] : ["kode", "t3"]).map((name) =>
+        path.join(directory, name),
+      ),
+    )
     // A version's own entry on PATH goes with the runtime directory.
     .filter((candidate) => !launcherOwnsVersionsDir(path, versionsDir, candidate));
   const owned: Array<string> = [];
