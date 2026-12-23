@@ -116,7 +116,10 @@ const connectScheme =
   (APP_VARIANT === "development" ? "-dev" : APP_VARIANT === "preview" ? "-preview" : "");
 const hostedAppHost = repoEnv.KODE_HOSTED_APP_HOST?.trim();
 const authHost = repoEnv.KODE_AUTH_HOST?.trim();
-const easProjectId = repoEnv.KODE_EAS_PROJECT_ID?.trim();
+const easProjectId = repoEnv.KODE_EAS_PROJECT_ID?.trim() || undefined;
+// expo-observe's Android module requires `extra.eas.projectId` at startup even while dispatching
+// is disabled; without an EAS project this sentinel keeps it inert unless a relay is configured.
+const observeProjectId = easProjectId ?? "00000000-0000-0000-0000-000000000000";
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : variant.iosBundleIdentifier;
@@ -508,7 +511,7 @@ const config: ExpoConfig = {
       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
     },
     eas: {
-      ...(easProjectId ? { projectId: easProjectId } : {}),
+      projectId: observeProjectId,
       observe: { endpointUrl: observeEndpointUrl },
     },
   },

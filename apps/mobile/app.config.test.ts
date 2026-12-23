@@ -39,3 +39,11 @@ it.each([
   expect(appleAppSiteAssociation.applinks.details).toEqual([]);
   expect(assetLinks).toEqual([]);
 });
+
+it("gives expo-observe a project ID while leaving OTA and dispatch unconfigured", async () => {
+  const config = await loadConfig("production");
+  expect(config.extra?.eas?.projectId).toBe("00000000-0000-0000-0000-000000000000");
+  expect(config.updates?.enabled).toBe(false);
+  expect(config.updates?.url).toBeUndefined();
+  expect(config.extra?.eas?.observe?.endpointUrl).toBe("https://observe.invalid");
+});
