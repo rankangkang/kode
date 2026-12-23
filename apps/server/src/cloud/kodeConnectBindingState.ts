@@ -1,4 +1,4 @@
-import { KodeConnectLinkState } from "@t3tools/contracts/kode-connect";
+import { KodeConnectCaPem, KodeConnectLinkState } from "@t3tools/contracts/kode-connect";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -12,6 +12,7 @@ const StoredBinding = Schema.Struct({
   transactionId: Schema.String,
   challengeId: Schema.String,
   challengeExpiresAt: Schema.Number,
+  hostTunnelCaPem: Schema.optionalKey(KodeConnectCaPem),
 });
 export type StoredBinding = typeof StoredBinding.Type;
 const BindingsJson = Schema.fromJsonString(Schema.Array(StoredBinding));

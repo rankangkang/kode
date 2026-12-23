@@ -53,6 +53,14 @@ const Timestamp = Schema.String.check(
 );
 const NumericDate = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
+const CERTIFICATE_PEM =
+  /^[ \t\n]*-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]+\n)+-----END CERTIFICATE-----(?:[ \t\n]*-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]+\n)+-----END CERTIFICATE-----){0,7}\n$/u;
+
+export const KodeConnectCaPem = Schema.String.check(
+  Schema.isMaxLength(8192),
+  Schema.isPattern(CERTIFICATE_PEM),
+);
+
 function isCanonicalUrl(value: string, protocol: "https:" | "wss:", originOnly: boolean): boolean {
   if (value.includes("?") || value.includes("#") || value.includes("\\")) {
     return false;
@@ -327,6 +335,7 @@ export const KodeConnectLinkChallenge = Schema.Struct({
   binding: KodeConnectBinding,
   transactionId: Id,
   challenge: Proof,
+  hostTunnelCaPem: Schema.optionalKey(KodeConnectCaPem),
 });
 export const KodeConnectLinkCompletion = Schema.Struct({ bindingId: Id, proof: Proof });
 
@@ -377,6 +386,7 @@ export const KodeConnectLinkChallengeClaims = Schema.Struct({
   ...JoseClaims,
   binding: KodeConnectBinding,
   transactionId: Id,
+  hostTunnelCaPem: Schema.optionalKey(KodeConnectCaPem),
 });
 export const KodeConnectHostLinkClaims = Schema.Struct({
   ...JoseClaims,

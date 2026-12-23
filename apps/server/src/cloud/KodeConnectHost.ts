@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Kode Connect validates tunnel CAs with Node X.509 parsing.
+import * as NodeCrypto from "node:crypto";
 import {
   KODE_CONNECT_CLOCK_SKEW_SECONDS,
   KODE_CONNECT_LINK_TTL_SECONDS,
@@ -69,6 +71,17 @@ const asHostError = (cause: unknown) =>
   isHostError(cause) ? cause : new KodeConnectHostError({ code: "service_unavailable", cause });
 const same = (left: unknown, right: unknown) => stableStringify(left) === stableStringify(right);
 const nowSeconds = Effect.map(Clock.currentTimeMillis, (ms) => Math.floor(ms / 1000));
+const CERTIFICATE_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/gu;
+
+const validateHostTunnelCa = (caPem: string) =>
+  Effect.try({
+    try: () => {
+      const blocks = [...caPem.matchAll(CERTIFICATE_BLOCK)];
+      if (blocks.length === 0) throw new Error("Missing certificate block");
+      return blocks.map(([block]) => new NodeCrypto.X509Certificate(block));
+    },
+    catch: (cause) => new KodeConnectHostError({ code: "identity_conflict", cause }),
+  }).pipe(Effect.asVoid);
 
 export class KodeConnectHost extends Context.Service<
   KodeConnectHost,
@@ -209,6 +222,15 @@ const make = Effect.gen(function* () {
         audience: hostAudience,
         ttlSeconds: KODE_CONNECT_LINK_TTL_SECONDS,
       });
+      if (challenge.hostTunnelCaPem !== input.hostTunnelCaPem) {
+        return yield* new KodeConnectHostError({ code: "identity_conflict" });
+      }
+      if (input.hostTunnelCaPem !== undefined) {
+        if (binding.hostTunnelUrl === undefined) {
+          return yield* new KodeConnectHostError({ code: "identity_conflict" });
+        }
+        yield* validateHostTunnelCa(input.hostTunnelCaPem);
+      }
       const hostIdentity = yield* readHostIdentity;
       const registeredHostIdentity = yield* kodeConnectSigningIdentity(
         binding.hostIdentity.publicKey,
@@ -235,7 +257,8 @@ const make = Effect.gen(function* () {
           current.state === "revoked" ||
           !same(current.binding, binding) ||
           current.transactionId !== input.transactionId ||
-          current.challengeId !== challenge.jti
+          current.challengeId !== challenge.jti ||
+          current.hostTunnelCaPem !== input.hostTunnelCaPem
         ) {
           return yield* new KodeConnectHostError({ code: "binding_conflict" });
         }
@@ -258,6 +281,7 @@ const make = Effect.gen(function* () {
             transactionId: input.transactionId,
             challengeId: challenge.jti,
             challengeExpiresAt: challenge.exp,
+            ...(input.hostTunnelCaPem ? { hostTunnelCaPem: input.hostTunnelCaPem } : {}),
           },
         ]);
       }

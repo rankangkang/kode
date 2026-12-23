@@ -211,6 +211,11 @@ reachability may advertise `capabilities: ["host-tunnel-v1"]` and a same-origin
 - `POST /host-link-challenges` may omit `endpoint`; the service allocates a
   path-scoped endpoint on its own origin and embeds `hostTunnelUrl` in the
   signed `KodeConnectBinding`.
+- The link challenge may optionally carry a public `hostTunnelCaPem` certificate
+  bundle, duplicated in `KodeConnectLinkChallengeClaims`. Clients must verify
+  the top-level and signed values match; the host validates the bundle,
+  persists it with the binding, and trusts it only for that binding's outbound
+  tunnel. Services with publicly trusted TLS omit this field.
 - Once a binding with `hostTunnelUrl` is persisted (pending or active), the host
   opens an outbound WSS connection with subprotocol `kode-connect-tunnel-v1` and
   `Authorization: Bearer <kode-connect-host-tunnel+jwt>`.

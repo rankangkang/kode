@@ -7,6 +7,11 @@ import * as Contract from "./kodeConnect.ts";
 const decodeDiscovery = Schema.decodeUnknownSync(Contract.KodeConnectDiscovery);
 const isEndpoint = Schema.is(Contract.KodeConnectEndpoint);
 const isMintGrant = Schema.is(Contract.KodeConnectMintGrant);
+const isCaPem = Schema.is(Contract.KodeConnectCaPem);
+const TEST_CA_PEM = `-----BEGIN CERTIFICATE-----
+TUlJQ2VydGlmaWNhdGVEYXRh
+-----END CERTIFICATE-----
+`;
 
 const discovery = {
   protocol: "kode-connect",
@@ -261,5 +266,29 @@ describe("experimental Connect v1 contract", () => {
     expect(Contract.kodeConnectProofLifetimeIsValid({ iat: now + 6, exp: now + 36 }, now)).toBe(
       false,
     );
+  });
+
+  it("validates normalized public CA bundles on host link challenges", () => {
+    expect(isCaPem(TEST_CA_PEM)).toBe(true);
+    expect(isCaPem(TEST_CA_PEM + TEST_CA_PEM)).toBe(true);
+    for (const invalid of [
+      "",
+      TEST_CA_PEM.replace(/\n/gu, "\r\n"),
+      TEST_CA_PEM.replace("\n", "\n\n"),
+      `${TEST_CA_PEM}\r${TEST_CA_PEM}`,
+      TEST_CA_PEM.slice(0, -1),
+      TEST_CA_PEM + "\n",
+      `${TEST_CA_PEM}stray\n`,
+      "-----BEGIN PRIVATE KEY-----\nTUlJQ2VydGlmaWNhdGVEYXRh\n-----END PRIVATE KEY-----\n",
+      TEST_CA_PEM.repeat(9),
+      " ".repeat(8192) + TEST_CA_PEM,
+    ]) {
+      expect(isCaPem(invalid), JSON.stringify(invalid.slice(0, 40))).toBe(false);
+    }
+    expect(Contract.KodeConnectLinkChallenge.fields.hostTunnelCaPem).toBeDefined();
+    expect(Contract.KodeConnectLinkChallengeClaims.fields.hostTunnelCaPem).toBeDefined();
+    expect(
+      (Contract.KodeConnectBinding.fields as Record<string, unknown>).hostTunnelCaPem,
+    ).toBeUndefined();
   });
 });

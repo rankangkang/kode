@@ -1,7 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The Connect tunnel owns native HTTP sockets and their timers.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
 import type * as NodeStream from "node:stream";
+import * as NodeTls from "node:tls";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -25,6 +27,27 @@ import {
 import { KODE_CONNECT_TUNNEL_FLAGS, runTunnelSession } from "./KodeConnectTunnel.ts";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+// Non-secret, self-signed 127.0.0.1 CA certificate, valid until 2126.
+const TEST_TUNNEL_KEY = `-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg3EwCztQysKTvzdcR
+g0LWq+axzUd4tHi9PyMdqh7PlGShRANCAARfQpoLgv/tOsHWCLriDza7Ruaey2b7
+mR/nS6mLu6W7+agkEqDm0mE3F/ngpPjL4Jj0IGadeMcKNKFRSBgiLdfn
+-----END PRIVATE KEY-----
+`;
+const TEST_TUNNEL_CA = `-----BEGIN CERTIFICATE-----
+MIIBsDCCAVagAwIBAgIUWbn2Wt5kTxii1UU57NJMt/wTaUgwCgYIKoZIzj0EAwIw
+JDEiMCAGA1UEAwwZdDNjb2RlIG91dGJvdW5kIGh0dHAgdGVzdDAgFw0yNjEwMTEy
+MjQyMzZaGA8yMTI2MDkxNzIyNDIzNlowJDEiMCAGA1UEAwwZdDNjb2RlIG91dGJv
+dW5kIGh0dHAgdGVzdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABF9CmguC/+06
+wdYIuuIPNrtG5p7LZvuZH+dLqYu7pbv5qCQSoObSYTcX+eCk+MvgmPQgZp14xwo0
+oVFIGCIt1+ejZDBiMB0GA1UdDgQWBBSsekAc30Q/zdIE/tvVDQKJL5oiCDAfBgNV
+HSMEGDAWgBSsekAc30Q/zdIE/tvVDQKJL5oiCDAPBgNVHRMBAf8EBTADAQH/MA8G
+A1UdEQQIMAaHBH8AAAEwCgYIKoZIzj0EAwIDSAAwRQIgebUrkyP56242EJB7nCV7
+A+Ke/q0rNPya3fjQa9O5B+kCIQC1SfmdNaFcNJ4JINlus4FfrRnfKiADS2MIJR9f
+99BN0A==
+-----END CERTIFICATE-----
+`;
 
 interface MinimalWsFrame {
   readonly opcode: number;
@@ -386,6 +409,62 @@ describe("KodeConnectTunnel", () => {
         relayWs.close(4403, "binding_revoked");
         const result = yield* Fiber.join(sessionFiber);
         expect(result).toEqual({ stopReconnect: true, opened: true });
+      }),
+    ),
+  );
+
+  it.live("trusts a per-session host tunnel CA and rejects missing or mismatched CAs", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const openSockets = new Set<NodeStream.Duplex>();
+        const relayWsDeferred = yield* Deferred.make<MinimalServerWebSocket>();
+        const relayServer = NodeHttps.createServer({ key: TEST_TUNNEL_KEY, cert: TEST_TUNNEL_CA });
+        relayServer.on("tlsClientError", () => undefined);
+        relayServer.on("upgrade", (req, socket) => {
+          openSockets.add(socket);
+          socket.on("close", () => openSockets.delete(socket));
+          const ws = acceptWsUpgrade(req, socket, KODE_CONNECT_TUNNEL_SUBPROTOCOL);
+          Deferred.doneUnsafe(relayWsDeferred, Exit.succeed(ws));
+        });
+        const relayPort = yield* listenServer(relayServer);
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            for (const socket of openSockets) socket.destroy();
+          }).pipe(Effect.andThen(closeServer(relayServer))),
+        );
+        const tunnelUrl = `wss://127.0.0.1:${relayPort}/v1/host-tunnel`;
+
+        const trusted = yield* Effect.forkScoped(
+          runTunnelSession({
+            binding: sampleBinding,
+            tunnelUrl,
+            authProof: "test-tunnel-jwt",
+            localPort: 1,
+            hostTunnelCaPem: TEST_TUNNEL_CA,
+          }),
+        );
+        const relayWs = yield* Deferred.await(relayWsDeferred);
+        relayWs.close(1000, "done");
+        expect(yield* Fiber.join(trusted)).toEqual({ stopReconnect: false, opened: true });
+
+        expect(
+          yield* runTunnelSession({
+            binding: sampleBinding,
+            tunnelUrl,
+            authProof: "test-tunnel-jwt",
+            localPort: 1,
+          }),
+        ).toEqual({ stopReconnect: false, opened: false });
+
+        expect(
+          yield* runTunnelSession({
+            binding: sampleBinding,
+            tunnelUrl,
+            authProof: "test-tunnel-jwt",
+            localPort: 1,
+            hostTunnelCaPem: NodeTls.rootCertificates[0]!,
+          }),
+        ).toEqual({ stopReconnect: false, opened: false });
       }),
     ),
   );
