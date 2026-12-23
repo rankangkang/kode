@@ -54,6 +54,12 @@ it.layer(NodeServices.layer)("kode install", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { root, runtimeDir, executable, link, provide } = yield* setup;
+      const upstreamRuntime = path.join(root, ".t3/runtime/versions/0.1.15/t3");
+      const upstreamLauncher = path.join(root, ".local/bin/t3");
+      yield* fs.makeDirectory(path.dirname(upstreamRuntime), { recursive: true });
+      yield* fs.writeFileString(upstreamRuntime, "upstream t3\n", { mode: 0o755 });
+      yield* fs.makeDirectory(path.dirname(upstreamLauncher), { recursive: true });
+      yield* fs.symlink(upstreamRuntime, upstreamLauncher);
 
       const older = path.join(runtimeDir, "versions/0.0.1/t3");
       yield* fs.makeDirectory(path.dirname(link), { recursive: true });
@@ -263,6 +269,9 @@ it.layer(NodeServices.layer)("kode install", (it) => {
         ),
       ).pipe(Effect.flip);
       assert.include(unrunnable.message, "has % or non-ASCII characters");
+
+      assert.equal(yield* fs.readFileString(upstreamRuntime), "upstream t3\n");
+      assert.equal(yield* fs.readLink(upstreamLauncher), upstreamRuntime);
     }),
   );
 

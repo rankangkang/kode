@@ -19,12 +19,15 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   ensurePinnedRuntimeInstalled,
+  findPosixLaunchers,
   pinnedRuntimeCommand,
   pinnedRuntimePaths,
   PinnedRuntimeInstallError,
-  pointServicePathAtRuntime,
+  removeServiceRuntimeFromPath,
+  posixLauncherScript,
   type PinnedRuntimeProgress,
   prunePinnedRuntimes,
+  resolveLauncherPath,
 } from "./pinnedRuntime.ts";
 import { SERVICE_LAUNCHER_CONTEXT_ENV, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 
@@ -860,6 +863,46 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     }),
   );
 
+  it.effect("prunes Kode runtimes without recording or changing an upstream t3.cmd", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const binDir = path.join(root, ".local", "bin");
+      const upstreamExe = path.join(root, ".t3", "runtime", "versions", "0.1.15", "t3.exe");
+      const upstreamShim = path.join(binDir, "t3.cmd");
+      const kodeShim = path.join(binDir, "kode.cmd");
+      yield* fs.makeDirectory(path.dirname(upstreamExe), { recursive: true });
+      yield* fs.makeDirectory(binDir, { recursive: true });
+      yield* fs.writeFileString(upstreamExe, "upstream t3\n");
+      const upstreamContents = `@echo off\r\n"${upstreamExe}" %*`;
+      yield* fs.writeFileString(upstreamShim, upstreamContents);
+      yield* fs.writeFileString(
+        kodeShim,
+        `@echo off\r\n"${path.join(versionsDir, "1.0.0", "t3.exe")}" %*`,
+      );
+
+      const removed = yield* prunePinnedRuntimes({ baseDir, keep: ["2.0.0"] }).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, lsofRunner("no references\n")),
+        Effect.provideService(HostProcess.Environment, {
+          PATH: binDir,
+          T3CODE_INSTALL_BIN_DIR: binDir,
+        }),
+        Effect.provideService(HostProcess.HomeDirectory, root),
+      );
+
+      assert.deepEqual(removed, ["1.1.0"]);
+      const recorded = yield* fs
+        .readFileString(path.join(baseDir, "runtime", "launchers"))
+        .pipe(Effect.orElseSucceed(() => ""));
+      assert.include(recorded, kodeShim);
+      assert.notInclude(recorded, upstreamShim);
+      assert.equal(yield* fs.readFileString(upstreamShim), upstreamContents);
+      assert.equal(yield* fs.readFileString(upstreamExe), "upstream t3\n");
+    }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
+  );
+
   it.effect.each([
     { name: "the process list is unavailable", state: undefined, lsof: "" },
     { name: "the service state is unparseable", state: "{", lsof: "p1\nftxt\nn/sbin/launchd\n" },
@@ -911,22 +954,150 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
   );
 });
 
-it.layer(NodeServices.layer)("pointServicePathAtRuntime", (it) => {
+it.layer(NodeServices.layer)("removeServiceRuntimeFromPath", (it) => {
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "points only a service child's PATH at its own runtime",
+    "removes only Kode's runtime from a service child's PATH",
     () =>
       Effect.gen(function* () {
-        const installedPath = "/home/user/.t3/runtime/versions/1.0.0:/usr/bin:/bin";
+        const upstream = "/home/user/.t3/runtime/versions/0.1.15";
+        const installedPath = `/home/user/.kode/runtime/versions/1.0.0:${upstream}:/usr/bin:/bin`;
         const service = { PATH: installedPath, [SERVICE_LAUNCHER_CONTEXT_ENV]: "{}" };
         const foreground = { PATH: installedPath };
         for (const environment of [service, foreground]) {
-          yield* pointServicePathAtRuntime("/home/user/.t3", "1.1.0").pipe(
+          yield* removeServiceRuntimeFromPath("/home/user/.kode").pipe(
             Effect.provideService(HostProcess.Platform, "darwin"),
             Effect.provideService(HostProcess.Environment, environment),
           );
         }
-        assert.equal(service.PATH, "/home/user/.t3/runtime/versions/1.1.0:/usr/bin:/bin");
+        assert.equal(service.PATH, `${upstream}:/usr/bin:/bin`);
         assert.equal(foreground.PATH, installedPath);
+      }),
+  );
+});
+
+it.layer(NodeServices.layer)("Kode launcher ownership", (it) => {
+  it.effect("resolves legacy Windows shims with a differently cased Kode target", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const kodeExe = path.join(root, ".kode", "runtime", "versions", "1.0.0", "t3.exe");
+      const upstreamExe = path.join(root, ".t3", "runtime", "versions", "0.1.15", "t3.exe");
+      const kodeShim = path.join(root, "kode-bin", "t3.cmd");
+      const upstreamShim = path.join(root, "upstream-bin", "t3.cmd");
+      for (const file of [kodeExe, upstreamExe, kodeShim, upstreamShim]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, "");
+      }
+      yield* fs.writeFileString(kodeShim, `@echo off\r\n"${kodeExe.toUpperCase()}" %*`);
+      yield* fs.writeFileString(upstreamShim, `@echo off\r\n"${upstreamExe}" %*`);
+      const resolve = (PATH: string) =>
+        resolveLauncherPath.pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(HostProcess.InvokedAs, "t3.cmd"),
+          Effect.provideService(HostProcess.ExecutablePath, kodeExe),
+          Effect.provideService(HostProcess.Environment, { PATH }),
+          Effect.provideService(HostProcess.WorkingDirectory, root),
+        );
+      assert.equal(yield* resolve(path.dirname(kodeShim)), kodeShim);
+      assert.isUndefined(yield* resolve(`${path.dirname(upstreamShim)};${path.dirname(kodeShim)}`));
+    }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "only claims a legacy t3 launcher that points into Kode's own runtime",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "kode-t3-coexist-" }),
+        );
+        const kodeHome = path.join(root, ".kode");
+        const kodeVersions = path.join(kodeHome, "runtime", "versions");
+        const kodeExe = path.join(kodeVersions, "1.0.0", "t3");
+        const upstreamExe = path.join(root, ".t3", "runtime", "versions", "0.1.15", "t3");
+        for (const file of [kodeExe, upstreamExe]) {
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, "", { mode: 0o755 });
+        }
+        const binDir = path.join(root, ".local", "bin");
+        const upstreamBin = path.join(root, "upstream-bin");
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        yield* fs.makeDirectory(upstreamBin);
+        const kodeLauncher = path.join(binDir, "kode");
+        yield* fs.writeFileString(kodeLauncher, posixLauncherScript(kodeExe), { mode: 0o755 });
+        const upstreamLauncher = path.join(upstreamBin, "t3");
+        yield* fs.writeFileString(upstreamLauncher, posixLauncherScript(upstreamExe), {
+          mode: 0o755,
+        });
+        yield* fs.writeFileString(
+          path.join(kodeHome, "runtime", "launchers"),
+          `${upstreamLauncher}\n`,
+        );
+        const resolve = (invokedAs: string, PATH: string) =>
+          resolveLauncherPath.pipe(
+            Effect.provideService(HostProcess.InvokedAs, invokedAs),
+            Effect.provideService(HostProcess.ExecutablePath, kodeExe),
+            Effect.provideService(HostProcess.Environment, { PATH }),
+            Effect.provideService(HostProcess.WorkingDirectory, root),
+          );
+
+        assert.equal(yield* resolve("kode", `${binDir}:${upstreamBin}`), kodeLauncher);
+        assert.isUndefined(yield* resolve("t3", `${upstreamBin}:${binDir}`));
+
+        const legacyKodeT3 = path.join(binDir, "t3");
+        yield* fs.symlink(kodeExe, legacyKodeT3);
+        assert.equal(yield* resolve("t3", binDir), legacyKodeT3);
+        const legacyScriptBin = path.join(root, "legacy-script-bin");
+        yield* fs.makeDirectory(legacyScriptBin);
+        const legacyKodeT3Script = path.join(legacyScriptBin, "t3");
+        yield* fs.writeFileString(legacyKodeT3Script, posixLauncherScript(kodeExe), {
+          mode: 0o755,
+        });
+        assert.equal(yield* resolve("t3", legacyScriptBin), legacyKodeT3Script);
+
+        const launchers = yield* findPosixLaunchers({
+          launchedAs: kodeExe,
+          versionsDir: kodeVersions,
+        }).pipe(
+          Effect.provideService(HostProcess.Environment, {
+            PATH: `${upstreamBin}:${binDir}:${legacyScriptBin}`,
+            T3CODE_INSTALL_BIN_DIR: binDir,
+          }),
+          Effect.provideService(HostProcess.HomeDirectory, root),
+        );
+        assert.deepEqual(launchers, [kodeLauncher, legacyKodeT3, legacyKodeT3Script]);
+      }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "finds a legacy Kode t3 launcher in the default bin dir when it is off PATH",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "kode-t3-off-path-" }),
+        );
+        const kodeHome = path.join(root, ".kode");
+        const kodeVersions = path.join(kodeHome, "runtime/versions");
+        const kodeExe = path.join(kodeVersions, "1.0.0/t3");
+        const legacyLauncher = path.join(root, ".local/bin/t3");
+        yield* fs.makeDirectory(path.dirname(kodeExe), { recursive: true });
+        yield* fs.writeFileString(kodeExe, "", { mode: 0o755 });
+        yield* fs.makeDirectory(path.dirname(legacyLauncher), { recursive: true });
+        yield* fs.symlink(kodeExe, legacyLauncher);
+
+        const launchers = yield* findPosixLaunchers({
+          launchedAs: kodeExe,
+          versionsDir: kodeVersions,
+        }).pipe(
+          Effect.provideService(HostProcess.Environment, { PATH: "/usr/bin" }),
+          Effect.provideService(HostProcess.HomeDirectory, root),
+        );
+
+        assert.deepEqual(launchers, [legacyLauncher]);
       }),
   );
 });

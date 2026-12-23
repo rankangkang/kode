@@ -21,7 +21,6 @@ import { bootServiceUnitPath } from "./bootService.ts";
 import {
   generatedWindowsShimTarget,
   isVersionExecutable,
-  launcherOwnsVersionsDir,
   pinnedRuntimePaths,
   pinnedRuntimeVersionsDir,
   readPosixLauncherTarget,
@@ -186,14 +185,16 @@ const repointWindowsShims = Effect.fn("cloud.service_launcher_client.repoint_win
       .pipe(Effect.orElseSucceed(() => ""));
     const candidates = new Set(
       [
-        ...(installBinDir === undefined ? [] : [path.join(installBinDir, "kode.cmd")]),
+        ...(installBinDir === undefined
+          ? []
+          : ["kode.cmd", "t3.cmd"].map((name) => path.join(installBinDir, name))),
         ...(environment["PATH"] ?? environment["Path"] ?? "")
           .split(";")
           .filter((directory) => directory.trim().length > 0)
-          .map((directory) => path.join(directory, "kode.cmd")),
+          .flatMap((directory) => ["kode.cmd", "t3.cmd"].map((name) => path.join(directory, name))),
         ...recorded
           .split(/\r?\n/)
-          .filter((shim) => path.basename(shim).toLowerCase() === "kode.cmd"),
+          .filter((shim) => ["kode.cmd", "t3.cmd"].includes(path.basename(shim).toLowerCase())),
       ]
         .filter((shim) => path.isAbsolute(shim))
         .map((shim) => path.resolve(shim)),
@@ -241,9 +242,17 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
       environment["T3CODE_INSTALL_BIN_DIR"] ||
       (environment["HOME"] ? path.join(environment["HOME"], ".local", "bin") : undefined);
     const candidates = new Set<string>();
-    if (installBinDir !== undefined) candidates.add(path.join(installBinDir, "kode"));
+    if (installBinDir !== undefined) {
+      candidates.add(path.join(installBinDir, "kode"));
+      candidates.add(path.join(installBinDir, "t3"));
+    }
     const searchPath = environment["PATH"] ?? "";
     const cwd = yield* HostProcess.WorkingDirectory;
+    if (searchPath !== "") {
+      for (const directory of searchPath.split(":")) {
+        candidates.add(path.resolve(cwd, directory || ".", "t3"));
+      }
+    }
     for (const directory of searchPath.split(":")) {
       // Like the shell, an empty entry of a nonempty PATH is the working directory.
       if (directory.length === 0 && searchPath.length === 0) continue;
@@ -280,7 +289,7 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
       .readFileString(path.join(path.dirname(versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));
     for (const launcher of recorded.split(/\r?\n/)) {
-      if (path.isAbsolute(launcher) && path.basename(launcher) === "kode") {
+      if (path.isAbsolute(launcher) && ["kode", "t3"].includes(path.basename(launcher))) {
         candidates.add(path.resolve(launcher));
       }
     }
@@ -304,8 +313,8 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
           if (current === undefined) return;
           // The installer may have reached the same T3 home through a symlink.
           if (
-            !launcherOwnsVersionsDir(path, versionsDir, current) &&
-            !launcherOwnsVersionsDir(
+            !isVersionExecutable(path, versionsDir, current) &&
+            !isVersionExecutable(
               path,
               realVersionsDir,
               yield* fs.realPath(current).pipe(Effect.orElseSucceed(() => current)),

@@ -964,20 +964,14 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         return code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
       }),
   );
-  // During an update, the running CLI and a PATH inherited from the service name the runtime
-  // being replaced, possibly through another spelling of a symlinked T3 home. The service and
-  // its agent shells should find the runtime it starts.
+  // Internal runtimes run by absolute path; putting them on PATH shadows the user's upstream t3.
   const realVersionsDir = yield* canonicalPath(versionsDir);
   // The npm launcher runs its default home's runtime even when installing for another home.
   const hostDirectory = path.dirname(host.execPath);
-  const hostHome = path.dirname(path.dirname(path.dirname(hostDirectory)));
-  const hostIsPinnedRuntime =
-    pinnedRuntimePaths(path, hostHome, path.basename(hostDirectory), platform).entryPath ===
-    path.resolve(host.execPath);
   const pathDirectories = yield* Effect.forEach(
     [
       ...xmlSafeInstallerDirectories,
-      hostIsPinnedRuntime ? runtimePaths.versionDir : hostDirectory,
+      ...(/^t3(?:\.exe)?$/i.test(path.basename(host.execPath)) ? [] : [hostDirectory]),
       "/opt/homebrew/bin",
       "/usr/local/bin",
       "/usr/bin",
@@ -989,11 +983,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       Effect.map(canonicalPath(directory), (realDirectory) =>
         launcherOwnsVersionsDir(path, versionsDir, directory) ||
         launcherOwnsVersionsDir(path, realVersionsDir, realDirectory)
-          ? runtimePaths.versionDir
+          ? undefined
           : directory,
       ),
   );
-  const environmentPath = Array.from(new Set(pathDirectories)).join(":");
+  const environmentPath = Array.from(
+    new Set(pathDirectories.filter((directory) => directory !== undefined)),
+  ).join(":");
 
   const windowsVariable = (name: string) =>
     platform === "win32" ? Config.String(name).pipe(Config.withDefault("")) : Config.succeed("");

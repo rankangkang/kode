@@ -234,24 +234,57 @@ it.skipIf(
   HostProcess.Platform.defaultValue() === "win32" ||
     (HostProcess.Platform.defaultValue() === "darwin" &&
       HostProcess.Architecture.defaultValue() !== "arm64"),
-)("installs kode alongside the original t3 command without changing it", async () => {
+)("installs and upgrades kode without changing an upstream ~/.t3 t3", async () => {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kode-install-coexist-"));
   try {
-    const binDir = NodePath.join(root, "bin");
-    await NodeFSP.mkdir(binDir);
-    const original = NodePath.join(binDir, "t3");
-    await NodeFSP.writeFile(original, "#!/bin/sh\necho original\n", { mode: 0o755 });
-    const installed = await installOver({
-      script: "install.sh",
-      home: NodePath.join(root, ".kode"),
-      binDir,
-      env: { HOME: root, PATH: `${binDir}:${process.env.PATH}` },
-    });
+    const home = NodePath.join(root, ".kode");
+    const binDir = NodePath.join(root, ".local", "bin");
+    const upstreamRuntime = NodePath.join(root, ".t3", "runtime", "versions", "0.1.15", "t3");
+    const upstreamLauncher = NodePath.join(binDir, "t3");
+    await NodeFSP.mkdir(NodePath.dirname(upstreamRuntime), { recursive: true });
+    await NodeFSP.mkdir(binDir, { recursive: true });
+    await NodeFSP.writeFile(upstreamRuntime, "#!/bin/sh\necho upstream t3\n", { mode: 0o755 });
+    const upstreamLauncherScript = launcherScript(upstreamRuntime);
+    await NodeFSP.writeFile(upstreamLauncher, upstreamLauncherScript, { mode: 0o755 });
+
+    const install = () =>
+      installOver({
+        script: "install.sh",
+        home,
+        binDir,
+        env: { HOME: root, PATH: `${binDir}:${process.env.PATH}` },
+      });
+    const assertUpstreamUntouched = async () => {
+      expect(await NodeFSP.readFile(upstreamRuntime, "utf8")).toBe("#!/bin/sh\necho upstream t3\n");
+      expect(await NodeFSP.readFile(upstreamLauncher, "utf8")).toBe(upstreamLauncherScript);
+    };
+
+    const installed = await install();
     expect(installed.code, installed.output).toBe(0);
-    expect(await NodeFSP.readFile(original, "utf8")).toBe("#!/bin/sh\necho original\n");
     expect(await NodeFSP.readFile(NodePath.join(binDir, "kode"), "utf8")).toBe(
       launcherScript(NodePath.join(installed.target, "t3")),
     );
+    await assertUpstreamUntouched();
+
+    const previous = NodePath.join(home, "runtime", "versions", "1.2.2");
+    await NodeFSP.mkdir(previous, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(previous, "t3"), "#!/bin/sh\n", { mode: 0o755 });
+    await NodeFSP.writeFile(NodePath.join(previous, ".install-complete"), "1.2.2\n");
+    await NodeFSP.writeFile(NodePath.join(previous, ".kode-runtime"), "1.2.2\n");
+    await NodeFSP.writeFile(
+      NodePath.join(binDir, "kode"),
+      launcherScript(NodePath.join(previous, "t3")),
+      { mode: 0o755 },
+    );
+    const upgraded = await install();
+    expect(upgraded.code, upgraded.output).toBe(0);
+    expect(await NodeFSP.readFile(NodePath.join(binDir, "kode"), "utf8")).toBe(
+      launcherScript(NodePath.join(upgraded.target, "t3")),
+    );
+    const recorded = await NodeFSP.readFile(NodePath.join(home, "runtime", "launchers"), "utf8");
+    expect(recorded).toContain(NodePath.join(await NodeFSP.realpath(binDir), "kode"));
+    expect(recorded).not.toContain(upstreamLauncher);
+    await assertUpstreamUntouched();
   } finally {
     await NodeFSP.rm(root, { recursive: true, force: true });
   }

@@ -310,6 +310,12 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       const onPath = path.join(root, "path bin", "kode.cmd");
       yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
       yield* fs.writeFileString(onPath, `@echo off\r\n"${launchedAs}" %*`);
+      const legacy = path.join(path.dirname(onPath), "t3.cmd");
+      yield* fs.writeFileString(legacy, `@echo off\r\n"${launchedAs}" %*`);
+      const upstream = path.join(root, "upstream bin", "t3.cmd");
+      const upstreamContents = `@echo off\r\n"${path.join(root, ".t3", "runtime", "versions", "0.1.15", "t3.exe")}" %*`;
+      yield* fs.makeDirectory(path.dirname(upstream));
+      yield* fs.writeFileString(upstream, upstreamContents);
       // An edited shim is the user's own wrapper.
       const wrapper = path.join(root, "wrapper bin", "kode.cmd");
       const wrapped = `@echo off\r\nset T3_FLAG=1\r\n"${launchedAs}" %*`;
@@ -318,15 +324,16 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
 
       const repointed = yield* repointLauncher({ launchedAs, baseDir, targetEntryPath }).pipe(
         Effect.provideService(HostProcess.Environment, {
-          PATH: `${path.dirname(wrapper)};${path.dirname(onPath)}`,
+          PATH: `${path.dirname(upstream)};${path.dirname(wrapper)};${path.dirname(onPath)}`,
         }),
       );
 
       assert.equal(Option.getOrUndefined(repointed), onPath);
-      for (const shim of [launcher, onPath]) {
+      for (const shim of [launcher, onPath, legacy]) {
         assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${targetEntryPath}" %*`);
       }
       assert.equal(yield* fs.readFileString(wrapper), wrapped);
+      assert.equal(yield* fs.readFileString(upstream), upstreamContents);
     }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "win32")),
   );
 
@@ -600,6 +607,74 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       assert.equal(relative, launcher);
       assert.equal(absent, undefined);
     }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "repoints and prunes Kode without changing an upstream ~/.t3 t3",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "kode-update-coexist-" }),
+        );
+        yield* TestClock.setTime(Duration.toMillis(Duration.days(1)));
+        const kodeHome = path.join(root, ".kode");
+        const kodeVersions = path.join(kodeHome, "runtime", "versions");
+        const kodeExe = (version: string) => path.join(kodeVersions, version, "t3");
+        for (const version of ["1.0.0", "2.0.0"]) {
+          const directory = path.join(kodeVersions, version);
+          yield* fs.makeDirectory(directory, { recursive: true });
+          yield* fs.writeFileString(kodeExe(version), "", { mode: 0o755 });
+          yield* fs.writeFileString(path.join(directory, ".install-complete"), `${version}\n`);
+          yield* fs.writeFileString(path.join(directory, ".kode-runtime"), `${version}\n`);
+          yield* fs.utimes(path.join(directory, ".install-complete"), 0, 0);
+        }
+        const upstreamExe = path.join(root, ".t3/runtime/versions/0.1.15/t3");
+        yield* fs.makeDirectory(path.dirname(upstreamExe), { recursive: true });
+        yield* fs.writeFileString(upstreamExe, "upstream t3\n", { mode: 0o755 });
+        const binDir = path.join(root, ".local", "bin");
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        const kodeLauncher = path.join(binDir, "kode");
+        yield* fs.writeFileString(kodeLauncher, posixLauncherScript(kodeExe("1.0.0")), {
+          mode: 0o755,
+        });
+        const upstreamLauncher = path.join(binDir, "t3");
+        yield* fs.symlink(upstreamExe, upstreamLauncher);
+        const environment = {
+          HOME: root,
+          PATH: binDir,
+          T3CODE_INSTALL_BIN_DIR: binDir,
+        };
+
+        const resolvedUpstream = yield* resolveLauncherPath.pipe(
+          Effect.provideService(HostProcess.InvokedAs, "t3"),
+          Effect.provideService(HostProcess.ExecutablePath, kodeExe("1.0.0")),
+          Effect.provideService(HostProcess.Environment, environment),
+          Effect.provideService(HostProcess.WorkingDirectory, root),
+        );
+        assert.isUndefined(resolvedUpstream);
+
+        const repointed = yield* repointLauncher({
+          launchedAs: kodeExe("1.0.0"),
+          baseDir: kodeHome,
+          targetEntryPath: kodeExe("2.0.0"),
+        }).pipe(Effect.provideService(HostProcess.Environment, environment));
+        assert.equal(Option.getOrUndefined(repointed), kodeLauncher);
+        assert.equal(yield* fs.readFileString(kodeLauncher), posixLauncherScript(kodeExe("2.0.0")));
+        assert.equal(yield* fs.readLink(upstreamLauncher), upstreamExe);
+
+        const removed = yield* prunePinnedRuntimes({ baseDir: kodeHome, keep: ["2.0.0"] }).pipe(
+          Effect.provideService(ProcessRunner.ProcessRunner, unrelatedLsof),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(HostProcess.HomeDirectory, root),
+          Effect.provideService(HostProcess.Environment, environment),
+        );
+        assert.deepEqual(removed, ["1.0.0"]);
+        assert.isTrue(yield* fs.exists(kodeExe("2.0.0")));
+        assert.equal(yield* fs.readFileString(upstreamExe), "upstream t3\n");
+        assert.equal(yield* fs.readLink(upstreamLauncher), upstreamExe);
+      }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
   );
 });
 
