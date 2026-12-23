@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-timers-in-effect -- The Connect tunnel owns native HTTP sockets and their timers.
+import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
+import * as NodeTls from "node:tls";
 import type * as Undici from "undici";
 import {
   KODE_CONNECT_PROOF_TTL_SECONDS,
@@ -69,8 +71,42 @@ const MAX_WS_PREOPEN_BYTES = 256 * 1_024;
 const BACKPRESSURE_HIGH_WATER_BYTES = 1_024 * 1_024;
 const BACKPRESSURE_LOW_WATER_BYTES = 256 * 1_024;
 const BACKPRESSURE_POLL_MS = 10;
+const CERTIFICATE_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/gu;
 
 const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u;
+
+const tunnelCaCertificates = (hostTunnelCaPem: string) => {
+  const certificates = [...hostTunnelCaPem.matchAll(CERTIFICATE_BLOCK)].map(([block]) =>
+    new NodeCrypto.X509Certificate(block).toString(),
+  );
+  const tls = NodeTls as typeof NodeTls & {
+    readonly getCACertificates?: (type: "default" | "extra") => ReadonlyArray<string>;
+  };
+  const base =
+    typeof tls.getCACertificates === "function"
+      ? [...tls.getCACertificates("default"), ...tls.getCACertificates("extra")]
+      : [...NodeTls.rootCertificates];
+  return [...new Set([...base, ...certificates])];
+};
+
+const newTunnelWebSocket = (
+  WebSocketClass: typeof Undici.WebSocket,
+  url: string,
+  authProof: string,
+  dispatcher: Undici.Agent | undefined,
+  dispose: () => void,
+) => {
+  try {
+    return new WebSocketClass(url, {
+      protocols: [KODE_CONNECT_TUNNEL_SUBPROTOCOL],
+      headers: { authorization: `Bearer ${authProof}` },
+      ...(dispatcher ? { dispatcher } : {}),
+    });
+  } catch (cause) {
+    dispose();
+    throw cause;
+  }
+};
 
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
@@ -286,16 +322,34 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   readonly authProof: string;
   readonly localPort: number;
   readonly localHost?: string;
+  readonly hostTunnelCaPem?: string | undefined;
   readonly drainRef?: { current: TunnelDrainControl | null };
 }) {
-  const { WebSocket: UndiciWebSocket } = requireUndici("undici") as typeof Undici;
+  const { Agent: UndiciAgent, WebSocket: UndiciWebSocket } = requireUndici(
+    "undici",
+  ) as typeof Undici;
+  const dispatcher =
+    input.hostTunnelCaPem === undefined
+      ? undefined
+      : new UndiciAgent({ connect: { ca: tunnelCaCertificates(input.hostTunnelCaPem) } });
+  const disposeDispatcher = () => {
+    if (!dispatcher) return;
+    try {
+      void dispatcher.destroy().catch(() => undefined);
+    } catch {
+      // Ignore dispatcher cleanup errors.
+    }
+  };
   const localUrlHost = input.localHost ?? "127.0.0.1";
   const localHostname = stripIpv6Brackets(localUrlHost);
 
-  const ws = new UndiciWebSocket(input.tunnelUrl, {
-    protocols: [KODE_CONNECT_TUNNEL_SUBPROTOCOL],
-    headers: { authorization: `Bearer ${input.authProof}` },
-  });
+  const ws = newTunnelWebSocket(
+    UndiciWebSocket,
+    input.tunnelUrl,
+    input.authProof,
+    dispatcher,
+    disposeDispatcher,
+  );
   ws.binaryType = "arraybuffer";
 
   const httpStreams = new Map<number, TrackedHttpStream>();
@@ -1015,7 +1069,10 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
         // Ignore close errors during cancellation.
       }
     });
-  }).pipe(Effect.ensuring(Fiber.interrupt(heartbeatFiber)));
+  }).pipe(
+    Effect.ensuring(Fiber.interrupt(heartbeatFiber)),
+    Effect.ensuring(Effect.sync(disposeDispatcher)),
+  );
 });
 
 export const start = Effect.gen(function* () {
@@ -1067,6 +1124,7 @@ export const start = Effect.gen(function* () {
     myKey: string,
     binding: KodeConnectBinding,
     tunnelUrl: string,
+    hostTunnelCaPem: string | undefined,
   ) {
     let attempt = 0;
     return yield* Effect.gen(function* () {
@@ -1089,6 +1147,7 @@ export const start = Effect.gen(function* () {
           authProof: proof,
           localPort,
           localHost,
+          hostTunnelCaPem,
           drainRef: activeDrainRef,
         });
         const elapsed = (yield* Clock.currentTimeMillis) - startedAt;
@@ -1140,7 +1199,12 @@ export const start = Effect.gen(function* () {
     activeKey = nextKey;
     if (target && target.binding.hostTunnelUrl && nextKey !== null) {
       activeFiber = yield* Effect.forkScoped(
-        maintainTunnel(nextKey, target.binding, target.binding.hostTunnelUrl),
+        maintainTunnel(
+          nextKey,
+          target.binding,
+          target.binding.hostTunnelUrl,
+          target.hostTunnelCaPem,
+        ),
       );
     }
   });

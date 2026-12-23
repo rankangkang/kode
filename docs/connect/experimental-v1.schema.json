@@ -103,6 +103,30 @@
       ],
       "additionalProperties": true
     },
+    "KodeConnectCaPem": {
+      "type": "string",
+      "maxLength": 8192,
+      "pattern": "^[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----(?:[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----){0,7}\\n$"
+    },
+    "KodeConnectDevicePolicy": {
+      "type": "string",
+      "enum": ["strict", "trusted-devices", "account"]
+    },
+    "KodeConnectDevicePolicyInput": {
+      "type": "object",
+      "properties": {
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "policy": {
+          "type": "string",
+          "enum": ["strict", "trusted-devices", "account"]
+        }
+      },
+      "required": ["bindingId", "policy"],
+      "additionalProperties": true
+    },
     "KodeConnectDirectory": {
       "type": "object",
       "properties": {
@@ -2104,6 +2128,11 @@
           "type": "string",
           "maxLength": 16384,
           "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+        },
+        "hostTunnelCaPem": {
+          "type": "string",
+          "maxLength": 8192,
+          "pattern": "^[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----(?:[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----){0,7}\\n$"
         }
       },
       "required": ["binding", "transactionId", "challenge"],
@@ -2240,6 +2269,11 @@
         "transactionId": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "hostTunnelCaPem": {
+          "type": "string",
+          "maxLength": 8192,
+          "pattern": "^[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----(?:[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----){0,7}\\n$"
         }
       },
       "required": ["iss", "aud", "jti", "iat", "exp", "binding", "transactionId"],
@@ -2922,25 +2956,6 @@
         "status",
         "checkedAt"
       ],
-      "additionalProperties": true
-    },
-    "KodeConnectDevicePolicy": {
-      "type": "string",
-      "enum": ["strict", "trusted-devices", "account"]
-    },
-    "KodeConnectDevicePolicyInput": {
-      "type": "object",
-      "properties": {
-        "bindingId": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,128}$"
-        },
-        "policy": {
-          "type": "string",
-          "enum": ["strict", "trusted-devices", "account"]
-        }
-      },
-      "required": ["bindingId", "policy"],
       "additionalProperties": true
     }
   }

@@ -469,6 +469,8 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
       challenge.transactionId !== transactionId ||
       claims.transactionId !== transactionId ||
       !tunnelValid ||
+      challenge.hostTunnelCaPem !== claims.hostTunnelCaPem ||
+      (challenge.hostTunnelCaPem !== undefined && challenge.binding.hostTunnelUrl === undefined) ||
       challenge.binding.environmentId !== registration.environmentId ||
       challenge.binding.label !== registration.label ||
       !same(challenge.binding.hostIdentity, registration.hostIdentity) ||
