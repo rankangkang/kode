@@ -213,7 +213,7 @@ export function ConnectServiceAddScreen({
                     value={origin}
                     editable={!busy && !scanning}
                     onChangeText={updateAddress}
-                    className="min-h-12 flex-1 rounded-none border-0 bg-transparent p-0 text-base"
+                    className="min-h-[44px] flex-1 rounded-none border-0 bg-transparent p-0 text-base android:min-h-[48px]"
                   />
                   <Button
                     size="compact"
@@ -246,7 +246,7 @@ export function ConnectServiceAddScreen({
                       value={name}
                       editable={!busy && !scanning}
                       onChangeText={setName}
-                      className="min-h-10 rounded-none border-0 bg-transparent p-0 text-base"
+                      className="min-h-[44px] rounded-none border-0 bg-transparent p-0 text-base android:min-h-[48px]"
                     />
                   </View>
                 </>

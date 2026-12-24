@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AtomRegistry, type Atom } from "effect/reactivity";
+import { AsyncResult, AtomRegistry, type Atom } from "effect/reactivity";
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { SshConnectionProfile, SshConnectionTarget } from "@t3tools/client-runtime/connection";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -49,21 +49,35 @@ const { harness, Children } = vi.hoisted(() => ({
     focused: true,
     activeSignInInstanceId: null as string | null,
     signIn: vi.fn(),
+    hostStatusAtom: null as unknown as Atom.Writable<AsyncResult.AsyncResult<unknown, unknown>>,
   },
 }));
 
 vi.mock("react-native", () => ({
   View: Children,
+  ScrollView: Children,
   Pressable: ({
     children,
     onPress,
     accessibilityLabel,
+    accessibilityRole,
+    accessibilityState,
+    disabled,
   }: {
     children: ReactNode;
     onPress: () => void;
     accessibilityLabel: string;
+    accessibilityRole?: string;
+    accessibilityState?: { checked?: boolean; disabled?: boolean };
+    disabled?: boolean;
   }) => (
-    <button onClick={onPress} aria-label={accessibilityLabel}>
+    <button
+      role={accessibilityRole === "checkbox" ? "checkbox" : undefined}
+      aria-checked={accessibilityRole === "checkbox" ? accessibilityState?.checked : undefined}
+      aria-label={accessibilityLabel}
+      disabled={disabled}
+      onClick={onPress}
+    >
       {children}
     </button>
   ),
@@ -88,8 +102,26 @@ vi.mock("expo-camera", () => ({
 vi.mock("expo-clipboard", () => ({
   getStringAsync: async () => harness.clipboard,
 }));
-vi.mock("../../connection/connect", async () => {
+vi.mock("../../connection/catalog", async () => {
   const { Atom } = await import("effect/reactivity");
+  return {
+    environmentCatalog: {
+      catalogValueAtom: Atom.make({ isReady: true, entries: new Map() }),
+    },
+  };
+});
+vi.mock("../../connection/connect", async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const hostStatusAtom = Atom.make<AsyncResult.AsyncResult<unknown, unknown>>(
+    AsyncResult.success({
+      environmentId: "host-1",
+      hostIdentity: { keyId: "fixture-host-key" },
+      link: null,
+      connectAllowed: true,
+      officialBound: false,
+    }),
+  );
+  harness.hostStatusAtom = hostStatusAtom;
   return {
     connectManagement: {
       instances: Atom.make(harness.instances),
@@ -104,6 +136,10 @@ vi.mock("../../connection/connect", async () => {
       signOut: "signOut",
       remove: "remove",
       removeSelection: "removeSelection",
+    },
+    connectHost: {
+      status: () => hostStatusAtom,
+      unlinkAndRemove: "unlinkAndRemove",
     },
   };
 });
@@ -138,6 +174,14 @@ vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
 vi.mock("./components/SettingsScreen", () => ({ SettingsScreen: Children }));
 vi.mock("./settings-navigation", () => ({ openSettings: harness.openSettings }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/Sheet", () => ({
+  Sheet: ({ children, title }: { children?: ReactNode; title: string }) => (
+    <div role="dialog" aria-label={title}>
+      {children}
+    </div>
+  ),
+}));
 vi.mock("../../components/ui/Dialog", () => ({
   alert: harness.alert,
   prompt: harness.prompt,
@@ -278,6 +322,42 @@ function mount(node: ReactNode) {
     },
   };
 }
+
+function matchedInstance(overrides: Partial<ConnectInstanceView> = {}): ConnectInstanceView {
+  const base = harness.instances[0]!;
+  return {
+    ...base,
+    signingKeyId: "fixture-service-key",
+    account: { subject: "fixture", issuer: "https://connect.example.test" },
+    scopes: ["host-links:write", "environments:connect"],
+    environments: [{ ...base.environments[0]!, local: true }, base.environments[1]!],
+    ...overrides,
+  } as ConnectInstanceView;
+}
+
+const localHostId = EnvironmentId.make("host-1");
+const localHostBinding = {
+  bindingId: "fixture-binding",
+  serviceId: "https://connect.example.test",
+  environmentId: localHostId,
+  label: "Fixture Mac",
+  owner: { issuer: "https://connect.example.test", subject: "fixture" },
+  serviceIdentity: { keyId: "fixture-service-key" },
+  hostIdentity: { keyId: "fixture-host-key" },
+  endpoint: {
+    httpBaseUrl: "https://connect.example.test/e/fixture-binding",
+    wsBaseUrl: "wss://connect.example.test/e/fixture-binding",
+  },
+};
+
+const hostStatusWith = (binding: typeof localHostBinding | null) =>
+  AsyncResult.success({
+    environmentId: localHostId,
+    hostIdentity: { keyId: "fixture-host-key" },
+    link: binding === null ? null : { state: "active", binding, revocations: [] },
+    connectAllowed: true,
+    officialBound: false,
+  });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -431,11 +511,155 @@ it("toggles a service once and keeps renaming and removal in the native menu", a
       name: "Renamed",
     });
     harness.command.mockClear();
-    await screen.click("Remove service");
+    await screen.click("Remove from this device");
     expect(harness.confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }));
     expect(harness.command).not.toHaveBeenCalled();
     await act(async () => harness.confirm.mock.calls[0]![0].onConfirm());
     expect(harness.command).toHaveBeenCalledWith("remove", "fixture-instance");
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("offers Share host from the service row and the empty-directory guidance", async () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    const base = screen.registry.get(instances)[0]!;
+    const service = matchedInstance({ environments: [{ ...base.environments[0]!, local: true }] });
+    await act(async () => screen.registry.set(instances, [service]));
+    await screen.click("Share host");
+    expect(harness.navigate).toHaveBeenLastCalledWith("SettingsEnvironmentDetail", {
+      environmentId: "host-1",
+    });
+
+    await act(async () => screen.registry.set(instances, [matchedInstance({ environments: [] })]));
+    expect(screen.container.textContent).toContain("No shared hosts yet.");
+    await screen.click("Share host");
+    expect(harness.navigate).toHaveBeenLastCalledWith("SettingsEnvironments");
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("offers an unchecked coupled unlink and uses the shared unlink-and-remove command", async () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    const service = matchedInstance();
+    await act(async () => {
+      screen.registry.set(instances, [service]);
+      screen.registry.set(harness.hostStatusAtom, hostStatusWith(localHostBinding));
+    });
+    await screen.click("Remove from this device");
+    const dialog = screen.container.querySelector<HTMLElement>(
+      '[role="dialog"][aria-label="Remove from this device"]',
+    );
+    expect(dialog).not.toBeNull();
+    let checkbox = dialog!.querySelector<HTMLButtonElement>('button[role="checkbox"]');
+    expect(checkbox?.getAttribute("aria-checked")).toBe("false");
+    expect(harness.confirm).not.toHaveBeenCalled();
+    await act(async () => checkbox!.click());
+    checkbox = dialog!.querySelector<HTMLButtonElement>('button[role="checkbox"]');
+    expect(checkbox?.getAttribute("aria-checked")).toBe("true");
+
+    harness.command.mockResolvedValue({ remoteConfirmed: true });
+    const confirm = [...dialog!.querySelectorAll("button")].find(
+      (button) => button.textContent === "Remove from this device",
+    );
+    await act(async () => confirm!.click());
+    expect(harness.command).toHaveBeenCalledWith("unlinkAndRemove", {
+      environmentId: "host-1",
+      input: { instanceId: "fixture-instance", binding: localHostBinding },
+    });
+    expect(harness.command).not.toHaveBeenCalledWith("remove", "fixture-instance");
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("keeps the service configuration when the coupled unlink fails", async () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    await act(async () => {
+      screen.registry.set(instances, [matchedInstance()]);
+      screen.registry.set(harness.hostStatusAtom, hostStatusWith(localHostBinding));
+    });
+    harness.command.mockRejectedValueOnce(new Error("Unlink failed"));
+    await screen.click("Remove from this device");
+    const dialog = screen.container.querySelector<HTMLElement>(
+      '[role="dialog"][aria-label="Remove from this device"]',
+    )!;
+    await act(async () =>
+      dialog.querySelector<HTMLButtonElement>('button[role="checkbox"]')!.click(),
+    );
+    const confirm = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent === "Remove from this device",
+    );
+    await act(async () => confirm!.click());
+    expect(harness.command).toHaveBeenCalledWith("unlinkAndRemove", {
+      environmentId: "host-1",
+      input: { instanceId: "fixture-instance", binding: localHostBinding },
+    });
+    expect(harness.command).not.toHaveBeenCalledWith("remove", "fixture-instance");
+    expect(harness.alert).toHaveBeenCalledWith("Connect service request failed", "Unlink failed");
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("removes only the service configuration when the coupled unlink stays unchecked", async () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    await act(async () => {
+      screen.registry.set(instances, [matchedInstance()]);
+      screen.registry.set(harness.hostStatusAtom, hostStatusWith(localHostBinding));
+    });
+    harness.command.mockResolvedValue({ remoteConfirmed: true });
+    await screen.click("Remove from this device");
+    const dialog = screen.container.querySelector<HTMLElement>(
+      '[role="dialog"][aria-label="Remove from this device"]',
+    )!;
+    const confirm = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent === "Remove from this device",
+    );
+    await act(async () => confirm!.click());
+    expect(harness.command).toHaveBeenCalledWith("remove", "fixture-instance");
+    expect(harness.command).not.toHaveBeenCalledWith("unlinkAndRemove", expect.anything());
+  } finally {
+    screen.dispose();
+  }
+});
+
+it("hides coupled unlink when the service identity or owner differs", async () => {
+  const screen = mount(<ConnectManagement />);
+  try {
+    const instances = connectManagement.instances as Atom.Writable<
+      ReadonlyArray<ConnectInstanceView>
+    >;
+    await act(async () => {
+      screen.registry.set(instances, [matchedInstance({ signingKeyId: "other-service-key" })]);
+      screen.registry.set(harness.hostStatusAtom, hostStatusWith(localHostBinding));
+    });
+    await screen.click("Remove from this device");
+    expect(
+      screen.container.querySelector('[role="dialog"][aria-label="Remove from this device"]'),
+    ).toBeNull();
+    expect(harness.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("does not unlink the host"),
+      }),
+    );
   } finally {
     screen.dispose();
   }

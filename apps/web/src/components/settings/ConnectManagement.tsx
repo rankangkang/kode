@@ -1,11 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ConnectInstanceView, ConnectDirectoryView } from "@t3tools/client-runtime/connect";
+import {
+  matchesKodeConnectServiceBinding,
+  type ConnectDirectoryView,
+  type ConnectInstanceView,
+} from "@t3tools/client-runtime/connect";
 import type { KodeConnectService } from "@t3tools/client-runtime/connect/v1";
 import { connectionRouteLabelText, kodeConnectModeLabel } from "@t3tools/client-runtime/connection";
 import {
   parseKodeConnectReference,
+  type KodeConnectBinding,
   type KodeConnectReference,
 } from "@t3tools/contracts/kode-connect";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages, T } from "gt-react";
 import { useId, useState } from "react";
 import {
@@ -20,7 +28,9 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import type { SetupLinks } from "../../cloud/connectServer";
-import { connectManagement } from "../../connection/connect";
+import { connectHost, connectManagement } from "../../connection/connect";
+import { environmentCatalog } from "../../connection/catalog";
+import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import {
   cancelConnectSignIn,
   connectRedirectUri,
@@ -62,12 +72,34 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { Spinner } from "../ui/spinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
+import { Checkbox } from "../ui/checkbox";
 import { toastManager } from "../ui/toast";
 import { useSearchableSetting } from "./settingsSearch";
 import { readTextFromClipboard } from "../../hooks/useCopyToClipboard";
 
 type HostReference = Extract<KodeConnectReference, { kind: "host" }>;
 type HostSelection = (instanceId: string, environmentId: string) => void;
+
+interface CurrentHost {
+  readonly environmentId: EnvironmentId;
+  readonly label: string | null;
+  readonly binding: KodeConnectBinding | null;
+}
+
+const currentHostAtom = Atom.make((get): CurrentHost | null => {
+  const environmentId = get(localEnvironmentIdAtom);
+  if (environmentId === null) return null;
+  const entry = get(environmentCatalog.catalogValueAtom).entries.get(environmentId);
+  const state = AsyncResult.getOrElse(
+    get(connectHost.status({ environmentId, input: undefined })),
+    () => null,
+  );
+  return {
+    environmentId,
+    label: entry?.target.label ?? null,
+    binding: state?.link?.state === "active" ? state.link.binding : null,
+  };
+}).pipe(Atom.withLabel("web-connect-current-host"));
 
 function OfficialAccountButton() {
   const account = useT3ConnectAccountPage();
@@ -119,6 +151,7 @@ export function ConnectManagement({
 } = {}) {
   const instances = useAtomValue(connectManagement.instances);
   const available = useAtomValue(connectManagement.managementAvailable);
+  const currentHost = useAtomValue(currentHostAtom);
   const gt = useGT();
   const searchable = useSearchableSetting();
   const [addAddress, setAddAddress] = useState<string | null>(null);
@@ -202,6 +235,7 @@ export function ConnectManagement({
           <ConnectInstanceRow
             key={instance.id}
             instance={instance}
+            currentHost={currentHost}
             setupLinks={instance.serviceId === defaultService?.origin ? setupLinks : undefined}
             environmentId={hostReference?.environmentId}
             onSelectHost={onSelectHost}
@@ -491,12 +525,14 @@ function AddConnectServiceDialog({
 
 function ConnectInstanceRow({
   instance,
+  currentHost,
   setupLinks,
   environmentId,
   onSelectHost,
   onManageSavedConnection,
 }: {
   readonly instance: ConnectInstanceView;
+  readonly currentHost: CurrentHost | null;
   readonly setupLinks: SetupLinks | undefined;
   readonly environmentId: string | undefined;
   readonly onSelectHost: HostSelection | undefined;
@@ -513,6 +549,7 @@ function ConnectInstanceRow({
   const [name, setName] = useState(instance.name);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [unlinkHost, setUnlinkHost] = useState(false);
   const [details, setDetails] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
     setBusyCount((count) => count + 1);
@@ -528,6 +565,17 @@ function ConnectInstanceRow({
     setBusyCount((count) => Math.max(0, count - 1));
   };
   const official = instance.providerId === "t3";
+  const shareHost =
+    !official &&
+    instance.enabled &&
+    instance.account !== undefined &&
+    instance.scopes?.includes("host-links:write") === true;
+  const coupledBinding =
+    currentHost?.binding !== null &&
+    currentHost?.binding !== undefined &&
+    matchesKodeConnectServiceBinding(instance, currentHost.binding)
+      ? currentHost.binding
+      : null;
   const environments = environmentId
     ? instance.environments.filter((record) => record.environmentId === environmentId)
     : instance.environments;
@@ -638,6 +686,11 @@ function ConnectInstanceRow({
             <T>Sign in</T>
           </Button>
         ) : null}
+        {shareHost && !instance.loginPending && !emptyDirectory ? (
+          <Button size="xs" variant="outline" render={<Link to="/settings/access" />}>
+            <T>Share host</T>
+          </Button>
+        ) : null}
         <Switch
           size="sm"
           checked={instance.enabled}
@@ -704,9 +757,15 @@ function ConnectInstanceRow({
                   </MenuItem>
                 ) : null}
                 <MenuSeparator />
-                <MenuItem variant="destructive" onClick={() => setRemoving(true)}>
+                <MenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    setUnlinkHost(false);
+                    setRemoving(true);
+                  }}
+                >
                   <Trash2Icon />
-                  <T>Remove service</T>
+                  <T>Remove from this device</T>
                 </MenuItem>
               </>
             ) : null}
@@ -719,11 +778,18 @@ function ConnectInstanceRow({
         </p>
       ) : null}
       {emptyDirectory ? (
-        <p className="px-4 pb-3 text-xs text-muted-foreground">
-          {instance.scopes?.includes("environments:connect")
-            ? gt`No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.`
-            : gt`This account is signed in, but this service does not provide environment access.`}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-muted-foreground">
+          <span>
+            {instance.scopes?.includes("environments:connect")
+              ? gt`No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.`
+              : gt`This account is signed in, but this service does not provide environment access.`}
+          </span>
+          {shareHost ? (
+            <Button size="xs" variant="outline" render={<Link to="/settings/access" />}>
+              <T>Share host</T>
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {setupLinks &&
       !official &&
@@ -941,11 +1007,28 @@ function ConnectInstanceRow({
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              <T>Remove service</T>
+              <T>Remove from this device</T>
             </AlertDialogTitle>
             <AlertDialogDescription>
-              <T>Remove this service and sign out of its environments?</T>
+              <T>
+                Removes this service configuration from this device and attempts to sign out the
+                current session. It does not unlink the host, so other devices can continue
+                accessing it.
+              </T>
             </AlertDialogDescription>
+            {coupledBinding !== null ? (
+              <label className="mt-2 flex cursor-pointer items-start gap-3">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={unlinkHost}
+                  disabled={busy}
+                  onCheckedChange={(checked) => setUnlinkHost(checked === true)}
+                />
+                <span className="min-w-0 text-sm text-foreground">
+                  {gt`Also unlink this host (${{ host: currentHost?.label ?? currentHost?.environmentId ?? "" }})`}
+                </span>
+              </label>
+            ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose disabled={busy} render={<Button variant="outline" />}>
@@ -954,14 +1037,32 @@ function ConnectInstanceRow({
             <Button
               variant="destructive"
               disabled={busy}
-              onClick={() =>
+              onClick={() => {
+                if (busy) return;
+                if (coupledBinding !== null && unlinkHost && currentHost !== null) {
+                  void run(async () => {
+                    const result = await runConnectCommand(connectHost.unlinkAndRemove, {
+                      environmentId: currentHost.environmentId,
+                      input: { instanceId: instance.id, binding: coupledBinding },
+                    });
+                    setRemoving(false);
+                    if (!result.remoteConfirmed) {
+                      toastManager.add({
+                        type: "warning",
+                        title: gt`Host unlinked`,
+                        description: gt`The host was unlinked locally, but the Connect service did not confirm the remote unlink.`,
+                      });
+                    }
+                  });
+                  return;
+                }
                 void run(async () => {
                   await runConnectCommand(connectManagement.remove, instance.id);
                   setRemoving(false);
-                })
-              }
+                });
+              }}
             >
-              <T>Remove service</T>
+              <T>Remove from this device</T>
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

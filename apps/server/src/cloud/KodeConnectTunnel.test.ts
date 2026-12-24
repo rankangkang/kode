@@ -408,7 +408,13 @@ describe("KodeConnectTunnel", () => {
         // 4. Close with 4403 -> stopReconnect = true
         relayWs.close(4403, "binding_revoked");
         const result = yield* Fiber.join(sessionFiber);
-        expect(result).toEqual({ stopReconnect: true, opened: true });
+        expect(result).toEqual({
+          stopReconnect: true,
+          opened: true,
+          rejected: true,
+          errorCode: "auth_rejected",
+          errorMessage: "Tunnel rejected by service (4403: binding_revoked).",
+        });
       }),
     ),
   );
@@ -434,6 +440,7 @@ describe("KodeConnectTunnel", () => {
         );
         const tunnelUrl = `wss://127.0.0.1:${relayPort}/v1/host-tunnel`;
 
+        let openCount = 0;
         const trusted = yield* Effect.forkScoped(
           runTunnelSession({
             binding: sampleBinding,
@@ -441,30 +448,74 @@ describe("KodeConnectTunnel", () => {
             authProof: "test-tunnel-jwt",
             localPort: 1,
             hostTunnelCaPem: TEST_TUNNEL_CA,
+            onOpen: () => {
+              openCount += 1;
+            },
           }),
         );
         const relayWs = yield* Deferred.await(relayWsDeferred);
         relayWs.close(1000, "done");
-        expect(yield* Fiber.join(trusted)).toEqual({ stopReconnect: false, opened: true });
+        expect(yield* Fiber.join(trusted)).toEqual({
+          stopReconnect: false,
+          opened: true,
+          rejected: false,
+        });
+        expect(openCount).toBe(1);
 
-        expect(
-          yield* runTunnelSession({
+        const missing = yield* runTunnelSession({
+          binding: sampleBinding,
+          tunnelUrl,
+          authProof: "test-tunnel-jwt",
+          localPort: 1,
+        });
+        expect(missing).toMatchObject({
+          stopReconnect: false,
+          opened: false,
+          rejected: false,
+        });
+        expect(missing.errorCode).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
+
+        const mismatched = yield* runTunnelSession({
+          binding: sampleBinding,
+          tunnelUrl,
+          authProof: "test-tunnel-jwt",
+          localPort: 1,
+          hostTunnelCaPem: NodeTls.rootCertificates[0]!,
+        });
+        expect(mismatched).toMatchObject({
+          stopReconnect: false,
+          opened: false,
+          rejected: false,
+        });
+        expect(mismatched.errorCode).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
+      }),
+    ),
+  );
+
+  it.live("classifies HTTP upgrade rejections as auth_rejected", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        for (const statusCode of [401, 403] as const) {
+          const relayServer = NodeHttp.createServer((_request, response) => {
+            response.writeHead(statusCode, { "content-type": "text/plain" });
+            response.end("rejected");
+          });
+          const relayPort = yield* listenServer(relayServer);
+          yield* Effect.addFinalizer(() => closeServer(relayServer));
+          const result = yield* runTunnelSession({
             binding: sampleBinding,
-            tunnelUrl,
+            tunnelUrl: `ws://127.0.0.1:${relayPort}/v1/host-tunnel`,
             authProof: "test-tunnel-jwt",
             localPort: 1,
-          }),
-        ).toEqual({ stopReconnect: false, opened: false });
-
-        expect(
-          yield* runTunnelSession({
-            binding: sampleBinding,
-            tunnelUrl,
-            authProof: "test-tunnel-jwt",
-            localPort: 1,
-            hostTunnelCaPem: NodeTls.rootCertificates[0]!,
-          }),
-        ).toEqual({ stopReconnect: false, opened: false });
+          });
+          expect(result).toEqual({
+            stopReconnect: true,
+            opened: false,
+            rejected: true,
+            errorCode: "auth_rejected",
+            errorMessage: `Tunnel upgrade rejected with HTTP ${statusCode}.`,
+          });
+        }
       }),
     ),
   );

@@ -1,14 +1,23 @@
 import type { ConnectDirectoryView, ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { EnvironmentId } from "@t3tools/contracts";
-import { SshConnectionProfile, SshConnectionTarget } from "@t3tools/client-runtime/connection";
+import {
+  PrimaryConnectionTarget,
+  SshConnectionProfile,
+  SshConnectionTarget,
+} from "@t3tools/client-runtime/connection";
 import * as Option from "effect/Option";
-import type { Atom } from "effect/reactivity";
+import { AsyncResult, type Atom } from "effect/reactivity";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import "~/index.css";
 
-const { commands } = vi.hoisted(() => ({
+interface MockCatalogState {
+  readonly isReady: boolean;
+  readonly entries: ReadonlyMap<EnvironmentId, unknown>;
+}
+
+const { commands, host } = vi.hoisted(() => ({
   commands: {
     discover: vi.fn(),
     signInBrowserConnect: vi.fn(),
@@ -21,11 +30,40 @@ const { commands } = vi.hoisted(() => ({
     signOut: vi.fn(),
     remove: vi.fn(),
     removeSelection: vi.fn(),
+    unlinkAndRemove: vi.fn(),
+  },
+  host: {
+    catalogAtom: null as unknown as Atom.Writable<MockCatalogState>,
+    statusAtom: null as unknown as Atom.Writable<AsyncResult.AsyncResult<unknown, unknown>>,
   },
 }));
 
-vi.mock(import("../../connection/connect"), async (original) => {
+vi.mock(import("../../connection/catalog"), async (original) => {
   const { Atom } = await import("effect/reactivity");
+  const module = await original();
+  const catalogAtom = Atom.make<MockCatalogState>({ isReady: true, entries: new Map() });
+  host.catalogAtom = catalogAtom;
+  return {
+    ...module,
+    environmentCatalog: {
+      ...module.environmentCatalog,
+      catalogValueAtom: catalogAtom,
+    } as never,
+  };
+});
+
+vi.mock(import("../../connection/connect"), async (original) => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const statusAtom = Atom.make<AsyncResult.AsyncResult<unknown, unknown>>(
+    AsyncResult.success({
+      environmentId: "local-host",
+      hostIdentity: { keyId: "fixture-host-key" },
+      link: null,
+      connectAllowed: true,
+      officialBound: false,
+    }),
+  );
+  host.statusAtom = statusAtom;
   return {
     ...(await original()),
     connectManagement: {
@@ -34,6 +72,10 @@ vi.mock(import("../../connection/connect"), async (original) => {
       isReady: Atom.make(true),
       managementAvailable: Atom.make(true),
       ...commands,
+    } as never,
+    connectHost: {
+      status: () => statusAtom,
+      unlinkAndRemove: commands.unlinkAndRemove,
     } as never,
   };
 });
@@ -60,6 +102,7 @@ import { HostedEmptyState } from "../HostedEmptyState";
 import { SidebarConnectRecovery } from "../Sidebar";
 import { DormantConnectSelectionRow } from "./ConnectionsSettings";
 import { ConnectManagement } from "./ConnectManagement";
+import { toastManager } from "../ui/toast";
 
 function fixtures(): ConnectInstanceView[] {
   const services = ["https://connect.example.test", "https://other.example.test"];
@@ -171,6 +214,17 @@ function expiredServiceFixture(
   };
 }
 
+function matchedServiceFixture(overrides: Partial<ConnectInstanceView> = {}): ConnectInstanceView {
+  return {
+    ...fixtures()[0]!,
+    id: "coupled",
+    name: "Coupled service",
+    signingKeyId: "fixture-service-key",
+    scopes: ["host-links:write", "environments:connect"],
+    ...overrides,
+  };
+}
+
 function setConnectState(instances: ReadonlyArray<ConnectInstanceView>, isReady = true) {
   const previousInstances = appAtomRegistry.get(connectManagement.instances);
   const previousReady = appAtomRegistry.get(connectManagement.isReady);
@@ -202,6 +256,64 @@ function connectedEnvironments(...instanceIds: string[]) {
     },
     connection: { phase: "connected" },
   }));
+}
+
+const localEnvironmentId = EnvironmentId.make("local-host");
+
+function localHostBinding(overrides: Record<string, unknown> = {}) {
+  return {
+    bindingId: "fixture-binding",
+    serviceId: "https://connect.example.test",
+    environmentId: localEnvironmentId,
+    label: "Fixture Mac",
+    owner: { issuer: "https://connect.example.test", subject: "fixture-owner" },
+    serviceIdentity: { keyId: "fixture-service-key" },
+    hostIdentity: { keyId: "fixture-host-key" },
+    endpoint: {
+      httpBaseUrl: "https://connect.example.test/e/fixture-binding",
+      wsBaseUrl: "wss://connect.example.test/e/fixture-binding",
+    },
+    ...overrides,
+  };
+}
+
+function setLocalHostFixture(binding: ReturnType<typeof localHostBinding> | null) {
+  const previousCatalog = appAtomRegistry.get(host.catalogAtom);
+  const previousStatus = appAtomRegistry.get(host.statusAtom);
+  appAtomRegistry.set(host.catalogAtom, {
+    isReady: true,
+    entries: new Map([
+      [
+        localEnvironmentId,
+        {
+          target: new PrimaryConnectionTarget({
+            environmentId: localEnvironmentId,
+            label: "Fixture Mac",
+            httpBaseUrl: "http://127.0.0.1:3737",
+            wsBaseUrl: "ws://127.0.0.1:3737",
+          }),
+          profile: Option.none(),
+          enabled: true,
+        },
+      ],
+    ]),
+  });
+  appAtomRegistry.set(
+    host.statusAtom,
+    AsyncResult.success({
+      environmentId: localEnvironmentId,
+      hostIdentity: { keyId: "fixture-host-key" },
+      link: binding === null ? null : { state: "active", binding, revocations: [] },
+      connectAllowed: true,
+      officialBound: false,
+    }),
+  );
+  return {
+    [Symbol.dispose]() {
+      appAtomRegistry.set(host.catalogAtom, previousCatalog);
+      appAtomRegistry.set(host.statusAtom, previousStatus);
+    },
+  };
 }
 
 it("resumes an old conversation after manually selecting the original host", async () => {
@@ -388,7 +500,7 @@ it("keeps secondary service actions in the menu and uses dialogs for rename and 
   const menu = row.getByRole("button", { name: "More actions for Service 0" });
   await expect.element(row.getByRole("switch", { name: "Switch off Service 0" })).toBeChecked();
   expect(page.getByText("fixture-owner", { exact: true }).query()).toBeNull();
-  expect(row.getByRole("button", { name: "Remove service" }).query()).toBeNull();
+  expect(row.getByRole("button", { name: "Remove from this device" }).query()).toBeNull();
   await userEvent.click(menu);
   await userEvent.click(page.getByRole("menuitem", { name: "Service details" }));
   await expect.element(page.getByRole("dialog", { name: "Service details" })).toBeVisible();
@@ -401,8 +513,15 @@ it("keeps secondary service actions in the menu and uses dialogs for rename and 
   expect(commands.rename).toHaveBeenCalledWith({ id: "0", name: "Renamed" });
 
   await userEvent.click(menu);
-  await userEvent.click(page.getByRole("menuitem", { name: "Remove service" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Remove from this device" }));
   await expect.element(page.getByRole("alertdialog")).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "Removes this service configuration from this device and attempts to sign out the current session. It does not unlink the host, so other devices can continue accessing it.",
+      ),
+    )
+    .toBeVisible();
   expect(commands.remove).not.toHaveBeenCalled();
   await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
   expect(commands.remove).not.toHaveBeenCalled();
@@ -433,6 +552,106 @@ it("renders local and separately saved hosts without offering to replace their c
   await expect
     .element(serviceRow.getByRole("button", { name: "Use this connection" }))
     .toHaveLength(2);
+});
+
+it("offers Share host for services that can bind hosts, including the empty directory", async () => {
+  vi.clearAllMocks();
+  const service = matchedServiceFixture({
+    environments: [fixtures()[0]!.environments[0]!],
+  });
+  using _connect = setConnectState([service]);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <ConnectManagement />
+    </AppAtomRegistryProvider>,
+  );
+  let share = page.getByRole("link", { name: "Share host" });
+  await expect.element(share).toHaveAttribute("href", "/settings/access");
+  await expect.element(share).toHaveLength(1);
+  await act(() =>
+    appAtomRegistry.set(
+      connectManagement.instances as Atom.Writable<ReadonlyArray<ConnectInstanceView>>,
+      [{ ...service, environments: [] }],
+    ),
+  );
+  await expect.element(page.getByText(/No shared hosts yet\./u)).toBeVisible();
+  share = page.getByRole("link", { name: "Share host" });
+  await expect.element(share).toHaveLength(1);
+});
+
+it("offers an unchecked coupled unlink and removes the service through the shared command", async () => {
+  vi.clearAllMocks();
+  commands.unlinkAndRemove.mockResolvedValue({ remoteConfirmed: true });
+  const service = matchedServiceFixture();
+  const binding = localHostBinding();
+  using _host = setLocalHostFixture(binding);
+  using _connect = setConnectState([service]);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <ConnectManagement />
+    </AppAtomRegistryProvider>,
+  );
+  await userEvent.click(page.getByRole("button", { name: "More actions for Coupled service" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Remove from this device" }));
+  const dialog = page.getByRole("alertdialog");
+  const checkbox = dialog.getByRole("checkbox", { name: "Also unlink this host (Fixture Mac)" });
+  await expect.element(checkbox).not.toBeChecked();
+  await userEvent.click(checkbox);
+  await expect.element(checkbox).toBeChecked();
+  await userEvent.click(dialog.getByRole("button", { name: "Remove from this device" }));
+  await vi.waitFor(() => expect(commands.unlinkAndRemove).toHaveBeenCalledTimes(1));
+  expect(commands.unlinkAndRemove).toHaveBeenCalledWith({
+    environmentId: localEnvironmentId,
+    input: { instanceId: service.id, binding },
+  });
+  expect(commands.remove).not.toHaveBeenCalled();
+});
+
+it("does not remove the service configuration when coupled unlink fails", async () => {
+  vi.clearAllMocks();
+  const toast = vi.spyOn(toastManager, "add");
+  using _toast = { [Symbol.dispose]: () => toast.mockRestore() };
+  commands.unlinkAndRemove.mockRejectedValueOnce(new Error("Unlink failed"));
+  const service = matchedServiceFixture();
+  using _host = setLocalHostFixture(localHostBinding());
+  using _connect = setConnectState([service]);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <ConnectManagement />
+    </AppAtomRegistryProvider>,
+  );
+  await userEvent.click(page.getByRole("button", { name: "More actions for Coupled service" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Remove from this device" }));
+  const dialog = page.getByRole("alertdialog");
+  await userEvent.click(
+    dialog.getByRole("checkbox", { name: "Also unlink this host (Fixture Mac)" }),
+  );
+  await userEvent.click(dialog.getByRole("button", { name: "Remove from this device" }));
+  await vi.waitFor(() => expect(commands.unlinkAndRemove).toHaveBeenCalledTimes(1));
+  expect(commands.remove).not.toHaveBeenCalled();
+  expect(toast).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "error", description: "Unlink failed" }),
+  );
+  await expect.element(dialog).toBeVisible();
+});
+
+it("hides coupled unlink when service identity or owner differs", async () => {
+  vi.clearAllMocks();
+  const service = matchedServiceFixture({ signingKeyId: "other-service-key" });
+  using _host = setLocalHostFixture(localHostBinding());
+  using _connect = setConnectState([service]);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <ConnectManagement />
+    </AppAtomRegistryProvider>,
+  );
+  await userEvent.click(page.getByRole("button", { name: "More actions for Coupled service" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Remove from this device" }));
+  const dialog = page.getByRole("alertdialog");
+  expect(dialog.getByRole("checkbox").query()).toBeNull();
+  await userEvent.click(dialog.getByRole("button", { name: "Remove from this device" }));
+  await vi.waitFor(() => expect(commands.remove).toHaveBeenCalledWith(service.id));
+  expect(commands.unlinkAndRemove).not.toHaveBeenCalled();
 });
 
 it("shows expired services with their dormant hosts while keeping sign out available", async () => {

@@ -1,9 +1,16 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { kodeConnectTransportLabel } from "@t3tools/client-runtime/connection";
+import { kodeConnectModeLabel } from "@t3tools/client-runtime/connection";
+import {
+  presentKodeConnectHostAccess,
+  presentKodeConnectTunnelCaRecovery,
+  type KodeConnectHostAccessPresentation,
+} from "@t3tools/client-runtime/connect";
+import { isConnectHostSshError } from "@t3tools/client-runtime/state/connect-host";
 import { errorI18nMessage, resolveMarkedText } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   AuthRelayConfigureScope,
+  AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthAccessWriteScope,
   AuthSessionId,
@@ -14,11 +21,12 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
   type KodeConnectBinding,
+  type KodeConnectLinkState,
   KodeConnectEndpoint,
   kodeConnectHostReference,
 } from "@t3tools/contracts/kode-connect";
-import { useGT, useMessages, T } from "gt-react";
-import { useState } from "react";
+import { msg, useGT, useMessages, T } from "gt-react";
+import { useState, type ReactNode } from "react";
 import {
   CopyIcon,
   QrCodeIcon,
@@ -27,10 +35,15 @@ import {
   RefreshCwIcon,
   UnlinkIcon,
   CheckIcon,
+  ChevronRightIcon,
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { connectHost, connectManagement } from "../../connection/connect";
-import { useEnvironmentScope, useEnvironmentSessionId } from "../../state/session";
+import {
+  useEnvironmentScope,
+  useEnvironmentSessionId,
+  usePreparedConnection,
+} from "../../state/session";
 import { useEnvironment } from "../../state/environments";
 import { connectSshEnvironment } from "../../connection/onboarding";
 import { runConnectCommand } from "../../cloud/kodeConnectAuth";
@@ -67,6 +80,21 @@ import { toastManager } from "../ui/toast";
 import { QRCodeSvg } from "../ui/qr-code";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import type { MessageResolver } from "../../i18n/messages";
+
+function TechnicalDetails({ children }: { readonly children: ReactNode }) {
+  return (
+    <details className="group rounded-lg border bg-muted/20 px-3 py-2 text-xs">
+      <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRightIcon
+          aria-hidden
+          className="size-3 transition-transform group-open:rotate-90"
+        />
+        <T>Technical details</T>
+      </summary>
+      <div className="pt-2">{children}</div>
+    </details>
+  );
+}
 
 function HostReference({ reference }: { reference: string }) {
   const gt = useGT();
@@ -166,7 +194,7 @@ function BindingActions({
           </MenuItem>
           <MenuItem onClick={refresh}>
             <RefreshCwIcon />
-            <T>Refresh</T>
+            <T>Refresh status</T>
           </MenuItem>
           {unlink ? (
             <>
@@ -197,9 +225,13 @@ function BindingActions({
               <DetailField label={gt`Service address`} value={binding.serviceId} />
               <DetailField label={gt`Account`} value={binding.owner.subject} />
               <DetailField label={gt`Issuer`} value={binding.owner.issuer} />
-              <DetailField label={gt`Endpoint URL`} value={binding.endpoint.httpBaseUrl} />
               <DetailField label={gt`Binding ID`} value={binding.bindingId} />
             </dl>
+            <div className="pt-3">
+              <TechnicalDetails>
+                <DetailField label={gt`Endpoint URL`} value={binding.endpoint.httpBaseUrl} />
+              </TechnicalDetails>
+            </div>
           </DialogPanel>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>
@@ -295,6 +327,180 @@ export function ManageConnectServicesButton() {
   );
 }
 
+function latestCheckedAt(access: KodeConnectHostAccessPresentation): number | null {
+  const values = [access.route.checkedAt, access.connect.checkedAt].filter(
+    (value): value is number => value !== null,
+  );
+  return values.length === 0 ? null : Math.max(...values);
+}
+
+export function ConnectHostAccessSummary({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
+  const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
+  const environment = useEnvironment(environmentId);
+  if (
+    !canReadRelay ||
+    environment === null ||
+    environment.serverConfig?.environment.capabilities.kodeConnectV1Host !== true
+  )
+    return null;
+  return <ConnectHostAccessSummaryContent environment={environment} />;
+}
+
+function ConnectHostAccessSummaryContent({
+  environment,
+}: {
+  readonly environment: NonNullable<ReturnType<typeof useEnvironment>>;
+}) {
+  const environmentId = environment.environmentId;
+  const gt = useGT();
+  const resolve = useMessages();
+  const atom = connectHost.status({ environmentId, input: undefined });
+  const status = useAtomValue(atom);
+  const refreshStatus = useAtomRefresh(atom);
+  const state = AsyncResult.getOrElse(status, () => null);
+  const checkedAt = status._tag === "Success" ? status.timestamp : null;
+  const prepared = usePreparedConnection(environmentId);
+  const instances = useAtomValue(connectManagement.instances);
+  const canConfigure = useEnvironmentScope(environmentId, AuthRelayConfigureScope);
+  const canWrite = useEnvironmentScope(environmentId, AuthRelayWriteScope);
+  const sessionId = useEnvironmentSessionId(environmentId);
+  const profile = environment.entry.profile;
+  const sshTarget =
+    window.desktopBridge &&
+    environment.entry.target._tag === "SshConnectionTarget" &&
+    profile?._tag === "Some" &&
+    profile.value._tag === "SshConnectionProfile"
+      ? profile.value.target
+      : null;
+  const [busy, setBusy] = useState(false);
+  const access = presentKodeConnectHostAccess(
+    {
+      entry: environment.entry,
+      prepared,
+      connection: environment.connection,
+      hostState: state,
+      checkedAt,
+    },
+    resolve,
+  );
+  const recovery = presentKodeConnectTunnelCaRecovery({
+    hostState: state,
+    entry: environment.entry,
+    prepared,
+    connection: environment.connection,
+    instances,
+    canConfigure,
+    canWrite,
+    canElevate: sshTarget !== null && sessionId !== null,
+  });
+  const actionable = recovery?.action === "available" || recovery?.action === "ssh";
+  const guidance = actionable ? null : access.connect.guidance;
+  const lastChecked = latestCheckedAt(access);
+  const checkedLabel = lastChecked === null ? null : new Date(lastChecked).toLocaleString();
+  const routeLabel = `${access.route.label} · ${access.route.status}`;
+  const connectLabel =
+    access.connect.label === access.connect.status
+      ? access.connect.label
+      : `${access.connect.label} · ${access.connect.status}`;
+  const showSshCleanupWarning = () =>
+    toastManager.add({
+      type: "warning",
+      title: gt`SSH authorization saved`,
+      description: gt`SSH authorization was saved, but the previous session could not be revoked. Remove it from Authorized clients.`,
+    });
+  const refreshCertificate = async () => {
+    if (
+      busy ||
+      recovery === null ||
+      recovery.action === "cli" ||
+      recovery.instanceId === null ||
+      recovery.generation === null
+    )
+      return;
+    const { action, instanceId, generation, bindingId, hostKeyId } = recovery;
+    if (action === "ssh" && (sshTarget === null || sessionId === null)) return;
+    setBusy(true);
+    try {
+      const input = { instanceId, generation, bindingId, hostKeyId };
+      if (action === "ssh" && sshTarget !== null && sessionId !== null) {
+        const result = await runConnectCommand(connectHost.refreshTunnelCaWithSsh, {
+          environmentId,
+          input: {
+            ...input,
+            sshTarget,
+            previousSessionId: AuthSessionId.make(sessionId),
+          },
+        });
+        if (!result.previousSessionRevoked) showSshCleanupWarning();
+      } else {
+        await runConnectCommand(connectHost.refreshTunnelCa, { environmentId, input });
+      }
+      toastManager.add({
+        type: "success",
+        title: gt`Tunnel certificate refreshed`,
+        description: gt`The host binding was kept. The relay tunnel will reconnect with the new certificate.`,
+      });
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt`Tunnel certificate refresh failed`,
+        description: connectHostErrorMessage(error, gt`Refresh status and try again.`, resolve),
+      });
+      if (isConnectHostSshError(error) && !error.previousSessionRevoked) showSshCleanupWarning();
+    }
+    setBusy(false);
+    refreshStatus();
+  };
+  return (
+    <SettingsRow
+      title={access.headline}
+      control={
+        actionable ? (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void refreshCertificate()}
+          >
+            <RefreshCwIcon aria-hidden />
+            {busy ? <T>Refreshing certificate…</T> : <T>Refresh tunnel certificate</T>}
+          </Button>
+        ) : undefined
+      }
+      description={
+        <span className="block space-y-1.5">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="text-muted-foreground">
+                <T>Current route</T>
+              </span>
+              <Badge variant={access.route.tone}>{routeLabel}</Badge>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="text-muted-foreground">
+                <T>Kode Connect</T>
+              </span>
+              <Badge variant={access.connect.tone}>{connectLabel}</Badge>
+            </span>
+          </span>
+          {guidance ? <span className="block">{guidance}</span> : null}
+          {access.connect.errorCode || checkedLabel ? (
+            <span className="block text-xs text-muted-foreground">
+              {access.connect.errorCode ? <code>{access.connect.errorCode}</code> : null}
+              {access.connect.errorCode && checkedLabel ? " · " : null}
+              {checkedLabel ? gt`Checked ${{ when: checkedLabel }}` : null}
+            </span>
+          ) : null}
+        </span>
+      }
+    />
+  );
+}
+
 export function ConnectHostSettings({
   environmentId,
   label,
@@ -350,7 +556,8 @@ export function ConnectHostSettings({
     state.connectAllowed !== false &&
     !state.officialBound &&
     (!link || link.state === "revoked");
-  const canBind = mayBind && canWrite && canConfigure;
+  const canElevate = sshTarget !== null && sessionId !== null;
+  const canAttemptBind = !!(mayBind && canWrite && (canConfigure || canElevate));
   const servicePrompt =
     signedIn.length > 0
       ? gt`None of your signed-in services can share hosts.`
@@ -359,10 +566,18 @@ export function ConnectHostSettings({
     config.managedPolicy,
     "requireConnectDeviceApproval",
   );
-  const needsAuthorization =
+  const needsSshElevation =
     !canConfigure &&
+    sshTarget !== null &&
     (mayBind ||
-      (sshTarget && state?.devicePolicy && state.connectAllowed !== false && !managedApproval));
+      (state?.devicePolicy !== undefined && state.connectAllowed !== false && !managedApproval));
+  const needsAdministrativeConnection = !canConfigure && mayBind && sshTarget === null;
+  const showBindingPanel =
+    state !== null &&
+    (canAttemptBind ||
+      link?.state === "revoked" ||
+      needsSshElevation ||
+      needsAdministrativeConnection);
   const policyLocked =
     !canConfigure ||
     !canWrite ||
@@ -380,6 +595,37 @@ export function ConnectHostSettings({
     usesServiceEndpoint ? selected?.hostTunnelUrl : normalizedEndpoint?.httpBaseUrl,
   ]);
   const confirming = reviewed === confirmation;
+  const policyResetWarning = gt`The approval policy was reset to the default (strict). Set it again if you want to trust this account.`;
+  const sshCleanupWarning = gt`SSH authorization was saved, but the previous session could not be revoked. Remove it from Authorized clients.`;
+  const showSshCleanupWarning = () =>
+    toastManager.add({
+      type: "warning",
+      title: gt`SSH authorization saved`,
+      description: sshCleanupWarning,
+    });
+  const notifyHostShared = (linked: KodeConnectLinkState, previousSessionRevoked = true) => {
+    if (linked.warning) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Host shared`,
+        description: linked.warning,
+      });
+    }
+    if (linked.binding.hostTunnelUrl !== undefined) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Host shared`,
+        description: policyResetWarning,
+      });
+    }
+    if (!previousSessionRevoked) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Host shared`,
+        description: sshCleanupWarning,
+      });
+    }
+  };
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -394,17 +640,24 @@ export function ConnectHostSettings({
           resolveMessage,
         ),
       });
+      if (isConnectHostSshError(error) && !error.previousSessionRevoked) {
+        showSshCleanupWarning();
+      }
     }
     setBusy(false);
     setReviewed(null);
     refresh();
   };
-  const binding = link && link.state !== "revoked" ? link.binding : canBind ? selected : undefined;
-  const title = kodeConnectTransportLabel(
-    binding ? (binding.hostTunnelUrl === undefined ? "direct" : "relay") : undefined,
-    resolveMessage,
-  );
-  if (canBind && !link && instances.length === 0) {
+  const linkedBinding = link && link.state !== "revoked" ? link.binding : undefined;
+  const shareTitle = resolveMessage(msg("Share via Kode Connect"));
+  const title =
+    linkedBinding === undefined
+      ? shareTitle
+      : `${shareTitle} · ${kodeConnectModeLabel(
+          linkedBinding.hostTunnelUrl === undefined ? "direct" : "relay",
+          resolveMessage,
+        )}`;
+  if (canAttemptBind && !link && instances.length === 0) {
     return (
       <SettingsRow
         title={title}
@@ -493,15 +746,15 @@ export function ConnectHostSettings({
             ) : (
               <Button size="xs" variant="outline" disabled={busy} onClick={() => refresh()}>
                 <RefreshCwIcon aria-hidden />
-                <T>Refresh</T>
+                <T>Refresh status</T>
               </Button>
             )}
           </>
         }
       >
-        {state && (canBind || link?.state === "revoked" || needsAuthorization) ? (
+        {showBindingPanel ? (
           <div className="space-y-3 pt-3 pb-2">
-            {needsAuthorization ? (
+            {needsSshElevation || needsAdministrativeConnection ? (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">
                   {sshTarget ? (
@@ -513,7 +766,7 @@ export function ConnectHostSettings({
                     </T>
                   )}
                 </p>
-                {sshTarget ? (
+                {sshTarget && !canAttemptBind ? (
                   <Button
                     size="xs"
                     variant="outline"
@@ -547,7 +800,7 @@ export function ConnectHostSettings({
                 )}
               </p>
             ) : null}
-            {canBind ? (
+            {canAttemptBind ? (
               <>
                 {instances.length === 0 ? (
                   <p className="text-xs text-muted-foreground">{servicePrompt}</p>
@@ -607,22 +860,30 @@ export function ConnectHostSettings({
                                 label={gt`Account`}
                                 value={selected.account?.subject ?? ""}
                               />
-                              <DetailField
-                                label={gt`Signing key`}
-                                value={state.hostIdentity.keyId}
-                              />
-                              <DetailField
-                                label={gt`Endpoint URL`}
-                                value={
-                                  selected.hostTunnelUrl ?? normalizedEndpoint?.httpBaseUrl ?? ""
-                                }
-                              />
                             </dl>
+                            <TechnicalDetails>
+                              <dl className="grid gap-3 @min-[32rem]/settings-row:grid-cols-2">
+                                <DetailField
+                                  label={gt`Signing key`}
+                                  value={state.hostIdentity.keyId}
+                                />
+                                <DetailField
+                                  label={gt`Endpoint URL`}
+                                  value={
+                                    selected.hostTunnelUrl ?? normalizedEndpoint?.httpBaseUrl ?? ""
+                                  }
+                                />
+                              </dl>
+                            </TechnicalDetails>
                           </div>
                         ) : null}
                         <Button
                           size="xs"
-                          disabled={busy || (!usesServiceEndpoint && !normalizedEndpoint)}
+                          disabled={
+                            busy ||
+                            (!usesServiceEndpoint && !normalizedEndpoint) ||
+                            (!canConfigure && (sshTarget === null || sessionId === null))
+                          }
                           onClick={() => {
                             if (!usesServiceEndpoint && !normalizedEndpoint) return;
                             if (!confirming) {
@@ -631,8 +892,28 @@ export function ConnectHostSettings({
                             }
                             if (typeof selected.generation !== "string") return;
                             const generation = selected.generation;
+                            if (!canConfigure) {
+                              if (sshTarget === null || sessionId === null) return;
+                              void run(async () => {
+                                const result = await runConnectCommand(connectHost.linkWithSsh, {
+                                  environmentId,
+                                  input: {
+                                    sshTarget,
+                                    previousSessionId: AuthSessionId.make(sessionId),
+                                    instanceId,
+                                    generation,
+                                    hostKeyId: state.hostIdentity.keyId,
+                                    ...(normalizedEndpoint ? { endpoint: normalizedEndpoint } : {}),
+                                    label,
+                                  },
+                                });
+                                setRemoteResult(null);
+                                notifyHostShared(result.link, result.previousSessionRevoked);
+                              });
+                              return;
+                            }
                             void run(async () => {
-                              await runConnectCommand(connectHost.link, {
+                              const linked = await runConnectCommand(connectHost.link, {
                                 environmentId,
                                 input: {
                                   instanceId,
@@ -643,10 +924,19 @@ export function ConnectHostSettings({
                                 },
                               });
                               setRemoteResult(null);
+                              notifyHostShared(linked);
                             });
                           }}
                         >
-                          {confirming ? <T>Confirm binding</T> : <T>Review host binding</T>}
+                          {confirming ? (
+                            canConfigure ? (
+                              <T>Confirm binding</T>
+                            ) : (
+                              <T>Authorize over SSH and bind</T>
+                            )
+                          ) : (
+                            <T>Review host binding</T>
+                          )}
                         </Button>
                       </>
                     ) : null}

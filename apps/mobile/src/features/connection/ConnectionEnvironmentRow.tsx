@@ -147,11 +147,12 @@ export function ConnectionEnvironmentRow(props: {
 
   return (
     <View className="bg-grouped-card">
-      <View className="flex-row items-center gap-3 px-4 py-3.5">
+      <View className="flex-row items-center px-4 py-3.5">
         <Pressable
           className="min-w-0 flex-1 gap-0.5 active:opacity-70"
           accessibilityRole="button"
           accessibilityLabel={toggleLabel}
+          accessibilityState={props.opensDetails ? undefined : { expanded: props.expanded }}
           accessibilityValue={{ text: summary }}
           onPress={props.onToggle}
         >
@@ -241,7 +242,7 @@ export function ConnectionEnvironmentRow(props: {
             onPress={() =>
               props.onSetPinned?.(props.environment.environmentId, !props.environment.isPinned)
             }
-            className="min-h-10 min-w-10 items-center justify-center rounded-xl active:opacity-65"
+            className="min-h-[44px] min-w-[44px] items-center justify-center rounded-xl active:opacity-65 android:min-h-[48px] android:min-w-[48px]"
           >
             <SymbolView
               name="pin"
@@ -254,7 +255,7 @@ export function ConnectionEnvironmentRow(props: {
           </Pressable>
         ) : null}
 
-        {props.opensDetails ? <View className="h-6 w-px bg-icon-muted opacity-60" /> : null}
+        {props.opensDetails ? <View className="mx-1 h-6 w-px bg-icon-muted opacity-60" /> : null}
         <ThemedSwitch
           accessibilityLabel={gt`Enable ${{ environment: props.environment.environmentLabel }}`}
           style={{ alignSelf: "center" }}
@@ -264,16 +265,11 @@ export function ConnectionEnvironmentRow(props: {
         />
         {!props.opensDetails ? (
           <Pressable
-            accessible={false}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
+            accessibilityRole="button"
+            accessibilityLabel={toggleLabel}
+            accessibilityState={{ expanded: props.expanded }}
             onPress={props.onToggle}
-            style={{
-              minWidth: 44,
-              minHeight: 44,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
+            className="min-h-[44px] min-w-[44px] items-center justify-center rounded-xl active:opacity-65 android:min-h-[48px] android:min-w-[48px]"
           >
             <SymbolView
               name="chevron.down"

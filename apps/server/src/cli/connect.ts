@@ -927,16 +927,18 @@ const connectLogoutCommand = Command.make("logout", {
 const v1LoginFlags = {
   headless: Flag.Boolean("headless").pipe(
     Flag.withDescription(
-      "Print the browser URL; requires --owner. Uses a local loopback or explicitly forwarded callback, not device code.",
+      "Do not prompt in the terminal. Uses device authorization when advertised; otherwise loopback sign-in, which requires --owner.",
     ),
     Flag.withDefault(false),
   ),
   owner: Flag.String("owner").pipe(
-    Flag.withDescription("Expected account subject."),
+    Flag.withDescription("Expected account subject; optional with device authorization."),
     Flag.optional,
   ),
   callbackPort: Flag.Int("callback-port").pipe(
-    Flag.withDescription("Registered loopback port; 0 chooses a free port."),
+    Flag.withDescription(
+      "Registered loopback port used when device authorization is unavailable; 0 chooses a free port.",
+    ),
     Flag.withDefault(0),
   ),
 };
@@ -998,6 +1000,20 @@ const v1Status = Command.make("status-v1", { ...projectLocationFlags }).pipe(
     ),
   ),
 );
+const v1RefreshTunnelCa = Command.make("refresh-tunnel-ca-v1", {
+  ...projectLocationFlags,
+  ...v1LoginFlags,
+}).pipe(
+  Command.withDescription(
+    "Refresh the tunnel certificate for this host's active Kode Connect V1 binding without unlinking.",
+  ),
+  Command.withHandler((flags) =>
+    runCloudCommand(
+      flags,
+      KodeConnectCli.refreshTunnelCa(flags).pipe(Effect.provide(KodeConnectCli.cryptoLayer)),
+    ),
+  ),
+);
 const v1Unlink = Command.make("unlink-v1", {
   ...projectLocationFlags,
   ...v1LoginFlags,
@@ -1018,7 +1034,13 @@ const v1Unlink = Command.make("unlink-v1", {
 );
 
 // `kode connect` itself is `kode up --connect`, in up.ts.
-export const kodeConnectSubcommands = [v1Discovery, v1Link, v1Status, v1Unlink] as const;
+export const kodeConnectSubcommands = [
+  v1Discovery,
+  v1Link,
+  v1Status,
+  v1RefreshTunnelCa,
+  v1Unlink,
+] as const;
 export const connectSubcommands = [
   connectLoginCommand,
   connectLinkCommand,

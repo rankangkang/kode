@@ -50,7 +50,11 @@ import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
-import { ConnectHostSettings, ManageConnectServicesButton } from "./ConnectHostSettings";
+import {
+  ConnectHostAccessSummary,
+  ConnectHostSettings,
+  ManageConnectServicesButton,
+} from "./ConnectHostSettings";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
@@ -1485,6 +1489,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               ) : null
             }
           >
+            <ConnectHostAccessSummary environmentId={accessEnvironmentId} />
             {accessServerConfig?.managedPolicy ? (
               <div className="px-3 py-2 sm:px-4">
                 <ManagedByOrganization policy={accessServerConfig.managedPolicy} />

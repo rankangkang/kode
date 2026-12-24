@@ -108,6 +108,10 @@
       "maxLength": 8192,
       "pattern": "^[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----(?:[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----){0,7}\\n$"
     },
+    "KodeConnectCaSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
     "KodeConnectDevicePolicy": {
       "type": "string",
       "enum": ["strict", "trusted-devices", "account"]
@@ -900,6 +904,166 @@
             "target"
           ],
           "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "iss": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "aud": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "jti": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "iat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "binding": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "hostIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "endpoint": {
+                  "type": "object",
+                  "properties": {
+                    "httpBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "wsBaseUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": ["httpBaseUrl", "wsBaseUrl"],
+                  "additionalProperties": true
+                },
+                "bindingId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "serviceId": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": ["issuer", "subject"],
+                  "additionalProperties": true
+                },
+                "serviceIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": [
+                "environmentId",
+                "label",
+                "hostIdentity",
+                "endpoint",
+                "bindingId",
+                "serviceId",
+                "owner",
+                "serviceIdentity"
+              ],
+              "additionalProperties": true
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["update-tunnel-ca"]
+            },
+            "hostTunnelCaPem": {
+              "type": "string",
+              "maxLength": 8192,
+              "pattern": "^[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----(?:[ \\t\\n]*-----BEGIN CERTIFICATE-----\\n(?:[A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----){0,7}\\n$"
+            },
+            "previousCaSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "caVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "iss",
+            "aud",
+            "jti",
+            "iat",
+            "exp",
+            "binding",
+            "operation",
+            "hostTunnelCaPem",
+            "caVersion"
+          ],
+          "additionalProperties": true
         }
       ]
     },
@@ -1108,6 +1272,13 @@
         "challengeId": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "hostTunnelCaSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "supportsHostTunnelCa": {
+          "type": "boolean"
         }
       },
       "required": ["iss", "aud", "jti", "iat", "exp", "binding", "challengeId"],
@@ -1676,6 +1847,166 @@
             "status"
           ],
           "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "iss": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "aud": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "jti": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "iat": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "binding": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "hostIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "endpoint": {
+                  "type": "object",
+                  "properties": {
+                    "httpBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "wsBaseUrl": {
+                      "type": "string",
+                      "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                    }
+                  },
+                  "required": ["httpBaseUrl", "wsBaseUrl"],
+                  "additionalProperties": true
+                },
+                "bindingId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "serviceId": {
+                  "type": "string",
+                  "pattern": "^https:\\/\\/[^/?#\\s]+$"
+                },
+                "owner": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string",
+                      "pattern": "^https:\\/\\/[^?#\\s]+$"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": ["issuer", "subject"],
+                  "additionalProperties": true
+                },
+                "serviceIdentity": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "publicKey": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+                    }
+                  },
+                  "required": ["keyId", "publicKey"],
+                  "additionalProperties": true
+                },
+                "hostTunnelUrl": {
+                  "type": "string",
+                  "pattern": "^wss:\\/\\/[^?#\\s]+$"
+                }
+              },
+              "required": [
+                "environmentId",
+                "label",
+                "hostIdentity",
+                "endpoint",
+                "bindingId",
+                "serviceId",
+                "owner",
+                "serviceIdentity"
+              ],
+              "additionalProperties": true
+            },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["update-tunnel-ca"]
+            },
+            "hostTunnelCaSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "caVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "iss",
+            "aud",
+            "jti",
+            "iat",
+            "exp",
+            "binding",
+            "requestId",
+            "operation",
+            "hostTunnelCaSha256",
+            "caVersion"
+          ],
+          "additionalProperties": true
         }
       ]
     },
@@ -1927,6 +2258,11 @@
                     "required": ["revocationId", "target", "bindingId", "status"],
                     "additionalProperties": true
                   }
+                },
+                "warning": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
                 }
               },
               "required": ["binding", "state", "revocations"],
@@ -1942,6 +2278,39 @@
         },
         "connectAllowed": {
           "type": "boolean"
+        },
+        "tunnelStatus": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": ["connected", "connecting", "disconnected", "rejected"]
+            },
+            "errorCode": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "errorMessage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "lastConnectedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+            },
+            "lastAttemptAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+            },
+            "checkedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+            }
+          },
+          "required": ["state", "checkedAt"],
+          "additionalProperties": true
         }
       },
       "required": ["environmentId", "hostIdentity", "link"],
@@ -2517,6 +2886,11 @@
             "required": ["revocationId", "target", "bindingId", "status"],
             "additionalProperties": true
           }
+        },
+        "warning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": ["binding", "state", "revocations"],
@@ -2956,6 +3330,64 @@
         "status",
         "checkedAt"
       ],
+      "additionalProperties": true
+    },
+    "KodeConnectTunnelCaUpdate": {
+      "type": "object",
+      "properties": {
+        "proof": {
+          "type": "string",
+          "maxLength": 16384,
+          "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+        },
+        "hostTunnelCaSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "caVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["proof", "hostTunnelCaSha256", "caVersion"],
+      "additionalProperties": true
+    },
+    "KodeConnectTunnelState": {
+      "type": "string",
+      "enum": ["connected", "connecting", "disconnected", "rejected"]
+    },
+    "KodeConnectTunnelStatus": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["connected", "connecting", "disconnected", "rejected"]
+        },
+        "errorCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "errorMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "lastConnectedAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+        },
+        "lastAttemptAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+        },
+        "checkedAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
+        }
+      },
+      "required": ["state", "checkedAt"],
       "additionalProperties": true
     }
   }

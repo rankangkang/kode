@@ -159,6 +159,11 @@ function mapError(error: unknown): ConnectionAttemptError {
       case "unsupported_profile":
       case "invalid_request":
         return identityConflict();
+      case "binding_conflict":
+        return new ConnectionBlockedError({
+          reason: "configuration",
+          detail: "The Kode Connect binding changed. Refresh the host status and try again.",
+        });
       default:
         return new ConnectionTransientError({
           reason: error.stage === "host" ? "endpoint-unavailable" : "relay-unavailable",
@@ -1066,6 +1071,26 @@ export const make = Effect.gen(function* () {
     return false;
   });
 
+  const issueTunnelCa = Effect.fn("KodeConnectInstances.issueTunnelCa")(function* (input: {
+    readonly instanceId: string;
+    readonly generation: string;
+    readonly binding: KodeConnectBinding;
+  }) {
+    const instance = instances.get(input.instanceId);
+    if (!instance || instance.generation !== input.generation) return yield* notCurrent();
+    yield* assertCurrent(instance);
+    if (instance.login.checkCurrent && !(yield* instance.login.checkCurrent()))
+      return yield* notCurrent();
+    const client = yield* clientFor(instance);
+    if (!client.ownsBinding(input.binding)) return yield* identityConflict();
+    const result = yield* withAuthenticationExpiry(
+      instance,
+      withCrypto(client.issueTunnelCa(input.binding)),
+    );
+    yield* assertCurrent(instance);
+    return result;
+  });
+
   yield* connectivity.changes.pipe(
     Stream.changes,
     Stream.filter((status) => status !== "offline"),
@@ -1081,6 +1106,7 @@ export const make = Effect.gen(function* () {
     state,
     linkHost,
     unlinkHost,
+    issueTunnelCa,
     authorities,
     persistedLoginId: (id: string) =>
       Effect.sync(() => {

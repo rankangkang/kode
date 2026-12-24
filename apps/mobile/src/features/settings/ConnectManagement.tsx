@@ -6,13 +6,23 @@ import {
   connectionRouteLabelText,
   kodeConnectModeLabel,
 } from "@t3tools/client-runtime/connection";
-import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
+import {
+  matchesKodeConnectServiceBinding,
+  type ConnectInstanceView,
+} from "@t3tools/client-runtime/connect";
+import {
+  type KodeConnectBinding,
+  type KodeConnectHostState,
+} from "@t3tools/contracts/kode-connect";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { Schema } from "effect";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
-import { connectManagement } from "../../connection/connect";
+import { Pressable, ScrollView, View } from "react-native";
+import { connectHost, connectManagement } from "../../connection/connect";
+import { environmentCatalog } from "../../connection/catalog";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ControlPill } from "../../components/ui/ControlPill";
@@ -20,6 +30,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { Menu } from "../../components/ui/Menu";
+import { Sheet } from "../../components/ui/Sheet";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import { SettingsSection } from "./components/SettingsSection";
@@ -37,18 +49,109 @@ import { connectHostReferenceAtom } from "./connectReferenceSelection";
 const isBlocked = Schema.is(ConnectionBlockedError);
 const isTransient = Schema.is(ConnectionTransientError);
 
+interface HostCandidate {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
+
+const primaryHostAtom = Atom.make((get): HostCandidate | null => {
+  for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
+    if (entry.target._tag === "PrimaryConnectionTarget" || entry.platformManaged === true) {
+      return { environmentId, label: entry.target.label };
+    }
+  }
+  return null;
+}).pipe(Atom.withLabel("mobile-connect-primary-host"));
+
+const hostBindingAtom = Atom.family((environmentId: EnvironmentId | null) =>
+  Atom.make((get): KodeConnectBinding | null => {
+    if (environmentId === null) return null;
+    const state: KodeConnectHostState | null = AsyncResult.getOrElse(
+      get(connectHost.status({ environmentId, input: undefined })),
+      () => null,
+    );
+    return state?.link?.state === "active" ? state.link.binding : null;
+  }),
+);
+
+function RemoveServiceSheet({
+  host,
+  binding,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  readonly host: HostCandidate;
+  readonly binding: KodeConnectBinding;
+  readonly busy: boolean;
+  readonly onClose: () => void;
+  readonly onConfirm: (binding: KodeConnectBinding | null) => void;
+}) {
+  const gt = useGT();
+  const [unlinkHost, setUnlinkHost] = useState(false);
+  const checkboxLabel = gt`Also unlink this host (${{ host: host.label }})`;
+  return (
+    <Sheet title={gt`Remove from this device`} onClose={onClose} dismissDisabled={busy}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-4 px-5 pt-2 pb-8"
+      >
+        <Text className="text-base text-foreground-muted">
+          {gt`Removes this service configuration from this device and attempts to sign out the current session. It does not unlink the host, so other devices can continue accessing it.`}
+        </Text>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={checkboxLabel}
+          accessibilityState={{ checked: unlinkHost, disabled: busy }}
+          disabled={busy}
+          onPress={() => setUnlinkHost((value) => !value)}
+          className="flex-row items-center gap-3 rounded-xl bg-subtle p-4 active:opacity-70"
+        >
+          <View
+            className={cn(
+              "size-5 items-center justify-center rounded-[6px] border",
+              unlinkHost ? "border-primary bg-primary" : "border-input-border",
+            )}
+          >
+            {unlinkHost ? (
+              <SymbolView
+                name="checkmark"
+                size={13}
+                tintColorClassName="accent-primary-foreground"
+              />
+            ) : null}
+          </View>
+          <Text className="flex-1 text-sm text-foreground">{checkboxLabel}</Text>
+        </Pressable>
+        <View className="flex-row flex-wrap gap-2">
+          <Button tone="secondary" label={gt`Cancel`} disabled={busy} onPress={onClose} />
+          <Button
+            tone="danger"
+            label={gt`Remove from this device`}
+            disabled={busy}
+            onPress={() => onConfirm(unlinkHost ? binding : null)}
+          />
+        </View>
+      </ScrollView>
+    </Sheet>
+  );
+}
+
 function ConnectActions({
   instance,
   environmentId,
+  primaryHost,
 }: {
   readonly instance: ConnectInstanceView;
   readonly environmentId: string | undefined;
+  readonly primaryHost: HostCandidate | null;
 }) {
   const gt = useGT();
   const resolve = useMessages();
   const navigation = useNavigation();
   const activeSignInInstanceId = useActiveConnectSignInInstanceId();
   const [busyCount, setBusyCount] = useState(0);
+  const [removingSheet, setRemovingSheet] = useState(false);
   const busy = busyCount > 0;
   const run = async (action: () => Promise<unknown>) => {
     setBusyCount((count) => count + 1);
@@ -103,6 +206,64 @@ function ConnectActions({
             : "connected";
   const accountSubject =
     instance.account?.subject ?? (reauthRequired ? instance.reauthAccount?.subject : undefined);
+  const emptyDirectory =
+    !official &&
+    environmentId === undefined &&
+    instance.enabled &&
+    instance.account !== undefined &&
+    instance.listed &&
+    !instance.refreshing &&
+    !instance.error &&
+    environments.length === 0;
+  const shareHost =
+    !official &&
+    instance.enabled &&
+    instance.account !== undefined &&
+    instance.scopes?.includes("host-links:write") === true;
+  const hostRecord =
+    (environmentId !== undefined
+      ? environments.find((record) => record.environmentId === environmentId)
+      : environments.find((record) => record.selected)) ??
+    environments.find((record) => record.local);
+  const candidateHost: HostCandidate | null =
+    hostRecord !== undefined
+      ? { environmentId: hostRecord.environmentId, label: hostRecord.label }
+      : primaryHost;
+  const hostBinding = useAtomValue(hostBindingAtom(candidateHost?.environmentId ?? null));
+  const matchedBinding =
+    candidateHost !== null &&
+    hostBinding !== null &&
+    matchesKodeConnectServiceBinding(instance, hostBinding)
+      ? hostBinding
+      : null;
+  const openShareHost = () => {
+    if (candidateHost !== null) {
+      navigation.navigate("SettingsEnvironmentDetail", {
+        environmentId: candidateHost.environmentId,
+      });
+    } else {
+      navigation.navigate("SettingsEnvironments");
+    }
+  };
+  const confirmRemove = (binding: KodeConnectBinding | null) => {
+    setRemovingSheet(false);
+    void run(async () => {
+      if (binding !== null && candidateHost !== null) {
+        const result = await runConnectCommand(connectHost.unlinkAndRemove, {
+          environmentId: candidateHost.environmentId,
+          input: { instanceId: instance.id, binding },
+        });
+        if (!result.remoteConfirmed) {
+          Dialog.alert(
+            gt`Host unlinked`,
+            gt`The host was unlinked locally, but the Connect service did not confirm the remote unlink.`,
+          );
+        }
+      } else {
+        await runConnectCommand(connectManagement.remove, instance.id);
+      }
+    });
+  };
 
   const actions: MenuAction[] = [
     { id: "details", title: gt`Service details`, image: "info.circle" },
@@ -123,7 +284,7 @@ function ConnectActions({
     }
     actions.push({
       id: "remove",
-      title: gt`Remove service`,
+      title: gt`Remove from this device`,
       image: "trash",
       attributes: { destructive: true },
     });
@@ -149,14 +310,19 @@ function ConnectActions({
           void run(() => runConnectCommand(connectManagement.rename, { id: instance.id, name }));
       },
     });
-  const remove = () =>
+  const remove = () => {
+    if (matchedBinding !== null && candidateHost !== null) {
+      setRemovingSheet(true);
+      return;
+    }
     Dialog.confirm({
-      title: gt`Remove service`,
-      message: gt`Remove this service and sign out of its environments?`,
-      confirmText: gt`Remove`,
+      title: gt`Remove from this device`,
+      message: gt`Removes this service configuration from this device and attempts to sign out the current session. It does not unlink the host, so other devices can continue accessing it.`,
+      confirmText: gt`Remove from this device`,
       destructive: true,
-      onConfirm: () => void run(() => runConnectCommand(connectManagement.remove, instance.id)),
+      onConfirm: () => confirmRemove(null),
     });
+  };
   const setEnabled = (enabled: boolean) =>
     void run(() => runConnectCommand(connectManagement.setEnabled, { id: instance.id, enabled }));
   const switchLabel = instance.enabled
@@ -247,6 +413,11 @@ function ConnectActions({
           </View>
         }
       />
+      {shareHost && !emptyDirectory ? (
+        <View className="ml-4 border-t border-border-subtle">
+          <ListRow icon="square.and.arrow.up" label={gt`Share host`} onPress={openShareHost} />
+        </View>
+      ) : null}
       {instance.enabled && instance.error && !instance.loginPending && !reauthRequired ? (
         <Text textRole="footnote" className="px-4 pb-3 text-danger-foreground">
           {instance.error.detail}
@@ -307,11 +478,16 @@ function ConnectActions({
       !instance.refreshing &&
       !instance.error &&
       environments.length === 0 ? (
-        <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
-          {instance.scopes?.includes("environments:connect")
-            ? gt`No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.`
-            : gt`This account is signed in, but this service does not provide environment access.`}
-        </Text>
+        <View className="gap-2 px-4 pb-3">
+          <Text textRole="footnote" className="text-foreground-muted">
+            {instance.scopes?.includes("environments:connect")
+              ? gt`No shared hosts yet. In Kode on your computer, open Sharing & access to share a host.`
+              : gt`This account is signed in, but this service does not provide environment access.`}
+          </Text>
+          {shareHost ? (
+            <Button fullWidth tone="secondary" label={gt`Share host`} onPress={openShareHost} />
+          ) : null}
+        </View>
       ) : null}
       {!official && environments.length > 0 ? (
         <View className="ml-4 border-t border-border-subtle">
@@ -382,6 +558,17 @@ function ConnectActions({
           })}
         </View>
       ) : null}
+      {removingSheet && matchedBinding !== null && candidateHost !== null ? (
+        <RemoveServiceSheet
+          host={candidateHost}
+          binding={matchedBinding}
+          busy={busy}
+          onClose={() => {
+            if (!busy) setRemovingSheet(false);
+          }}
+          onConfirm={confirmRemove}
+        />
+      ) : null}
     </View>
   );
 }
@@ -391,6 +578,7 @@ export function ConnectManagement({ kodeOnly = false }: { readonly kodeOnly?: bo
   const navigation = useNavigation();
   const instances = useAtomValue(connectManagement.instances);
   const available = useAtomValue(connectManagement.managementAvailable);
+  const primaryHost = useAtomValue(primaryHostAtom);
   const hostReference = useAtomValue(connectHostReferenceAtom);
   const setHostReference = useAtomSet(connectHostReferenceAtom);
   const visibleInstances = instances.filter((instance) =>
@@ -426,7 +614,11 @@ export function ConnectManagement({ kodeOnly = false }: { readonly kodeOnly?: bo
           key={instance.id}
           className={index > 0 || hostReference ? "border-t border-border-subtle" : undefined}
         >
-          <ConnectActions instance={instance} environmentId={hostReference?.environmentId} />
+          <ConnectActions
+            instance={instance}
+            environmentId={hostReference?.environmentId}
+            primaryHost={primaryHost}
+          />
         </View>
       ))}
       {!available ? (
