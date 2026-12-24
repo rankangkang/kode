@@ -2071,17 +2071,25 @@ const make = Effect.gen(function* () {
     idleTimeToLive: 0,
   });
   return EnvironmentThreads.of({
-    changes: (ref) =>
-      environmentAuthorityChanges(ref.environmentId).pipe(
-        Stream.switchMap((authority) =>
-          Stream.unwrap(
-            Effect.map(
-              RcMap.get(states, scopedKey(threadKey(ref), authority)),
-              SubscriptionRef.changes,
-            ),
+    changes: (ref) => {
+      const stateChanges = (authority: string) =>
+        Stream.unwrap(
+          Effect.map(
+            RcMap.get(states, scopedKey(threadKey(ref), authority)),
+            SubscriptionRef.changes,
           ),
-        ),
-      ),
+        );
+      return Stream.unwrap(
+        Effect.gen(function* () {
+          const authority = yield* currentEnvironmentAuthority(ref.environmentId);
+          const state = yield* RcMap.get(states, scopedKey(threadKey(ref), authority));
+          return Stream.concat(
+            Stream.make(yield* SubscriptionRef.get(state)),
+            environmentAuthorityChanges(ref.environmentId).pipe(Stream.switchMap(stateChanges)),
+          );
+        }),
+      );
+    },
     loadEarlier: Effect.fn("EnvironmentThreads.loadEarlier")(function* (ref, options) {
       if (Option.isNone(historyController)) return { _tag: "noop" } as const;
       return yield* historyController.value.loadEarlier(
