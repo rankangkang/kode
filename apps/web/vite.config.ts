@@ -20,6 +20,7 @@ import {
   resolveUpstreamT3Version,
 } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { connectProtocolCapabilitiesPlugin } from "./vite/connectCapabilities";
 import { builtInEditorPlugin } from "./vite/editor";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
@@ -434,6 +435,9 @@ export default defineConfig(({ command, mode }) => {
       desktopFrontendPlugin(),
       chunkCycleGuardPlugin(),
       dropUnreferencedAssetsPlugin(),
+      mode === "connect-server"
+        ? connectProtocolCapabilitiesPlugin({ sourceVersion: configuredAppVersion })
+        : undefined,
       wholeCjkFontsOnlyPlugin(),
       builtDev
         ? undefined

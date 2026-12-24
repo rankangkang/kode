@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { detailFromError, translatableDetail } from "../errors/translatable.ts";
+import { detailFromError, MarkedText, translatableDetail } from "../errors/translatable.ts";
 import type {
   AuthSessionId,
   DesktopSshEnvironmentTarget,
@@ -90,6 +90,18 @@ export interface BearerConnectionUpdateInput {
   readonly httpBaseUrl: string;
 }
 
+export class SshPreviousSessionRevocationError extends Schema.TaggedError<SshPreviousSessionRevocationError>()(
+  "SshPreviousSessionRevocationError",
+  {
+    detail: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 export class ConnectionOnboarding extends Context.Service<
   ConnectionOnboarding,
   {
@@ -104,6 +116,7 @@ export class ConnectionOnboarding extends Context.Service<
     ) => Effect.Effect<
       EnvironmentId,
       | ConnectionAttemptError
+      | SshPreviousSessionRevocationError
       | Persistence.ConnectionPersistenceError
       | EnvironmentRegistry.EnvironmentNotRegisteredError
     >;
@@ -567,8 +580,7 @@ const registerSshConnection = Effect.fn(
             }).pipe(
               Effect.mapError(
                 () =>
-                  new ConnectionBlockedError({
-                    reason: "configuration",
+                  new SshPreviousSessionRevocationError({
                     ...translatableDetail(
                       msg(
                         "SSH authorization was saved, but the previous session could not be revoked. Remove it from Authorized clients.",

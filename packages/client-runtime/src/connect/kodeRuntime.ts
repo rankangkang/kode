@@ -447,6 +447,7 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
       state: instances.state,
       linkHost: instances.linkHost,
       unlinkHost: instances.unlinkHost,
+      issueTunnelCa: instances.issueTunnelCa,
       signIn: (input: KodeConnectLogin) =>
         persistent
           ? Effect.fail(storageUnavailable())

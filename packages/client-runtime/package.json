@@ -232,6 +232,14 @@
       "types": "./src/connect/kodeConnect.ts",
       "default": "./src/connect/kodeConnect.ts"
     },
+    "./connect/protocol-capabilities": {
+      "types": "./src/connect/protocolCapabilities.ts",
+      "default": "./src/connect/protocolCapabilities.ts"
+    },
+    "./connect/tunnel-status": {
+      "types": "./src/connect/tunnelStatus.ts",
+      "default": "./src/connect/tunnelStatus.ts"
+    },
     "./connection": {
       "types": "./src/connection/index.ts",
       "default": "./src/connection/index.ts"

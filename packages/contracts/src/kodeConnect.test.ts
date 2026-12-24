@@ -5,6 +5,11 @@ import vectorBundle from "../../../docs/connect/experimental-v1.vectors.json" wi
 import * as Contract from "./kodeConnect.ts";
 
 const decodeDiscovery = Schema.decodeUnknownSync(Contract.KodeConnectDiscovery);
+const decodeHostCommand = Schema.decodeUnknownSync(Contract.KodeConnectHostCommand);
+const decodeHostLinkClaims = Schema.decodeUnknownSync(Contract.KodeConnectHostLinkClaims);
+const decodeHostReceipt = Schema.decodeUnknownSync(Contract.KodeConnectHostReceipt);
+const decodeHostState = Schema.decodeUnknownSync(Contract.KodeConnectHostState);
+const decodeHostTunnelCaUpdate = Schema.decodeSync(Contract.KodeConnectTunnelCaUpdate);
 const isEndpoint = Schema.is(Contract.KodeConnectEndpoint);
 const isMintGrant = Schema.is(Contract.KodeConnectMintGrant);
 const isCaPem = Schema.is(Contract.KodeConnectCaPem);
@@ -290,5 +295,91 @@ describe("experimental Connect v1 contract", () => {
     expect(
       (Contract.KodeConnectBinding.fields as Record<string, unknown>).hostTunnelCaPem,
     ).toBeUndefined();
+  });
+
+  it("carries tunnel status, CA refresh ordering, and host CA capability claims", () => {
+    const binding = vectorBundle.vectors.find(({ name }) => name === "linkChallenge")!.payload
+      .binding!;
+    const baseClaims = {
+      iss: "https://connect.example.test",
+      aud: "urn:kode-connect:environment:employee-a-host",
+      jti: "jti-1",
+      iat: 1796083200,
+      exp: 1796083230,
+      binding,
+    };
+    const sha256 = "a".repeat(64);
+    expect(
+      decodeHostState({
+        environmentId: "employee-a-host",
+        hostIdentity: binding.hostIdentity,
+        link: null,
+        tunnelStatus: {
+          state: "rejected",
+          errorCode: "auth_rejected",
+          errorMessage: "Upgrade rejected with HTTP 403.",
+          lastConnectedAt: "2026-12-23T00:00:00Z",
+          lastAttemptAt: "2026-12-23T00:01:00Z",
+          checkedAt: "2026-12-23T00:01:00Z",
+        },
+      }).tunnelStatus?.errorCode,
+    ).toBe("auth_rejected");
+    expect(
+      decodeHostCommand({
+        ...baseClaims,
+        operation: "update-tunnel-ca",
+        hostTunnelCaPem: TEST_CA_PEM,
+        previousCaSha256: sha256,
+        caVersion: 2,
+      }).operation,
+    ).toBe("update-tunnel-ca");
+    expect(() =>
+      decodeHostCommand({
+        ...baseClaims,
+        operation: "update-tunnel-ca",
+        hostTunnelCaPem: TEST_CA_PEM,
+        previousCaSha256: "not-a-hash",
+        caVersion: 2,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeHostCommand({
+        ...baseClaims,
+        operation: "update-tunnel-ca",
+        hostTunnelCaPem: TEST_CA_PEM,
+        caVersion: 0,
+      }),
+    ).toThrow();
+    expect(
+      decodeHostReceipt({
+        ...baseClaims,
+        requestId: "jti-1",
+        operation: "update-tunnel-ca",
+        hostTunnelCaSha256: sha256,
+        caVersion: 2,
+      }).operation,
+    ).toBe("update-tunnel-ca");
+    expect(
+      decodeHostTunnelCaUpdate({
+        proof: "aaaa.bbbb.cccc",
+        hostTunnelCaSha256: sha256,
+        caVersion: 2,
+      }).caVersion,
+    ).toBe(2);
+    expect(() =>
+      decodeHostTunnelCaUpdate({
+        proof: "aaaa.bbbb.cccc",
+        hostTunnelCaSha256: sha256,
+        caVersion: 0,
+      }),
+    ).toThrow();
+    expect(
+      decodeHostLinkClaims({
+        ...baseClaims,
+        challengeId: "challenge-1",
+        hostTunnelCaSha256: sha256,
+        supportsHostTunnelCa: true,
+      }).hostTunnelCaSha256,
+    ).toBe(sha256);
   });
 });

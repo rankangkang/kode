@@ -173,6 +173,17 @@ export const layer = Layer.mergeAll(
   ),
   HttpRouter.add(
     "POST",
+    `${KODE_CONNECT_HOST_PATH}/tunnel-ca`,
+    respond(
+      Effect.gen(function* () {
+        yield* requireScopes([AuthRelayConfigureScope, AuthRelayWriteScope]);
+        const input = yield* readJson(KodeConnectProofEnvelope);
+        return yield* (yield* Host.KodeConnectHost).updateTunnelCa(input);
+      }),
+    ),
+  ),
+  HttpRouter.add(
+    "POST",
     `${KODE_CONNECT_HOST_PATH}/identity`,
     respond(
       Effect.gen(function* () {

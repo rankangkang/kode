@@ -1,4 +1,5 @@
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -15,6 +16,24 @@ export const connectSignInRequired = () =>
   new ConnectionBlockedError({
     reason: "authentication",
     detail: "Kode Connect sign-in is no longer valid. Sign in again.",
+  });
+export const CONNECT_DEVICE_AUTHORIZATION_GRANT_TYPE =
+  "urn:ietf:params:oauth:grant-type:device_code";
+
+const deviceAuthorizationExpired = () =>
+  new ConnectionBlockedError({
+    reason: "authentication",
+    detail: "Kode Connect device authorization expired. Run the command again.",
+  });
+const deviceAuthorizationDenied = () =>
+  new ConnectionBlockedError({
+    reason: "authentication",
+    detail: "Kode Connect device authorization was denied.",
+  });
+const deviceAuthorizationInvalid = () =>
+  new ConnectionBlockedError({
+    reason: "authentication",
+    detail: "Kode Connect rejected the device authorization. Run the command again.",
   });
 const invalidProfile = () =>
   new ConnectionBlockedError({
@@ -51,11 +70,21 @@ const AuthorizationMetadata = Schema.Struct({
   issuer: Schema.String,
   token_endpoint: Schema.String,
   authorization_endpoint: Schema.optionalKey(Schema.String),
+  device_authorization_endpoint: Schema.optionalKey(Schema.String),
   revocation_endpoint: Schema.optionalKey(Schema.String),
+  grant_types_supported: Schema.optionalKey(Schema.Array(Schema.String)),
   code_challenge_methods_supported: Schema.Array(Schema.String),
   dpop_signing_alg_values_supported: Schema.Array(Schema.String),
   authorization_response_iss_parameter_supported: Schema.Literal(true),
   token_endpoint_auth_methods_supported: Schema.Array(Schema.String),
+});
+const DeviceAuthorizationResponse = Schema.Struct({
+  device_code: Schema.String.check(Schema.isMinLength(1)),
+  user_code: Schema.String.check(Schema.isMinLength(1)),
+  verification_uri: Schema.String.check(Schema.isMinLength(1)),
+  verification_uri_complete: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+  expires_in: Schema.Int.check(Schema.isGreaterThan(0)),
+  interval: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 });
 const TokenResponse = Schema.Struct({
   access_token: Schema.String.check(Schema.isMinLength(1)),
@@ -63,9 +92,13 @@ const TokenResponse = Schema.Struct({
   refresh_token: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   expires_in: Schema.Int.check(Schema.isGreaterThan(0)),
 });
-const OAuthError = Schema.Struct({ error: Schema.String });
+const OAuthError = Schema.Struct({
+  error: Schema.String,
+  error_description: Schema.optionalKey(Schema.String),
+});
 const decodeResourceMetadata = Schema.decodeUnknownEffect(ResourceMetadata);
 const decodeAuthorizationMetadata = Schema.decodeUnknownEffect(AuthorizationMetadata);
+const decodeDeviceAuthorizationResponse = Schema.decodeUnknownEffect(DeviceAuthorizationResponse);
 const decodeTokenResponse = Schema.decodeUnknownEffect(TokenResponse);
 const decodeOAuthError = Schema.decodeUnknownOption(OAuthError);
 
@@ -84,6 +117,19 @@ function sameIssuerOrigin(endpoint: string, issuer: string) {
     return false;
   }
 }
+
+function isHttpsVerificationUri(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
+const requestedScope = (purpose?: "connect" | "host") =>
+  "openid offline_access environments:read environments:connect" +
+  (purpose === "host" || purpose === undefined ? " host-links:write" : "");
 
 const discoverProfile = Effect.fn("ConnectOAuth.discoverProfile")(function* (
   service: KodeConnectService,
@@ -116,9 +162,17 @@ const discoverProfile = Effect.fn("ConnectOAuth.discoverProfile")(function* (
     !as.dpop_signing_alg_values_supported.includes("ES256") ||
     !as.token_endpoint_auth_methods_supported.includes("none") ||
     !sameIssuerOrigin(as.token_endpoint, issuer) ||
-    (as.revocation_endpoint !== undefined && !sameIssuerOrigin(as.revocation_endpoint, issuer))
+    (as.revocation_endpoint !== undefined && !sameIssuerOrigin(as.revocation_endpoint, issuer)) ||
+    (as.device_authorization_endpoint !== undefined &&
+      !sameIssuerOrigin(as.device_authorization_endpoint, issuer))
   )
     return yield* invalidProfile();
+  const deviceAuthorizationEndpoint =
+    as.device_authorization_endpoint !== undefined &&
+    (as.grant_types_supported === undefined ||
+      as.grant_types_supported.includes(CONNECT_DEVICE_AUTHORIZATION_GRANT_TYPE))
+      ? as.device_authorization_endpoint
+      : undefined;
   return {
     oauth: {
       tokenEndpoint: as.token_endpoint,
@@ -127,11 +181,25 @@ const discoverProfile = Effect.fn("ConnectOAuth.discoverProfile")(function* (
         : { revocationEndpoint: as.revocation_endpoint }),
     } satisfies StoredConnectOAuthProfile,
     authorizationEndpoint: as.authorization_endpoint,
+    deviceAuthorizationEndpoint,
   };
 });
 
 export const discoverConnectOAuthProfile = (service: KodeConnectService) =>
   discoverProfile(service).pipe(Effect.map(({ oauth }) => oauth));
+
+export const discoverConnectOAuthEndpoints = (service: KodeConnectService) =>
+  discoverProfile(service).pipe(
+    Effect.map((profile) => ({
+      oauth: profile.oauth,
+      ...(profile.authorizationEndpoint === undefined
+        ? {}
+        : { authorizationEndpoint: profile.authorizationEndpoint }),
+      ...(profile.deviceAuthorizationEndpoint === undefined
+        ? {}
+        : { deviceAuthorizationEndpoint: profile.deviceAuthorizationEndpoint }),
+    })),
+  );
 
 const discoverConnectAuthorizationProfile = Effect.fn("ConnectOAuth.discoverAuthorization")(
   function* (service: KodeConnectService) {
@@ -144,6 +212,66 @@ const discoverConnectAuthorizationProfile = Effect.fn("ConnectOAuth.discoverAuth
     return { ...profile.oauth, authorizationEndpoint: profile.authorizationEndpoint };
   },
 );
+
+export const requestConnectDeviceAuthorization = Effect.fn(
+  "ConnectOAuth.requestDeviceAuthorization",
+)(function* (input: {
+  readonly service: KodeConnectService;
+  readonly platform: ConnectPlatform;
+  readonly key: DpopProofKey;
+  readonly purpose?: "connect" | "host";
+}) {
+  const { service, platform, key } = input;
+  const clientId = service.version.authentication.clientIds[platform];
+  if (!clientId) return yield* invalidProfile();
+  const profile = yield* discoverProfile(service);
+  if (
+    !profile.deviceAuthorizationEndpoint ||
+    !sameIssuerOrigin(profile.deviceAuthorizationEndpoint, service.version.authentication.issuer)
+  )
+    return yield* invalidProfile();
+  const dpopJkt = yield* thumbprint(key.publicJwk);
+  const proof = yield* createProof({
+    key,
+    url: profile.deviceAuthorizationEndpoint,
+    method: "POST",
+  }).pipe(Effect.mapError(connectSignInRequired));
+  const response = yield* request(
+    HttpClientRequest.post(profile.deviceAuthorizationEndpoint).pipe(
+      HttpClientRequest.setHeader("DPoP", proof),
+      HttpClientRequest.bodyUrlParams({
+        client_id: clientId,
+        scope: requestedScope(input.purpose),
+        resource: service.discovery.serviceId,
+        dpop_jkt: dpopJkt,
+      }),
+    ),
+  );
+  if (response.status !== 200) {
+    if (response.status >= 500 || response.status === 429) return yield* unavailable();
+    if (decodeOAuthError(response.body)._tag === "Some") return yield* invalidProfile();
+    return yield* unavailable();
+  }
+  const device = yield* decodeDeviceAuthorizationResponse(response.body).pipe(
+    Effect.mapError(invalidProfile),
+  );
+  if (
+    !isHttpsVerificationUri(device.verification_uri) ||
+    (device.verification_uri_complete !== undefined &&
+      !isHttpsVerificationUri(device.verification_uri_complete))
+  )
+    return yield* invalidProfile();
+  return {
+    deviceCode: device.device_code,
+    userCode: device.user_code,
+    verificationUri: device.verification_uri,
+    verificationUriComplete: device.verification_uri_complete,
+    expiresInSeconds: device.expires_in,
+    intervalSeconds: device.interval ?? 5,
+    deviceAuthorizationEndpoint: profile.deviceAuthorizationEndpoint,
+    profile: profile.oauth,
+  };
+});
 
 export function isConnectRedirectUri(value: string, platform: ConnectPlatform) {
   try {
@@ -198,9 +326,7 @@ export const prepareConnectAuthorization = Effect.fn("ConnectOAuth.prepareAuthor
       prompt: "login consent",
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope:
-        "openid offline_access environments:read environments:connect" +
-        (input.purpose === "host" || input.purpose === undefined ? " host-links:write" : ""),
+      scope: requestedScope(input.purpose),
       resource: service.discovery.serviceId,
       state,
       code_challenge: challenge,
@@ -336,6 +462,153 @@ export const exchangeConnectAuthorization = (input: {
       redirect_uri: input.redirectUri,
     },
   });
+
+const pollDeviceTokenOnce = Effect.fn("ConnectOAuth.pollDeviceToken")(function* (input: {
+  readonly service: KodeConnectService;
+  readonly platform: ConnectPlatform;
+  readonly profile: StoredConnectOAuthProfile;
+  readonly key: DpopProofKey;
+  readonly deviceCode: string;
+  readonly nonce?: string;
+}) {
+  const { service, platform, profile, key, deviceCode } = input;
+  const clientId = service.version.authentication.clientIds[platform];
+  if (!clientId || !sameIssuerOrigin(profile.tokenEndpoint, service.version.authentication.issuer))
+    return yield* invalidProfile();
+  let nonce = input.nonce;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const proof = yield* createProof({
+      key,
+      url: profile.tokenEndpoint,
+      method: "POST",
+      ...(nonce ? { nonce } : {}),
+    }).pipe(Effect.mapError(connectSignInRequired));
+    const response = yield* request(
+      HttpClientRequest.post(profile.tokenEndpoint).pipe(
+        HttpClientRequest.setHeader("DPoP", proof),
+        HttpClientRequest.bodyUrlParams({
+          grant_type: CONNECT_DEVICE_AUTHORIZATION_GRANT_TYPE,
+          client_id: clientId,
+          resource: service.discovery.serviceId,
+          device_code: deviceCode,
+        }),
+      ),
+    );
+    const nextNonce = response.headers["dpop-nonce"];
+    if (nextNonce) nonce = nextNonce;
+    if (response.status === 200) {
+      const token = yield* decodeTokenResponse(response.body).pipe(Effect.mapError(invalidProfile));
+      if (token.token_type.toLowerCase() !== "dpop" || !token.refresh_token)
+        return yield* invalidProfile();
+      return {
+        type: "authorized" as const,
+        nonce,
+        token: {
+          accessToken: token.access_token,
+          refreshToken: token.refresh_token,
+          expiresAtEpochMs: (yield* Clock.currentTimeMillis) + token.expires_in * 1000,
+        },
+      };
+    }
+    const parsed = decodeOAuthError(response.body);
+    if (parsed._tag === "Some") {
+      if (parsed.value.error === "use_dpop_nonce" && nonce && attempt === 0) continue;
+      switch (parsed.value.error) {
+        case "authorization_pending":
+          return { type: "pending" as const, nonce };
+        case "slow_down":
+          return { type: "slow_down" as const, nonce };
+        case "expired_token":
+          return { type: "expired" as const, nonce };
+        case "access_denied":
+          return { type: "denied" as const, nonce };
+        case "invalid_grant":
+        case "invalid_client":
+        case "invalid_dpop_proof":
+          return yield* deviceAuthorizationInvalid();
+        default:
+          break;
+      }
+    }
+    if (response.status === 429 || response.status >= 500) {
+      return { type: "transient" as const, nonce };
+    }
+    return yield* deviceAuthorizationInvalid();
+  }
+  return yield* deviceAuthorizationInvalid();
+});
+
+export const waitForConnectDeviceAuthorization = Effect.fn(
+  "ConnectOAuth.waitForDeviceAuthorization",
+)(function* (input: {
+  readonly service: KodeConnectService;
+  readonly platform: ConnectPlatform;
+  readonly profile: StoredConnectOAuthProfile;
+  readonly key: DpopProofKey;
+  readonly deviceCode: string;
+  readonly expiresInSeconds: number;
+  readonly intervalSeconds: number;
+}) {
+  if (
+    !input.service.version.authentication.clientIds[input.platform] ||
+    !sameIssuerOrigin(input.profile.tokenEndpoint, input.service.version.authentication.issuer) ||
+    !Number.isFinite(input.expiresInSeconds) ||
+    input.expiresInSeconds <= 0 ||
+    !Number.isFinite(input.intervalSeconds) ||
+    input.intervalSeconds <= 0
+  )
+    return yield* invalidProfile();
+  const deadlineEpochMs = (yield* Clock.currentTimeMillis) + input.expiresInSeconds * 1000;
+  let intervalSeconds = input.intervalSeconds;
+  let nextDelayMs = intervalSeconds * 1000;
+  let nonce: string | undefined;
+  while (true) {
+    const now = yield* Clock.currentTimeMillis;
+    if (now >= deadlineEpochMs) return yield* deviceAuthorizationExpired();
+    const sleepMs = Math.min(nextDelayMs, deadlineEpochMs - now);
+    if (sleepMs > 0) yield* Effect.sleep(Duration.millis(sleepMs));
+    if ((yield* Clock.currentTimeMillis) >= deadlineEpochMs)
+      return yield* deviceAuthorizationExpired();
+    const remainingMs = deadlineEpochMs - (yield* Clock.currentTimeMillis);
+    if (remainingMs <= 0) return yield* deviceAuthorizationExpired();
+    const outcome = yield* pollDeviceTokenOnce({
+      service: input.service,
+      platform: input.platform,
+      profile: input.profile,
+      key: input.key,
+      deviceCode: input.deviceCode,
+      ...(nonce === undefined ? {} : { nonce }),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(remainingMs),
+        orElse: () => Effect.fail(deviceAuthorizationExpired()),
+      }),
+      Effect.result,
+    );
+    if ((yield* Clock.currentTimeMillis) >= deadlineEpochMs)
+      return yield* deviceAuthorizationExpired();
+    if (outcome._tag === "Failure") {
+      if (outcome.failure._tag !== "ConnectionTransientError") return yield* outcome.failure;
+      nextDelayMs = Math.min(Math.max(nextDelayMs * 2, intervalSeconds * 1000), 30_000);
+      continue;
+    }
+    const result = outcome.success;
+    nonce = result.nonce;
+    if (result.type === "authorized") return result.token;
+    if (result.type === "expired") return yield* deviceAuthorizationExpired();
+    if (result.type === "denied") return yield* deviceAuthorizationDenied();
+    if (result.type === "transient") {
+      nextDelayMs = Math.min(Math.max(nextDelayMs * 2, intervalSeconds * 1000), 30_000);
+      continue;
+    }
+    if (result.type === "slow_down") {
+      intervalSeconds += 5;
+      nextDelayMs = intervalSeconds * 1000;
+      continue;
+    }
+    nextDelayMs = intervalSeconds * 1000;
+  }
+});
 
 export const revokeConnectOAuth = Effect.fn("ConnectOAuth.revoke")(function* (input: {
   readonly service: KodeConnectService;

@@ -7,6 +7,7 @@ import { AppBar } from "../../../components/ui/AppBar";
 import { ScreenContent as SettingsScreenContent } from "../../../components/ui/ScreenContent";
 import { useWorkspaceTabControls } from "../../layout/workspace/WorkspaceTabsContext";
 import { useDeviceType } from "../../../native/native-layout-metrics";
+import { useSuppressAndroidHomeFab } from "../../home/FabScrollContext";
 import { useCompactWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
 import { useSettingsPageBack } from "../useSettingsPageBack";
 import {
@@ -31,6 +32,7 @@ export function SettingsScreen(
   const compactTabs = useCompactWorkspaceTabs();
   const back = useSettingsPageBack();
   const cover = deviceType === "duo-folded";
+  useSuppressAndroidHomeFab(true);
   // Opened as a workspace tab, the Settings list has nothing to go back to.
   const workspaceRoot = props.workspaceRoot || (workspace !== null && route.name === "Settings");
 

@@ -60,6 +60,7 @@ export const KodeConnectCaPem = Schema.String.check(
   Schema.isMaxLength(8192),
   Schema.isPattern(CERTIFICATE_PEM),
 );
+export const KodeConnectCaSha256 = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 
 function isCanonicalUrl(value: string, protocol: "https:" | "wss:", originOnly: boolean): boolean {
   if (value.includes("?") || value.includes("#") || value.includes("\\")) {
@@ -338,6 +339,12 @@ export const KodeConnectLinkChallenge = Schema.Struct({
   hostTunnelCaPem: Schema.optionalKey(KodeConnectCaPem),
 });
 export const KodeConnectLinkCompletion = Schema.Struct({ bindingId: Id, proof: Proof });
+export const KodeConnectTunnelCaUpdate = Schema.Struct({
+  proof: Proof,
+  hostTunnelCaSha256: KodeConnectCaSha256,
+  caVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+});
+export type KodeConnectTunnelCaUpdate = typeof KodeConnectTunnelCaUpdate.Type;
 
 export const KodeConnectRevocationTarget = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("device"), clientKeyThumbprint: Thumbprint }),
@@ -358,13 +365,31 @@ export const KodeConnectLinkState = Schema.Struct({
   binding: KodeConnectBinding,
   state: Schema.Literals(["pending", "active", "revoked"]),
   revocations: Schema.Array(KodeConnectRevocation),
+  warning: Schema.optionalKey(Text),
 });
+export type KodeConnectLinkState = typeof KodeConnectLinkState.Type;
 export const KodeConnectDevicePolicy = Schema.Literals(["strict", "trusted-devices", "account"]);
 export type KodeConnectDevicePolicy = typeof KodeConnectDevicePolicy.Type;
 export const KodeConnectDevicePolicyInput = Schema.Struct({
   bindingId: Id,
   policy: KodeConnectDevicePolicy,
 });
+export const KodeConnectTunnelState = Schema.Literals([
+  "connected",
+  "connecting",
+  "disconnected",
+  "rejected",
+]);
+export type KodeConnectTunnelState = typeof KodeConnectTunnelState.Type;
+export const KodeConnectTunnelStatus = Schema.Struct({
+  state: KodeConnectTunnelState,
+  errorCode: Schema.optionalKey(Text),
+  errorMessage: Schema.optionalKey(Text),
+  lastConnectedAt: Schema.optionalKey(Timestamp),
+  lastAttemptAt: Schema.optionalKey(Timestamp),
+  checkedAt: Timestamp,
+});
+export type KodeConnectTunnelStatus = typeof KodeConnectTunnelStatus.Type;
 export const KodeConnectHostState = Schema.Struct({
   devicePolicy: Schema.optionalKey(KodeConnectDevicePolicy),
   environmentId: Text,
@@ -372,7 +397,9 @@ export const KodeConnectHostState = Schema.Struct({
   link: Schema.NullOr(KodeConnectLinkState),
   officialBound: Schema.optionalKey(Schema.Boolean),
   connectAllowed: Schema.optionalKey(Schema.Boolean),
+  tunnelStatus: Schema.optionalKey(KodeConnectTunnelStatus),
 });
+export type KodeConnectHostState = typeof KodeConnectHostState.Type;
 export const KodeConnectProofEnvelope = Schema.Struct({ proof: Proof });
 
 const JoseClaims = {
@@ -392,6 +419,8 @@ export const KodeConnectHostLinkClaims = Schema.Struct({
   ...JoseClaims,
   binding: KodeConnectBinding,
   challengeId: Id,
+  hostTunnelCaSha256: Schema.optionalKey(KodeConnectCaSha256),
+  supportsHostTunnelCa: Schema.optionalKey(Schema.Boolean),
 });
 const CommandClaims = {
   ...JoseClaims,
@@ -410,6 +439,13 @@ export const KodeConnectHostCommand = Schema.Union([
     ...CommandClaims,
     operation: Schema.Literal("revoke"),
     ...KodeConnectRevocationRequest.fields,
+  }),
+  Schema.Struct({
+    ...CommandClaims,
+    operation: Schema.Literal("update-tunnel-ca"),
+    hostTunnelCaPem: KodeConnectCaPem,
+    previousCaSha256: Schema.optionalKey(KodeConnectCaSha256),
+    caVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   }),
 ]);
 export type KodeConnectHostCommand = typeof KodeConnectHostCommand.Type;
@@ -432,6 +468,12 @@ export const KodeConnectHostReceipt = Schema.Union([
     operation: Schema.Literal("revoke"),
     ...KodeConnectRevocationRequest.fields,
     status: Schema.Literal("confirmed"),
+  }),
+  Schema.Struct({
+    ...ReceiptClaims,
+    operation: Schema.Literal("update-tunnel-ca"),
+    hostTunnelCaSha256: KodeConnectCaSha256,
+    caVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   }),
 ]);
 export type KodeConnectHostReceipt = typeof KodeConnectHostReceipt.Type;

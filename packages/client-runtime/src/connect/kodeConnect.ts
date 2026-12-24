@@ -6,7 +6,9 @@ import {
   KodeConnectLinkChallenge,
   KodeConnectLinkChallengeClaims,
   KodeConnectHostLinkClaims,
+  KodeConnectHostCommand,
   KodeConnectLinkState,
+  KodeConnectTunnelCaUpdate,
   type KodeConnectHostRegistration,
   type KodeConnectBinding,
   KODE_CONNECT_PROOF_TTL_SECONDS,
@@ -35,6 +37,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -48,6 +51,7 @@ import {
 } from "../connection/compatibility.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import { createProof, thumbprint, type DpopProofKey } from "../relay/dpopProof.ts";
+import { kodeConnectHostTunnelCaMatches } from "./protocolCapabilities.ts";
 
 export class KodeConnectClientError extends Schema.TaggedError<KodeConnectClientError>()(
   "KodeConnectClientError",
@@ -469,8 +473,7 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
       challenge.transactionId !== transactionId ||
       claims.transactionId !== transactionId ||
       !tunnelValid ||
-      challenge.hostTunnelCaPem !== claims.hostTunnelCaPem ||
-      (challenge.hostTunnelCaPem !== undefined && challenge.binding.hostTunnelUrl === undefined) ||
+      !kodeConnectHostTunnelCaMatches(challenge, claims) ||
       challenge.binding.environmentId !== registration.environmentId ||
       challenge.binding.label !== registration.label ||
       !same(challenge.binding.hostIdentity, registration.hostIdentity) ||
@@ -541,5 +544,51 @@ export const makeKodeConnectClient = Effect.fn("kodeConnectClient.make")(functio
     return result;
   });
 
-  return { session, list, status, grant, challengeLink, completeLink, unlinkHost, ownsBinding };
+  const issueTunnelCa = Effect.fn("kodeConnectClient.issueTunnelCa")(function* (
+    binding: KodeConnectBinding,
+  ) {
+    if (!ownsBinding(binding)) return yield* fail("service", "identity_conflict");
+    if (binding.hostTunnelUrl === undefined) return yield* fail("service", "invalid_request");
+    const result = yield* request(
+      "POST",
+      "/host-links/" + encodeURIComponent(binding.bindingId) + "/tunnel-ca",
+      KodeConnectTunnelCaUpdate,
+    );
+    const claims = yield* verifyKodeConnectProof(KodeConnectHostCommand, {
+      identity: discovery.signingIdentity,
+      token: result.proof,
+      typ: KODE_CONNECT_PROOF_TYPES.command,
+      issuer: discovery.serviceId,
+      audience: kodeConnectHostAudience(binding.environmentId),
+      ttlSeconds: KODE_CONNECT_PROOF_TTL_SECONDS,
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new KodeConnectClientError({ stage: "service", code: "identity_conflict", cause }),
+      ),
+    );
+    if (claims.operation !== "update-tunnel-ca" || !same(claims.binding, binding)) {
+      return yield* fail("service", "identity_conflict");
+    }
+    const digest = yield* Digest.Digest;
+    const hostTunnelCaSha256 = Hex.encode(
+      yield* digest.digest(Digest.sha256, new TextEncoder().encode(claims.hostTunnelCaPem)),
+    );
+    if (result.hostTunnelCaSha256 !== hostTunnelCaSha256 || result.caVersion !== claims.caVersion) {
+      return yield* fail("service", "invalid_response");
+    }
+    return result;
+  });
+
+  return {
+    session,
+    list,
+    status,
+    grant,
+    challengeLink,
+    completeLink,
+    unlinkHost,
+    issueTunnelCa,
+    ownsBinding,
+  };
 });

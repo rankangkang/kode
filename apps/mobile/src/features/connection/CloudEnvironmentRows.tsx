@@ -373,7 +373,7 @@ function CloudEnvironmentRowShell(props: {
       ? gt`Remove ${{ environment: props.label }} from this device`
       : undefined;
   return (
-    <View collapsable={false} className="flex-row items-center gap-3 bg-grouped-card px-4 py-3.5">
+    <View collapsable={false} className="flex-row items-center bg-grouped-card px-4 py-3.5">
       <ContentContainer
         className="min-w-0 flex-1 gap-0.5 active:opacity-70"
         accessibilityHint={props.onRemove ? gt`Long press to remove from this device` : undefined}
@@ -453,7 +453,7 @@ function CloudEnvironmentRowShell(props: {
           }
           accessibilityState={{ selected: props.pinned === true }}
           onPress={props.onTogglePinned}
-          className="min-h-10 min-w-10 items-center justify-center rounded-xl active:opacity-65"
+          className="min-h-[44px] min-w-[44px] items-center justify-center rounded-xl active:opacity-65 android:min-h-[48px] android:min-w-[48px]"
         >
           <SymbolView
             name="pin"
@@ -463,7 +463,7 @@ function CloudEnvironmentRowShell(props: {
           />
         </Pressable>
       ) : null}
-      {props.opensDetails ? <View className="h-6 w-px bg-icon-muted opacity-60" /> : null}
+      {props.opensDetails ? <View className="mx-1 h-6 w-px bg-icon-muted opacity-60" /> : null}
       <ThemedSwitch
         accessibilityLabel={gt`Enable ${{ environment: props.label }}`}
         style={{ alignSelf: "center" }}

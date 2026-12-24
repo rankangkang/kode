@@ -13,6 +13,7 @@ const StoredBinding = Schema.Struct({
   challengeId: Schema.String,
   challengeExpiresAt: Schema.Number,
   hostTunnelCaPem: Schema.optionalKey(KodeConnectCaPem),
+  hostTunnelCaVersion: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 });
 export type StoredBinding = typeof StoredBinding.Type;
 const BindingsJson = Schema.fromJsonString(Schema.Array(StoredBinding));

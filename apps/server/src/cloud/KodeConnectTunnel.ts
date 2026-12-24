@@ -35,6 +35,7 @@ import {
 import { loopbackUrlHostForAddress } from "../startupAccess.ts";
 import { EnvironmentSigningKey } from "./environmentKeys.ts";
 import * as KodeConnectHost from "./KodeConnectHost.ts";
+import * as KodeConnectTunnelStatusStore from "./KodeConnectTunnelStatus.ts";
 import { readKodeConnectBindings } from "./kodeConnectBindingState.ts";
 
 // The single-executable CLI loads its staged Undici dependency through require.
@@ -72,8 +73,65 @@ const BACKPRESSURE_HIGH_WATER_BYTES = 1_024 * 1_024;
 const BACKPRESSURE_LOW_WATER_BYTES = 256 * 1_024;
 const BACKPRESSURE_POLL_MS = 10;
 const CERTIFICATE_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/gu;
+const CONNECT_ERROR_CODE = /^[A-Za-z0-9_]{1,64}$/u;
 
 const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u;
+
+const sha256Hex = (value: string) =>
+  NodeCrypto.createHash("sha256").update(value, "utf8").digest("hex");
+
+const sanitizeMessage = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const message = value.replace(/[\u0000-\u001f\u007f]+/gu, " ").trim();
+  if (message.length === 0) return undefined;
+  return message.length > 240 ? `${message.slice(0, 237)}...` : message;
+};
+
+const extractConnectErrorCode = (error: unknown, depth = 0): string | undefined => {
+  if (depth > 4 || error === null || typeof error !== "object") return undefined;
+  const record = error as {
+    readonly code?: unknown;
+    readonly cause?: unknown;
+    readonly errors?: unknown;
+    readonly name?: unknown;
+  };
+  if (typeof record.code === "string" && CONNECT_ERROR_CODE.test(record.code.trim())) {
+    return record.code.trim();
+  }
+  if (Array.isArray(record.errors)) {
+    for (const nested of record.errors) {
+      const code = extractConnectErrorCode(nested, depth + 1);
+      if (code) return code;
+    }
+  }
+  if (record.cause !== undefined) {
+    const code = extractConnectErrorCode(record.cause, depth + 1);
+    if (code) return code;
+  }
+  return typeof record.name === "string" && CONNECT_ERROR_CODE.test(record.name.trim())
+    ? record.name.trim()
+    : undefined;
+};
+
+const extractConnectErrorMessage = (error: unknown, depth = 0): string | undefined => {
+  if (depth > 4 || error === null || typeof error !== "object") return undefined;
+  const record = error as {
+    readonly message?: unknown;
+    readonly cause?: unknown;
+    readonly errors?: unknown;
+  };
+  const message = sanitizeMessage(record.message);
+  if (message) return message;
+  if (Array.isArray(record.errors)) {
+    for (const nested of record.errors) {
+      const nestedMessage = extractConnectErrorMessage(nested, depth + 1);
+      if (nestedMessage) return nestedMessage;
+    }
+  }
+  return record.cause === undefined
+    ? undefined
+    : extractConnectErrorMessage(record.cause, depth + 1);
+};
 
 const tunnelCaCertificates = (hostTunnelCaPem: string) => {
   const certificates = [...hostTunnelCaPem.matchAll(CERTIFICATE_BLOCK)].map(([block]) =>
@@ -93,7 +151,7 @@ const newTunnelWebSocket = (
   WebSocketClass: typeof Undici.WebSocket,
   url: string,
   authProof: string,
-  dispatcher: Undici.Agent | undefined,
+  dispatcher: Undici.Dispatcher | undefined,
   dispose: () => void,
 ) => {
   try {
@@ -314,6 +372,9 @@ interface TunnelDrainControl {
 interface TunnelSessionResult {
   readonly stopReconnect: boolean;
   readonly opened: boolean;
+  readonly rejected: boolean;
+  readonly errorCode?: string;
+  readonly errorMessage?: string;
 }
 
 export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(function* (input: {
@@ -324,18 +385,92 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   readonly localHost?: string;
   readonly hostTunnelCaPem?: string | undefined;
   readonly drainRef?: { current: TunnelDrainControl | null };
+  readonly onOpen?: () => void;
 }) {
-  const { Agent: UndiciAgent, WebSocket: UndiciWebSocket } = requireUndici(
-    "undici",
-  ) as typeof Undici;
-  const dispatcher =
-    input.hostTunnelCaPem === undefined
-      ? undefined
-      : new UndiciAgent({ connect: { ca: tunnelCaCertificates(input.hostTunnelCaPem) } });
+  const {
+    Agent: UndiciAgent,
+    WebSocket: UndiciWebSocket,
+    buildConnector,
+  } = requireUndici("undici") as typeof Undici;
+  let connectFailure: { readonly code?: string; readonly message?: string } | undefined;
+  let upgradeStatus: number | undefined;
+  const noteConnectError = (error: unknown) => {
+    if (connectFailure !== undefined) return;
+    const code = extractConnectErrorCode(error);
+    const message = extractConnectErrorMessage(error);
+    connectFailure = {
+      ...(code ? { code } : {}),
+      ...(message ? { message } : {}),
+    };
+  };
+  const noteUpgradeStatus = (status: number) => {
+    if (status === 401 || status === 403) upgradeStatus = status;
+  };
+  const baseConnector = buildConnector(
+    input.hostTunnelCaPem === undefined ? {} : { ca: tunnelCaCertificates(input.hostTunnelCaPem) },
+  );
+  const connector = (
+    options: Parameters<typeof baseConnector>[0],
+    callback: Parameters<typeof baseConnector>[1],
+  ) => {
+    baseConnector(options, (error, socket) => {
+      if (error) {
+        noteConnectError(error);
+        callback(error, null);
+      } else if (socket) {
+        callback(null, socket);
+      } else {
+        const failure = new Error("Tunnel connector returned no socket.");
+        noteConnectError(failure);
+        callback(failure, null);
+      }
+    });
+  };
+  const agent = new UndiciAgent({ connect: connector });
+  const dispatcher = {
+    isMockActive: false,
+    dispatch(options: unknown, handler: unknown) {
+      const target = handler as Record<string, unknown>;
+      const forward = (name: string, args: ReadonlyArray<unknown>) => {
+        const fn = target[name];
+        return typeof fn === "function" ? Reflect.apply(fn, handler, args) : undefined;
+      };
+      const observedHandler = {
+        onRequestStart: (...args: unknown[]) => forward("onRequestStart", args),
+        onRequestUpgrade: (
+          controller: unknown,
+          status: number,
+          headers: unknown,
+          socket: unknown,
+        ) => {
+          noteUpgradeStatus(status);
+          return forward("onRequestUpgrade", [controller, status, headers, socket]);
+        },
+        onResponseStart: (
+          controller: unknown,
+          status: number,
+          headers: unknown,
+          statusText: unknown,
+        ) => {
+          noteUpgradeStatus(status);
+          return forward("onResponseStart", [controller, status, headers, statusText]);
+        },
+        onResponseData: (...args: unknown[]) => forward("onResponseData", args),
+        onResponseEnd: (...args: unknown[]) => forward("onResponseEnd", args),
+        onResponseError: (controller: unknown, error: unknown) => {
+          noteConnectError(error);
+          return forward("onResponseError", [controller, error]);
+        },
+        onResponseStarted: (...args: unknown[]) => forward("onResponseStarted", args),
+        onBodySent: (...args: unknown[]) => forward("onBodySent", args),
+        onRequestSent: (...args: unknown[]) => forward("onRequestSent", args),
+      };
+      return agent.dispatch(options as never, observedHandler as never);
+    },
+  } as unknown as Undici.Dispatcher;
   const disposeDispatcher = () => {
-    if (!dispatcher) return;
     try {
-      void dispatcher.destroy().catch(() => undefined);
+      void agent.destroy().catch(() => undefined);
     } catch {
       // Ignore dispatcher cleanup errors.
     }
@@ -451,16 +586,112 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
 
   return yield* Effect.callback<TunnelSessionResult>((resume) => {
     let settled = false;
+    let handshakeTimedOut = false;
+    let heartbeatTimedOut = false;
     let errorCloseTimer: ReturnType<typeof setTimeout> | null = null;
     let heartbeatCloseTimer: ReturnType<typeof setTimeout> | null = null;
+    const classifyClose = (event: {
+      readonly code: number;
+      readonly reason: string;
+    }): TunnelSessionResult => {
+      if (event.code === 4401 || event.code === 4403) {
+        const reason = sanitizeMessage(event.reason);
+        return {
+          stopReconnect: true,
+          opened,
+          rejected: true,
+          errorCode: "auth_rejected",
+          errorMessage: reason
+            ? `Tunnel rejected by service (${event.code}: ${reason}).`
+            : `Tunnel rejected by service (${event.code}).`,
+        };
+      }
+      if (upgradeStatus === 401 || upgradeStatus === 403) {
+        return {
+          stopReconnect: true,
+          opened,
+          rejected: true,
+          errorCode: "auth_rejected",
+          errorMessage: `Tunnel upgrade rejected with HTTP ${upgradeStatus}.`,
+        };
+      }
+      if (heartbeatTimedOut) {
+        return {
+          stopReconnect: false,
+          opened,
+          rejected: false,
+          errorCode: "heartbeat_timeout",
+          errorMessage: "Tunnel heartbeat timed out.",
+        };
+      }
+      if (handshakeTimedOut) {
+        return {
+          stopReconnect: false,
+          opened,
+          rejected: false,
+          errorCode: "handshake_timeout",
+          errorMessage: "Tunnel handshake timed out.",
+        };
+      }
+      if (connectFailure !== undefined) {
+        return {
+          stopReconnect: false,
+          opened,
+          rejected: false,
+          ...(connectFailure.code ? { errorCode: connectFailure.code } : {}),
+          ...(connectFailure.message ? { errorMessage: connectFailure.message } : {}),
+        };
+      }
+      if (!opened) {
+        return {
+          stopReconnect: false,
+          opened,
+          rejected: false,
+          errorCode: "handshake_failed",
+          errorMessage: "Tunnel handshake failed.",
+        };
+      }
+      if (event.code === 1006) {
+        return {
+          stopReconnect: false,
+          opened,
+          rejected: false,
+          errorCode: "connection_lost",
+          errorMessage: "Tunnel connection was lost.",
+        };
+      }
+      return { stopReconnect: false, opened, rejected: false };
+    };
+    const classifyTimeout = (): TunnelSessionResult => {
+      if (heartbeatTimedOut) {
+        return {
+          stopReconnect: false,
+          opened,
+          rejected: false,
+          errorCode: "heartbeat_timeout",
+          errorMessage: "Tunnel heartbeat timed out.",
+        };
+      }
+      if (handshakeTimedOut) {
+        return {
+          stopReconnect: false,
+          opened,
+          rejected: false,
+          errorCode: "handshake_timeout",
+          errorMessage: "Tunnel handshake timed out.",
+        };
+      }
+      return classifyClose({ code: 1006, reason: "" });
+    };
     const handshakeTimer = setTimeout(() => {
       if (opened || settled) return;
+      handshakeTimedOut = true;
       try {
         ws.close(4000, "handshake timeout");
       } catch {
         // Ignore close errors on connecting socket.
       }
-      finish({ stopReconnect: false, opened: false });
+      finish(classifyTimeout());
     }, HANDSHAKE_TIMEOUT_MS);
     handshakeTimer.unref();
 
@@ -478,11 +709,12 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
 
     onHeartbeatTimeout = () => {
       if (settled) return;
+      heartbeatTimedOut = true;
       closeTunnelSocket(4000, "heartbeat timeout");
       // A half-open NAT blackhole never replies with a Close frame; force-finish so maintainTunnel reconnects.
       if (heartbeatCloseTimer === null) {
         heartbeatCloseTimer = setTimeout(() => {
-          finish({ stopReconnect: false, opened });
+          finish(classifyTimeout());
         }, HEARTBEAT_CLOSE_GRACE_MS);
         heartbeatCloseTimer.unref();
       }
@@ -1009,6 +1241,7 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
       opened = true;
       missedPongs = 0;
       clearTimeout(handshakeTimer);
+      input.onOpen?.();
     });
 
     ws.addEventListener("message", (event) => {
@@ -1043,15 +1276,14 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
     });
 
     ws.addEventListener("close", (event) => {
-      const stopReconnect = event.code === 4401 || event.code === 4403;
-      finish({ stopReconnect, opened });
+      finish(classifyClose({ code: event.code, reason: event.reason }));
     });
 
     ws.addEventListener("error", () => {
       // Wait briefly for the accompanying `close` event so 4401/4403 stopReconnect codes are not lost.
       if (settled || errorCloseTimer !== null) return;
       errorCloseTimer = setTimeout(() => {
-        finish({ stopReconnect: false, opened });
+        finish(classifyTimeout());
       }, ERROR_CLOSE_GRACE_MS);
       errorCloseTimer.unref();
     });
@@ -1090,6 +1322,7 @@ export const start = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const host = yield* KodeConnectHost.KodeConnectHost;
+  const tunnelStatus = yield* KodeConnectTunnelStatusStore.KodeConnectTunnelStatusStore;
   const environmentId = yield* environment.getEnvironmentId;
   const hostAudience = kodeConnectHostAudience(environmentId);
 
@@ -1119,6 +1352,7 @@ export const start = Effect.gen(function* () {
   const activeDrainRef: { current: TunnelDrainControl | null } = { current: null };
   let activeFiber: Fiber.Fiber<void, never> | null = null;
   let activeKey: string | null = null;
+  let activeBindingId: string | null = null;
 
   const maintainTunnel = Effect.fn("KodeConnectTunnel.maintain")(function* (
     myKey: string,
@@ -1127,8 +1361,12 @@ export const start = Effect.gen(function* () {
     hostTunnelCaPem: string | undefined,
   ) {
     let attempt = 0;
+    let activeAttemptId: number | null = null;
     return yield* Effect.gen(function* () {
       while (true) {
+        if (activeKey !== myKey) return;
+        const attemptId = tunnelStatus.beginAttempt(binding.bindingId);
+        activeAttemptId = attemptId;
         const proof = yield* signTunnelProof(binding).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Failed to sign Kode Connect tunnel proof", { cause }).pipe(
@@ -1137,6 +1375,11 @@ export const start = Effect.gen(function* () {
           ),
         );
         if (proof === null) {
+          activeAttemptId = null;
+          tunnelStatus.markDisconnected(binding.bindingId, attemptId, {
+            code: "proof_signing_failed",
+            message: "Failed to sign the tunnel proof.",
+          });
           yield* Effect.sleep(Duration.millis(RECONNECT_MAX_MS));
           continue;
         }
@@ -1149,7 +1392,20 @@ export const start = Effect.gen(function* () {
           localHost,
           hostTunnelCaPem,
           drainRef: activeDrainRef,
+          onOpen: () => tunnelStatus.markConnected(binding.bindingId, attemptId),
         });
+        activeAttemptId = null;
+        if (result.rejected) {
+          tunnelStatus.markRejected(binding.bindingId, attemptId, {
+            code: result.errorCode ?? "auth_rejected",
+            ...(result.errorMessage ? { message: result.errorMessage } : {}),
+          });
+        } else {
+          tunnelStatus.markDisconnected(binding.bindingId, attemptId, {
+            ...(result.errorCode ? { code: result.errorCode } : {}),
+            ...(result.errorMessage ? { message: result.errorMessage } : {}),
+          });
+        }
         const elapsed = (yield* Clock.currentTimeMillis) - startedAt;
         if (result.stopReconnect) {
           yield* Effect.logWarning("Kode Connect tunnel rejected by service; stopping reconnect", {
@@ -1166,6 +1422,10 @@ export const start = Effect.gen(function* () {
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
+          if (activeAttemptId !== null) {
+            tunnelStatus.markDisconnected(binding.bindingId, activeAttemptId);
+            activeAttemptId = null;
+          }
           if (activeKey === myKey) {
             activeKey = null;
             activeFiber = null;
@@ -1183,9 +1443,12 @@ export const start = Effect.gen(function* () {
       : undefined;
     const nextKey =
       target && target.binding.hostTunnelUrl
-        ? `${target.binding.bindingId}:${target.binding.hostTunnelUrl}`
+        ? `${target.binding.bindingId}:${target.binding.hostTunnelUrl}:${
+            target.hostTunnelCaPem === undefined ? "none" : sha256Hex(target.hostTunnelCaPem)
+          }`
         : null;
     if (nextKey === activeKey) return;
+    const previousBindingId = activeBindingId;
     if (activeFiber !== null) {
       const drain = activeDrainRef.current;
       if (drain !== null) {
@@ -1196,7 +1459,12 @@ export const start = Effect.gen(function* () {
       activeKey = null;
       yield* Fiber.interrupt(previousFiber);
     }
+    const nextBindingId = target?.binding.bindingId ?? null;
+    if (previousBindingId !== null && previousBindingId !== nextBindingId) {
+      tunnelStatus.clearBinding(previousBindingId);
+    }
     activeKey = nextKey;
+    activeBindingId = nextBindingId;
     if (target && target.binding.hostTunnelUrl && nextKey !== null) {
       activeFiber = yield* Effect.forkScoped(
         maintainTunnel(

@@ -19,6 +19,16 @@ export type {
   ConnectInstanceView,
   ConnectPendingSelection,
 } from "./directory.ts";
+export {
+  matchesKodeConnectServiceBinding,
+  presentKodeConnectTunnelCaRecovery,
+  type KodeConnectTunnelCaRecovery,
+} from "./hostAccess.ts";
+export {
+  presentKodeConnectTunnelStatus,
+  type KodeConnectTunnelPresentation,
+  type KodeConnectTunnelTone,
+} from "./tunnelStatus.ts";
 
 export const make = Effect.gen(function* () {
   const registry = yield* EnvironmentRegistry;

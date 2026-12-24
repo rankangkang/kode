@@ -22,14 +22,17 @@ const ROUTING_CEILINGS = {
   "failover-tailnet-to-relay-ms": 16_000,
   "failover-open-sockets": 1,
   "flapping-lan-drops-in-10m": 2,
-  "refused-lan-http-requests-in-30m": 15,
+  // Kode's T3 Connect direct routes use DPoP, so a refused preflight retries a cached token:
+  // 4 requests per backoff check, with room for the same 5 checks as upstream.
+  "refused-lan-http-requests-in-30m": 20,
   "silent-lan-tailnet-http-probes-in-30m": 10,
   "relay-refused-dead-direct-attempt-ms": 6_000,
   "relay-refused-dead-direct-http-probes": 4,
   "mobile-long-resume-dead-socket-ms": 1_500,
   "mobile-long-resume-open-sockets": 1,
   "cold-start-remembered-route-ms": 150,
-  "cold-start-dual-lan-same-tier-ms": 150,
+  // DPoP auth adds a token/ticket round trip before the same-tier race completes.
+  "cold-start-dual-lan-same-tier-ms": 200,
   "disposal-open-sockets-after-disable": 0,
   "disposal-idle-requests-in-5m": 0,
 } as const;
@@ -103,10 +106,15 @@ const measureThreeTierFailover = Effect.fn("routingBenchmark.threeTierFailover")
     hosts: [box],
   })(
     Story.Relay.linkHost(box, { httpBaseUrl: relayOrigin }),
-    Story.Client.registerBearer(box, { httpBaseUrl: lanOrigin, connectionId: "bearer:lan-tier3" }),
+    Story.Client.registerBearer(box, {
+      httpBaseUrl: lanOrigin,
+      connectionId: "bearer:lan-tier3",
+      authorization: "t3-connect",
+    }),
     Story.Client.registerBearer(box, {
       httpBaseUrl: tailnetOrigin,
       connectionId: "bearer:tail-tier3",
+      authorization: "t3-connect",
     }),
     Story.Client.registerRelay(box),
     Story.Client.awaitConnected(box, { minGeneration: 1 }),
@@ -184,6 +192,7 @@ const measureFlappingLanOver10m = Effect.fn("routingBenchmark.flappingLan")(func
         yield* Story.Client.registerBearer(box, {
           httpBaseUrl: lanOrigin,
           connectionId: "bearer:lan-flap",
+          authorization: "t3-connect",
         }).run(state);
         yield* Story.Client.registerRelay(box).run(state);
         yield* TestClock.adjust("600 millis");
@@ -277,6 +286,7 @@ const measureRefusedLanProbesIn30m = Effect.fn("routingBenchmark.refusedLan30m")
           yield* Story.Client.registerBearer(box, {
             httpBaseUrl: lanOrigin,
             connectionId: "bearer:lan-refused",
+            authorization: "t3-connect",
           }).run(state);
           yield* Story.Client.registerRelay(box).run(state);
           yield* TestClock.adjust("600 millis");
@@ -330,10 +340,12 @@ const measureSilentDirectProbesIn30m = Effect.fn("routingBenchmark.silentDirect3
           yield* Story.Client.registerBearer(box, {
             httpBaseUrl: lanOrigin,
             connectionId: "bearer:lan-silent",
+            authorization: "t3-connect",
           }).run(state);
           yield* Story.Client.registerBearer(box, {
             httpBaseUrl: tailnetOrigin,
             connectionId: "bearer:tail-silent",
+            authorization: "t3-connect",
           }).run(state);
           yield* Story.Client.registerRelay(box).run(state);
           yield* TestClock.adjust("600 millis");
@@ -392,10 +404,12 @@ const measureRelayRefusedDeadDirectAttempt = Effect.fn("routingBenchmark.relayRe
             yield* Story.Client.registerBearer(box, {
               httpBaseUrl: lanOrigin,
               connectionId: "bearer:lan-rr",
+              authorization: "t3-connect",
             }).run(state);
             yield* Story.Client.registerBearer(box, {
               httpBaseUrl: tailnetOrigin,
               connectionId: "bearer:tail-rr",
+              authorization: "t3-connect",
             }).run(state);
             yield* Story.Client.registerRelay(box).run(state);
 
@@ -474,7 +488,11 @@ const measureDisposalHygiene = Effect.fn("routingBenchmark.disposalHygiene")(fun
     hosts: [box],
   })(
     Story.Relay.linkHost(box, { httpBaseUrl: relayOrigin }),
-    Story.Client.registerBearer(box, { httpBaseUrl: lanOrigin, connectionId: "bearer:lan-disp" }),
+    Story.Client.registerBearer(box, {
+      httpBaseUrl: lanOrigin,
+      connectionId: "bearer:lan-disp",
+      authorization: "t3-connect",
+    }),
     Story.Client.registerRelay(box),
     Story.Client.awaitConnected(box, { minGeneration: 1 }),
     Story.do(
@@ -549,6 +567,7 @@ const measureColdStartRouteMemory = Effect.fn("routingBenchmark.coldStartRouteMe
           yield* Story.Client.registerBearer(officeBox, {
             httpBaseUrl: officeWorkLan,
             connectionId: "bearer:work-lan",
+            authorization: "t3-connect",
           }).run(state);
           yield* Story.Client.registerRelay(officeBox).run(state);
           yield* TestClock.adjust("600 millis");
@@ -601,10 +620,12 @@ const measureColdStartRouteMemory = Effect.fn("routingBenchmark.coldStartRouteMe
             yield* Story.Client.registerBearer(dualLanBox, {
               httpBaseUrl: dualHomeLan,
               connectionId: "bearer:dual-home-lan",
+              authorization: "t3-connect",
             }).run(state);
             yield* Story.Client.registerBearer(dualLanBox, {
               httpBaseUrl: dualWorkLan,
               connectionId: "bearer:dual-work-lan",
+              authorization: "t3-connect",
             }).run(state);
             yield* Story.Client.registerRelay(dualLanBox).run(state);
             expect(state.storage.targetsByEnv.get(dualLanBox.environmentId)?.[0]).toMatchObject({

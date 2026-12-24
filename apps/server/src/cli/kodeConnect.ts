@@ -17,15 +17,21 @@ import {
   makeKodeConnectClient,
   type KodeConnectService,
 } from "@t3tools/client-runtime/connect/v1";
+import { presentKodeConnectTunnelStatus } from "@t3tools/client-runtime/connect/tunnel-status";
 import {
   prepareConnectAuthorization,
   readConnectAuthorizationResponse,
   exchangeConnectAuthorization,
   discoverConnectOAuthProfile,
+  discoverConnectOAuthEndpoints,
+  requestConnectDeviceAuthorization,
+  waitForConnectDeviceAuthorization,
   revokeConnectOAuth,
 } from "@t3tools/client-runtime/connect/oauth";
 import { DpopProof } from "@t3tools/client-runtime/relay";
 import { reserveConnectLoopback } from "@t3tools/shared/connectLoopback";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Console from "effect/Console";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
@@ -33,6 +39,7 @@ import * as Effect from "effect/Effect";
 import * as Digest from "effect/crypto/Digest";
 import * as Signature from "effect/crypto/Signature";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
@@ -57,6 +64,10 @@ const decodeHostState = Schema.decodeUnknownEffect(KodeConnectHostState);
 const decodeProof = Schema.decodeUnknownEffect(KodeConnectProofEnvelope);
 
 const failure = (message: string) => new KodeConnectCliError({ message });
+const hostRequiredMessage =
+  "Start this Kode host first, then run the Connect command again. If more than one Kode Host is running, pass the target host's --base-dir.";
+const alreadyLinkedMessage =
+  "This host already has a Kode Connect binding. Run `kode connect unlink-v1` first, then run `kode connect link-v1` again to rebind.";
 
 export const cryptoLayer = Layer.merge(Digest.layerWebCrypto, Signature.layerWebCrypto);
 
@@ -67,13 +78,83 @@ export const discover = Effect.fn("cli.kodeConnect.discover")(function* (origin:
   return service;
 });
 
+const makeDpopKey = Effect.fn("cli.kodeConnect.makeDpopKey")(function* () {
+  const signature = yield* Signature.Signature;
+  const keyPair = yield* signature.generateKeyPair(Signature.ecdsaP256);
+  const bytes = yield* Signature.toBytes(keyPair.publicKey);
+  return {
+    publicJwk: {
+      kty: "EC",
+      crv: "P-256",
+      x: Base64Url.encode(bytes.slice(1, 33)),
+      y: Base64Url.encode(bytes.slice(33, 65)),
+    },
+    sign: (data) =>
+      signature
+        .sign(keyPair.privateKey, data)
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new DpopProof.DpopProofError({ cause, message: "Could not sign the Connect proof." }),
+          ),
+        ),
+  } satisfies DpopProof.DpopProofKey;
+});
+
+const readHostRuntime = Effect.fn("cli.kodeConnect.readHostRuntime")(function* (
+  config: ServerConfig.ServerConfig["Service"],
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const stat = yield* fs.lstat(config.serverRuntimeStatePath).pipe(Effect.option);
+  if (Option.isNone(stat)) return Option.none();
+  if (stat.value.type !== "File") {
+    return yield* failure(
+      "The running Kode host state path is not a regular file. Refusing to use it; pass --base-dir for the correct host.",
+    );
+  }
+  const platform = yield* HostProcess.Platform;
+  const uid = yield* HostProcess.UserId;
+  if (platform !== "win32" && uid !== undefined && !Option.contains(stat.value.uid, uid)) {
+    return yield* failure(
+      "The running Kode host state file is owned by another user. Refusing to use it; pass --base-dir for the correct host.",
+    );
+  }
+  if (platform !== "win32" && (stat.value.mode & 0o022) !== 0) {
+    return yield* failure(
+      "The running Kode host state file is writable by other users. Refusing to use it.",
+    );
+  }
+  const state = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
+  if (Option.isNone(state)) return Option.none();
+  const unexpectedOriginMessage =
+    "The running Kode host state file contains an unexpected origin. Refusing to use it.";
+  const origin = yield* Effect.try({
+    try: () => new URL(state.value.origin),
+    catch: () => failure(unexpectedOriginMessage),
+  });
+  const port = origin.port === "" && origin.protocol === "http:" ? 80 : Number(origin.port);
+  if (
+    origin.protocol !== "http:" ||
+    origin.username ||
+    origin.password ||
+    origin.pathname !== "/" ||
+    origin.search ||
+    origin.hash ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port !== state.value.port
+  ) {
+    return yield* failure(unexpectedOriginMessage);
+  }
+  return Option.some({ ...state.value, origin: origin.origin });
+});
+
 const hostAdmin = Effect.fn("cli.kodeConnect.hostAdmin")(function* (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
 ) {
   const config = yield* ServerConfig.ServerConfig;
-  const state = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
-  if (Option.isNone(state))
-    return yield* failure("Start this Kode host first, then run the Connect command again.");
+  const state = yield* readHostRuntime(config);
+  if (Option.isNone(state)) return yield* failure(hostRequiredMessage);
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const session = yield* Effect.acquireRelease(
     auth.issueSession({ scopes, subject: "cli", label: "t3 cli", ttl: Duration.minutes(2) }),
@@ -85,12 +166,12 @@ const hostAdmin = Effect.fn("cli.kodeConnect.hostAdmin")(function* (
   const request = Effect.fn("cli.kodeConnect.hostRequest")(function* <A>(
     method: "GET" | "POST" | "DELETE",
     decode: (value: unknown) => Effect.Effect<A, Schema.SchemaError>,
-    input?: { bindingId?: string; body?: unknown },
+    input?: { bindingId?: string; body?: unknown; path?: "/link" | "/tunnel-ca" },
   ) {
     const url =
       state.value.origin +
       KODE_CONNECT_HOST_PATH +
-      "/link" +
+      (input?.path ?? "/link") +
       (input?.bindingId ? "?bindingId=" + encodeURIComponent(input.bindingId) : "");
     const base = HttpClientRequest.make(method)(url).pipe(
       HttpClientRequest.bearerToken(session.token),
@@ -128,52 +209,80 @@ export const status = Effect.gen(function* () {
   const records = yield* readKodeConnectBindings(secrets);
   const latest = records.at(-1);
   const config = yield* ServerConfig.ServerConfig;
-  const running = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
+  const running = yield* readHostRuntime(config);
   const live = Option.isSome(running) ? yield* readStatus : null;
+  const link = live
+    ? live.link
+    : latest
+      ? { binding: latest.binding, state: latest.state, revocations: latest.revocations }
+      : null;
+  const tunnel = presentKodeConnectTunnelStatus(link, live?.tunnelStatus);
   return {
     provider: "kode-connect",
     officialLinked: Option.isSome(yield* secrets.get(CLOUD_LINKED_USER_ID)),
     officialDesired: Option.isSome(yield* secrets.get(CLOUD_CLI_DESIRED_LINK_SECRET)),
+    tunnelStatus: tunnel
+      ? {
+          state: tunnel.state,
+          ...(tunnel.errorCode ? { errorCode: tunnel.errorCode } : {}),
+          ...(tunnel.checkedAt ? { checkedAt: tunnel.checkedAt } : {}),
+        }
+      : null,
     host: live,
-    link: live
-      ? live.link
-      : latest
-        ? { binding: latest.binding, state: latest.state, revocations: latest.revocations }
-        : null,
+    link,
   };
 });
 
 type LoginOptions = { headless: boolean; callbackPort: number; owner: Option.Option<string> };
-const login = Effect.fn("cli.kodeConnect.login")(function* (
+type OAuthProfile = Effect.Success<ReturnType<typeof discoverConnectOAuthProfile>>;
+type OAuthEndpoints = Effect.Success<ReturnType<typeof discoverConnectOAuthEndpoints>>;
+
+const loginWithDeviceAuthorization = Effect.fn("cli.kodeConnect.loginWithDeviceAuthorization")(
+  function* (service: KodeConnectService, key: DpopProof.DpopProofKey, endpoints: OAuthEndpoints) {
+    const device = yield* requestConnectDeviceAuthorization({
+      service,
+      platform: "cli",
+      key,
+      purpose: "host",
+    });
+    if (
+      device.deviceAuthorizationEndpoint !== endpoints.deviceAuthorizationEndpoint ||
+      device.profile.tokenEndpoint !== endpoints.oauth.tokenEndpoint ||
+      device.profile.revocationEndpoint !== endpoints.oauth.revocationEndpoint
+    )
+      return yield* failure("The Connect authorization server changed during login.");
+    const minutes = Math.max(1, Math.round(device.expiresInSeconds / 60));
+    yield* Console.log(
+      [
+        "Open this URL on any device to authorize Kode Connect:",
+        "  " + (device.verificationUriComplete ?? device.verificationUri),
+        "Verification code: " + device.userCode,
+        `Waiting for approval. Expires in ${minutes} min. Ctrl+C cancels.`,
+      ].join("\n"),
+    );
+    const token = yield* waitForConnectDeviceAuthorization({
+      service,
+      platform: "cli",
+      profile: device.profile,
+      key,
+      deviceCode: device.deviceCode,
+      expiresInSeconds: device.expiresInSeconds,
+      intervalSeconds: device.intervalSeconds,
+    });
+    return { token, profile: device.profile };
+  },
+);
+
+const loginWithLoopback = Effect.fn("cli.kodeConnect.loginWithLoopback")(function* (
   service: KodeConnectService,
+  key: DpopProof.DpopProofKey,
   options: LoginOptions,
+  headless: boolean,
 ) {
-  const headless =
-    options.headless ||
-    !process.stdin.isTTY ||
-    Option.isSome(yield* Config.String("SSH_CONNECTION").pipe(Config.option));
   if (headless && Option.isNone(options.owner))
-    return yield* failure("Headless binding requires --owner with the expected account subject.");
-  const signature = yield* Signature.Signature;
-  const keyPair = yield* signature.generateKeyPair(Signature.ecdsaP256);
-  const bytes = yield* Signature.toBytes(keyPair.publicKey);
-  const key: DpopProof.DpopProofKey = {
-    publicJwk: {
-      kty: "EC",
-      crv: "P-256",
-      x: Base64Url.encode(bytes.slice(1, 33)),
-      y: Base64Url.encode(bytes.slice(33, 65)),
-    },
-    sign: (data) =>
-      signature
-        .sign(keyPair.privateKey, data)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new DpopProof.DpopProofError({ cause, message: "Could not sign the Connect proof." }),
-          ),
-        ),
-  };
+    return yield* failure(
+      "Headless binding requires --owner when the service does not advertise device authorization.",
+    );
   const listener = yield* Effect.acquireRelease(
     Effect.tryPromise({
       try: () => reserveConnectLoopback(options.callbackPort),
@@ -224,6 +333,24 @@ const login = Effect.fn("cli.kodeConnect.login")(function* (
     verifier: authorization.verifier,
     redirectUri: listener.redirectUri,
   });
+  return { token, profile } satisfies { token: typeof token; profile: OAuthProfile };
+});
+
+const login = Effect.fn("cli.kodeConnect.login")(function* (
+  service: KodeConnectService,
+  options: LoginOptions,
+) {
+  const headless =
+    options.headless ||
+    !process.stdin.isTTY ||
+    Option.isSome(yield* Config.String("SSH_CONNECTION").pipe(Config.option)) ||
+    Option.isSome(yield* Config.String("SSH_TTY").pipe(Config.option));
+  const endpoints = yield* discoverConnectOAuthEndpoints(service);
+  const key = yield* makeDpopKey();
+  const useDeviceAuthorization = endpoints.deviceAuthorizationEndpoint !== undefined;
+  const { token, profile } = yield* useDeviceAuthorization
+    ? loginWithDeviceAuthorization(service, key, endpoints)
+    : loginWithLoopback(service, key, options, headless);
   yield* Effect.addFinalizer(() =>
     Effect.all([
       revokeConnectOAuth({
@@ -247,6 +374,8 @@ const login = Effect.fn("cli.kodeConnect.login")(function* (
   if (Option.isSome(options.owner) && options.owner.value !== client.session.subject)
     return yield* failure("The returned account does not match --owner.");
   if (
+    !useDeviceAuthorization &&
+    !headless &&
     Option.isNone(options.owner) &&
     !(yield* Prompt.run(
       Prompt.Confirm({
@@ -268,14 +397,13 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
   },
 ) {
   const initial = yield* status;
-  if (
-    initial.officialLinked ||
-    initial.officialDesired ||
-    (initial.link && initial.link.state !== "revoked")
-  )
-    return yield* failure("Unlink this host from its current Connect service first.");
+  if (initial.officialLinked || initial.officialDesired)
+    return yield* failure(
+      "This host is already linked to T3 Connect. Unlink T3 Connect first, then run this command again to link Kode Connect V1.",
+    );
+  if (initial.link && initial.link.state !== "revoked") return yield* failure(alreadyLinkedMessage);
   const host = initial.host;
-  if (!host) return yield* failure("Start the Kode host before linking it.");
+  if (!host) return yield* failure(hostRequiredMessage);
   if (host.connectAllowed === false)
     return yield* failure("Connect is disabled by the host administrator.");
   const service = yield* discover(input.service);
@@ -308,11 +436,9 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
     AuthRelayConfigureScope,
   ]);
   const current = yield* admin.status;
-  if (
-    current.hostIdentity.keyId !== host.hostIdentity.keyId ||
-    (current.link && current.link.state !== "revoked")
-  )
+  if (current.hostIdentity.keyId !== host.hostIdentity.keyId)
     return yield* failure("The host binding changed during sign-in. Inspect the current status.");
+  if (current.link && current.link.state !== "revoked") return yield* failure(alreadyLinkedMessage);
   const challenge = yield* client.challengeLink({
     environmentId: current.environmentId,
     hostIdentity: current.hostIdentity,
@@ -323,7 +449,7 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
     .request("POST", decodeProof, { body: challenge })
     .pipe(Effect.tapError(() => client.unlinkHost(challenge.binding).pipe(Effect.ignore)));
   const readActiveBinding = () =>
-    admin.request("GET", decodeHostState).pipe(
+    admin.status.pipe(
       Effect.map((state) =>
         state.link?.binding.bindingId === challenge.binding.bindingId &&
         state.link.state === "active"
@@ -333,9 +459,7 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
       Effect.orElseSucceed(() => null),
     );
   const rollbackIfPending = Effect.gen(function* () {
-    const state = yield* admin
-      .request("GET", decodeHostState)
-      .pipe(Effect.orElseSucceed(() => null));
+    const state = yield* admin.status.pipe(Effect.orElseSucceed(() => null));
     if (
       state?.link?.binding.bindingId === challenge.binding.bindingId &&
       state.link.state === "active"
@@ -376,6 +500,11 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
     Effect.tapError(() => rollbackIfPending),
     Effect.onInterrupt(() => rollbackIfPending),
   );
+  if ("warning" in linked && linked.warning) yield* Console.log("Warning: " + linked.warning);
+  if (linked.binding.hostTunnelUrl !== undefined)
+    yield* Console.log(
+      "The approval policy was reset to the default (strict). Set it again if you want to trust this account.",
+    );
   yield* Console.log(
     "Linked " +
       linked.binding.environmentId +
@@ -385,6 +514,61 @@ export const link = Effect.fn("cli.kodeConnect.link")(function* (
       linked.binding.bindingId +
       ") at " +
       linked.binding.endpoint.httpBaseUrl,
+  );
+}, Effect.scoped);
+
+export const refreshTunnelCa = Effect.fn("cli.kodeConnect.refreshTunnelCa")(function* (
+  options: LoginOptions,
+) {
+  const admin = yield* hostAdmin([
+    AuthRelayReadScope,
+    AuthRelayWriteScope,
+    AuthRelayConfigureScope,
+  ]);
+  const before = yield* admin.status;
+  const link = before.link;
+  if (link?.state !== "active" || link.binding.hostTunnelUrl === undefined)
+    return yield* failure("No active relayed Kode Connect V1 binding to refresh.");
+  const binding = link.binding;
+  if (binding.hostIdentity.keyId !== before.hostIdentity.keyId)
+    return yield* failure("The host binding identity does not match this running host.");
+  const service = yield* discover(binding.serviceId);
+  if (
+    stableStringify(service.discovery.signingIdentity) !== stableStringify(binding.serviceIdentity)
+  )
+    return yield* failure(
+      "The Connect service signing identity changed. The existing binding was kept.",
+    );
+  const client = yield* login(service, {
+    ...options,
+    owner: Option.some(binding.owner.subject),
+  });
+  if (!client.session.scopes.includes("host-links:write") || !client.ownsBinding(binding))
+    return yield* failure(
+      "The signed-in account does not own this host binding. The existing binding was kept.",
+    );
+  const command = yield* client.issueTunnelCa(binding);
+  const current = yield* admin.status;
+  if (
+    current.environmentId !== before.environmentId ||
+    current.hostIdentity.keyId !== before.hostIdentity.keyId ||
+    current.link?.state !== "active" ||
+    current.link.binding.bindingId !== binding.bindingId ||
+    stableStringify(current.link.binding) !== stableStringify(binding)
+  )
+    return yield* failure(
+      "The host binding changed during refresh. The existing binding was kept.",
+    );
+  const state = yield* admin.request("POST", decodeHostState, {
+    body: command,
+    path: "/tunnel-ca",
+  });
+  if (state.link?.state !== "active" || state.link.binding.bindingId !== binding.bindingId)
+    return yield* failure(
+      "The host did not keep the active binding after refreshing its tunnel certificate.",
+    );
+  yield* Console.log(
+    `Refreshed tunnel certificate for ${binding.bindingId} (version ${command.caVersion}). The host binding was kept.`,
   );
 }, Effect.scoped);
 

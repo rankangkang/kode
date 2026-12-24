@@ -88,7 +88,21 @@ headers, and expose DPoP-Nonce and WWW-Authenticate. Do not trust arbitrary Web
 origins or turn off certificate validation. If the login form uses CSP
 `form-action`, allow the redirect URI that the AS validated for this
 interaction, including the actual port of a native loopback callback.
-No device-code grant unless that capability is implemented and advertised.
+Device authorization (RFC 8628) is optional and used only when AS metadata
+advertises `device_authorization_endpoint` and either omits
+`grant_types_supported` or includes
+`urn:ietf:params:oauth:grant-type:device_code`. The client generates its P-256
+key first and posts `client_id`, `scope`, `resource`, and the expected key
+binding via `dpop_jkt` and/or a DPoP proof to that endpoint. The pending grant
+is bound to that key's RFC 7638 thumbprint before the user approves it. The
+response carries `device_code`, `user_code`, `verification_uri`, optional
+`verification_uri_complete`, `expires_in`, and `interval`. Token exchange uses
+the device-code grant and a DPoP proof for the same key, returning
+`authorization_pending`, `slow_down`, `expired_token`, or `access_denied` until
+single-use credentials are issued. The browser confirmation page authenticates
+the user, reuses an existing login session when available, and protects the
+approval form against CSRF. Without the advertised device endpoint, CLI and
+desktop use the loopback authorization-code flow.
 
 | Scope                  | Rights on the Connect control plane                             |
 | ---------------------- | --------------------------------------------------------------- |
@@ -136,17 +150,18 @@ issuer+subject owner and the exact binding ID, including management and status.
 An inaccessible binding or environment returns indistinguishable 404. No global
 directory of coworkers. Query parameter values are percent-encoded.
 
-| Method and path                            | Request                         | 200 response             | Scope                |
-| ------------------------------------------ | ------------------------------- | ------------------------ | -------------------- |
-| GET /session                               | none                            | KodeConnectSession       | environments:read    |
-| GET /environments                          | optional cursor                 | KodeConnectDirectory     | environments:read    |
-| GET /environments/{environmentId}/status   | required query bindingId        | KodeConnectStatus        | environments:read    |
-| POST /environments/{environmentId}/connect | KodeConnectRequest              | KodeConnectGrant         | environments:connect |
-| POST /host-link-challenges                 | KodeConnectLinkChallengeRequest | KodeConnectLinkChallenge | host-links:write     |
-| POST /host-links                           | KodeConnectLinkCompletion       | KodeConnectLinkState     | host-links:write     |
-| GET /host-links/{bindingId}                | none                            | KodeConnectLinkState     | host-links:write     |
-| DELETE /host-links/{bindingId}             | none                            | KodeConnectLinkState     | host-links:write     |
-| POST /host-links/{bindingId}/revocations   | KodeConnectRevocationRequest    | KodeConnectRevocation    | host-links:write     |
+| Method and path                            | Request                         | 200 response                               | Scope                |
+| ------------------------------------------ | ------------------------------- | ------------------------------------------ | -------------------- |
+| GET /session                               | none                            | KodeConnectSession                         | environments:read    |
+| GET /environments                          | optional cursor                 | KodeConnectDirectory                       | environments:read    |
+| GET /environments/{environmentId}/status   | required query bindingId        | KodeConnectStatus                          | environments:read    |
+| POST /environments/{environmentId}/connect | KodeConnectRequest              | KodeConnectGrant                           | environments:connect |
+| POST /host-link-challenges                 | KodeConnectLinkChallengeRequest | KodeConnectLinkChallenge                   | host-links:write     |
+| POST /host-links                           | KodeConnectLinkCompletion       | KodeConnectLinkState                       | host-links:write     |
+| POST /host-links/{bindingId}/tunnel-ca     | none                            | `{ proof, hostTunnelCaSha256, caVersion }` | host-links:write     |
+| GET /host-links/{bindingId}                | none                            | KodeConnectLinkState                       | host-links:write     |
+| DELETE /host-links/{bindingId}             | none                            | KodeConnectLinkState                       | host-links:write     |
+| POST /host-links/{bindingId}/revocations   | KodeConnectRevocationRequest    | KodeConnectRevocation                      | host-links:write     |
 
 Session returns verified issuer, subject, serviceId, proof-key thumbprint, exact
 scope strings and access-token expiry. Directory includes only active bindings,
@@ -175,13 +190,14 @@ service identity and owner (e.g. CLI reads discovery/session and asks before
 submitting the challenge). Host operators and the service deployment policy
 are trusted as described in D0.2; they are not interchangeable.
 
-| Method and path             | Body                                  | 200 response                          | Authorization                                   |
-| --------------------------- | ------------------------------------- | ------------------------------------- | ----------------------------------------------- |
-| GET /link                   | none                                  | KodeConnectHostState                  | host admin read                                 |
-| POST /link                  | KodeConnectLinkChallenge              | KodeConnectProofEnvelope (link proof) | host admin configure+write                      |
-| DELETE /link?bindingId={id} | none                                  | KodeConnectHostState                  | host admin write                                |
-| POST /command               | KodeConnectProofEnvelope (command)    | KodeConnectProofEnvelope (receipt)    | signed service                                  |
-| POST /identity              | KodeConnectRequest (bindingId, nonce) | KodeConnectProofEnvelope (identity)   | no session; read-only proof of current endpoint |
+| Method and path             | Body                                        | 200 response                          | Authorization                                   |
+| --------------------------- | ------------------------------------------- | ------------------------------------- | ----------------------------------------------- |
+| GET /link                   | none                                        | KodeConnectHostState                  | host admin read                                 |
+| POST /link                  | KodeConnectLinkChallenge                    | KodeConnectProofEnvelope (link proof) | host admin configure+write                      |
+| DELETE /link?bindingId={id} | none                                        | KodeConnectHostState                  | host admin write                                |
+| POST /command               | KodeConnectProofEnvelope (command)          | KodeConnectProofEnvelope (receipt)    | signed service                                  |
+| POST /tunnel-ca             | KodeConnectProofEnvelope (update-tunnel-ca) | KodeConnectHostState                  | host admin configure+write                      |
+| POST /identity              | KodeConnectRequest (bindingId, nonce)       | KodeConnectProofEnvelope (identity)   | no session; read-only proof of current endpoint |
 
 Only an active binding can answer client identity or mint. The signing identity
 is the existing persistent host Ed25519 key; keyId is unpadded base64url
@@ -229,6 +245,25 @@ reachability may advertise `capabilities: ["host-tunnel-v1"]` and a same-origin
   verification. End-to-end host Ed25519 proofs and client DPoP key binding
   remain unchanged. Relayed bindings default to host approval independently of the direct profile. Close codes `4401`/`4403` stop
   automatic reconnect; transient disconnects use jittered exponential backoff.
+- While an active relayed binding exists, `KodeConnectHostState.tunnelStatus`
+  reports the host's current tunnel state (`connected`, `connecting`,
+  `disconnected`, or `rejected`), the underlying network/TLS `errorCode` when
+  available, and `checkedAt`. HTTP Upgrade rejections with `401`/`403` and
+  WebSocket close `4401`/`4403` report `auth_rejected`; the host stops
+  reconnecting after a rejection. Older hosts omit `tunnelStatus`.
+- The host link proof carries `supportsHostTunnelCa` and, when the challenge
+  carried a CA, `hostTunnelCaSha256`. If the service sees declared support but
+  a missing or mismatched fingerprint, it warns and includes a `warning` hint in
+  the link completion response.
+- `POST /host-links/{bindingId}/tunnel-ca` signs an `update-tunnel-ca` command
+  with `hostTunnelCaPem`, the previous CA fingerprint (`previousCaSha256`), and
+  a monotonically increasing `caVersion`. A local administrator pushes that
+  proof to `POST /tunnel-ca`. The host verifies the pinned service key and exact
+  binding identity, accepts the update only for an active relayed binding,
+  rejects stale versions or wrong previous fingerprints, and treats a retry
+  whose target equals the stored CA as an idempotent success. Applying the
+  update rebuilds the outbound tunnel with the new CA without changing
+  `bindingId`.
 
 Check iat ≤ verifier's current seconds + 5, exp > current seconds,
 0 < exp−iat ≤ type lifetime. Do not extend expiration for tolerance. Reject

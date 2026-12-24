@@ -52,6 +52,7 @@ import {
   type StoredBinding,
   writeKodeConnectBindings,
 } from "./kodeConnectBindingState.ts";
+import * as KodeConnectTunnelStatusStore from "./KodeConnectTunnelStatus.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 
 export class KodeConnectHostError extends Schema.TaggedError<KodeConnectHostError>()(
@@ -72,6 +73,8 @@ const asHostError = (cause: unknown) =>
 const same = (left: unknown, right: unknown) => stableStringify(left) === stableStringify(right);
 const nowSeconds = Effect.map(Clock.currentTimeMillis, (ms) => Math.floor(ms / 1000));
 const CERTIFICATE_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/gu;
+const sha256Hex = (value: string) =>
+  NodeCrypto.createHash("sha256").update(value, "utf8").digest("hex");
 
 const validateHostTunnelCa = (caPem: string) =>
   Effect.try({
@@ -86,16 +89,16 @@ const validateHostTunnelCa = (caPem: string) =>
 export class KodeConnectHost extends Context.Service<
   KodeConnectHost,
   {
-    readonly state: () => Effect.Effect<typeof KodeConnectHostState.Type, KodeConnectHostError>;
+    readonly state: () => Effect.Effect<KodeConnectHostState, KodeConnectHostError>;
     readonly setDevicePolicy: (
       input: typeof KodeConnectDevicePolicyInput.Type,
-    ) => Effect.Effect<typeof KodeConnectHostState.Type, KodeConnectHostError>;
+    ) => Effect.Effect<KodeConnectHostState, KodeConnectHostError>;
     readonly prepare: (
       input: typeof KodeConnectLinkChallenge.Type,
     ) => Effect.Effect<typeof KodeConnectProofEnvelope.Type, KodeConnectHostError>;
     readonly unlink: (
       bindingId: string,
-    ) => Effect.Effect<typeof KodeConnectHostState.Type, KodeConnectHostError>;
+    ) => Effect.Effect<KodeConnectHostState, KodeConnectHostError>;
     readonly command: (
       input: typeof KodeConnectProofEnvelope.Type,
       requestOrigin: string,
@@ -104,6 +107,9 @@ export class KodeConnectHost extends Context.Service<
       input: typeof KodeConnectRequest.Type,
       requestOrigin: string,
     ) => Effect.Effect<typeof KodeConnectProofEnvelope.Type, KodeConnectHostError>;
+    readonly updateTunnelCa: (
+      input: typeof KodeConnectProofEnvelope.Type,
+    ) => Effect.Effect<KodeConnectHostState, KodeConnectHostError>;
     readonly bindingVersion: SubscriptionRef.SubscriptionRef<number>;
   }
 >()("t3/cloud/KodeConnectHost") {}
@@ -119,6 +125,7 @@ const make = Effect.gen(function* () {
   const signature = yield* Signature.Signature;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
+  const tunnelStatusStore = yield* KodeConnectTunnelStatusStore.KodeConnectTunnelStatusStore;
   const environmentId = yield* environment.getEnvironmentId;
   const hostAudience = kodeConnectHostAudience(environmentId);
   const readHostIdentity = kodeConnectSigningIdentity(signingKey.publicKey).pipe(
@@ -174,6 +181,10 @@ const make = Effect.gen(function* () {
   const state = Effect.fn("KodeConnectHost.state")(function* () {
     const records = yield* read();
     const current = records.at(-1);
+    const tunnelStatus =
+      current && current.state !== "revoked" && current.binding.hostTunnelUrl !== undefined
+        ? tunnelStatusStore.read(current.binding.bindingId)
+        : undefined;
     return {
       environmentId,
       hostIdentity: yield* readHostIdentity,
@@ -187,7 +198,8 @@ const make = Effect.gen(function* () {
       link: current
         ? { binding: current.binding, state: current.state, revocations: current.revocations }
         : null,
-    } satisfies typeof KodeConnectHostState.Type;
+      ...(tunnelStatus ? { tunnelStatus } : {}),
+    } satisfies KodeConnectHostState;
   }, Effect.mapError(asHostError));
 
   const setDevicePolicy: KodeConnectHost["Service"]["setDevicePolicy"] = Effect.fn(
@@ -281,13 +293,20 @@ const make = Effect.gen(function* () {
             transactionId: input.transactionId,
             challengeId: challenge.jti,
             challengeExpiresAt: challenge.exp,
-            ...(input.hostTunnelCaPem ? { hostTunnelCaPem: input.hostTunnelCaPem } : {}),
+            ...(input.hostTunnelCaPem
+              ? { hostTunnelCaPem: input.hostTunnelCaPem, hostTunnelCaVersion: 1 }
+              : {}),
           },
         ]);
       }
+      const hostTunnelCaSha256 = input.hostTunnelCaPem
+        ? sha256Hex(input.hostTunnelCaPem)
+        : undefined;
       return yield* sign(binding.serviceId, KODE_CONNECT_PROOF_TYPES.link, {
         binding,
         challengeId: challenge.jti,
+        supportsHostTunnelCa: true,
+        ...(hostTunnelCaSha256 ? { hostTunnelCaSha256 } : {}),
       });
     },
     endpointRuntime.withLinkStateLock,
@@ -366,6 +385,38 @@ const make = Effect.gen(function* () {
     if (!fresh) return yield* new KodeConnectHostError({ code: "proof_replayed" });
   });
 
+  const applyTunnelCaUpdate = Effect.fn("KodeConnectHost.applyTunnelCaUpdate")(function* (
+    records: ReadonlyArray<StoredBinding>,
+    record: StoredBinding,
+    claims: Extract<KodeConnectHostCommand, { readonly operation: "update-tunnel-ca" }>,
+  ) {
+    if (record.state !== "active" || record.binding.hostTunnelUrl === undefined) {
+      return yield* new KodeConnectHostError({ code: "binding_conflict" });
+    }
+    yield* validateHostTunnelCa(claims.hostTunnelCaPem);
+    const currentSha256 = record.hostTunnelCaPem ? sha256Hex(record.hostTunnelCaPem) : undefined;
+    const targetSha256 = sha256Hex(claims.hostTunnelCaPem);
+    const currentVersion = record.hostTunnelCaVersion ?? (record.hostTunnelCaPem ? 1 : 0);
+    if (currentSha256 === targetSha256) {
+      if (claims.caVersion > currentVersion) {
+        yield* replace(records, { ...record, hostTunnelCaVersion: claims.caVersion });
+      }
+      return {
+        hostTunnelCaSha256: targetSha256,
+        caVersion: Math.max(currentVersion, claims.caVersion),
+      };
+    }
+    if (claims.caVersion <= currentVersion || claims.previousCaSha256 !== currentSha256) {
+      return yield* new KodeConnectHostError({ code: "binding_conflict" });
+    }
+    yield* replace(records, {
+      ...record,
+      hostTunnelCaPem: claims.hostTunnelCaPem,
+      hostTunnelCaVersion: claims.caVersion,
+    });
+    return { hostTunnelCaSha256: targetSha256, caVersion: claims.caVersion };
+  });
+
   const command: KodeConnectHost["Service"]["command"] = Effect.fn("KodeConnectHost.command")(
     function* (input, requestOrigin) {
       const unverified = yield* decodeRelayJwt(input.proof).pipe(
@@ -394,7 +445,8 @@ const make = Effect.gen(function* () {
       ) {
         return yield* new KodeConnectHostError({ code: "identity_conflict" });
       }
-      yield* rememberCommand(claims);
+      // CA updates use the persisted CA and version for ordering, so a lost receipt can be retried.
+      if (claims.operation !== "update-tunnel-ca") yield* rememberCommand(claims);
       const receipt = { binding, requestId: claims.jti, operation: claims.operation };
       switch (claims.operation) {
         case "activate": {
@@ -476,7 +528,54 @@ const make = Effect.gen(function* () {
             grantNotAfter: DateTime.formatIso(issued.grantNotAfter),
           });
         }
+        case "update-tunnel-ca": {
+          const applied = yield* applyTunnelCaUpdate(records, record, claims);
+          return yield* sign(binding.serviceId, KODE_CONNECT_PROOF_TYPES.receipt, {
+            ...receipt,
+            hostTunnelCaSha256: applied.hostTunnelCaSha256,
+            caVersion: applied.caVersion,
+          });
+        }
       }
+    },
+    endpointRuntime.withLinkStateLock,
+    Effect.mapError(asHostError),
+  );
+
+  const updateTunnelCa: KodeConnectHost["Service"]["updateTunnelCa"] = Effect.fn(
+    "KodeConnectHost.updateTunnelCa",
+  )(
+    function* (input) {
+      const unverified = yield* decodeRelayJwt(input.proof).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(KodeConnectHostCommand)),
+        Effect.mapError((cause) => new KodeConnectHostError({ code: "invalid_token", cause })),
+      );
+      if (unverified.operation !== "update-tunnel-ca") {
+        return yield* new KodeConnectHostError({ code: "invalid_token" });
+      }
+      const records = yield* read();
+      const record = records.find(
+        (entry) => entry.binding.bindingId === unverified.binding.bindingId,
+      );
+      if (!record) return yield* new KodeConnectHostError({ code: "not_found" });
+      const { binding } = record;
+      const claims = yield* verify(KodeConnectHostCommand, {
+        identity: binding.serviceIdentity,
+        token: input.proof,
+        typ: KODE_CONNECT_PROOF_TYPES.command,
+        issuer: binding.serviceId,
+        audience: hostAudience,
+        ttlSeconds: KODE_CONNECT_PROOF_TTL_SECONDS,
+      });
+      if (claims.operation !== "update-tunnel-ca") {
+        return yield* new KodeConnectHostError({ code: "invalid_token" });
+      }
+      const hostIdentity = yield* readHostIdentity;
+      if (!same(claims.binding, binding) || binding.hostIdentity.keyId !== hostIdentity.keyId) {
+        return yield* new KodeConnectHostError({ code: "identity_conflict" });
+      }
+      yield* applyTunnelCaUpdate(records, record, claims);
+      return yield* state();
     },
     endpointRuntime.withLinkStateLock,
     Effect.mapError(asHostError),
@@ -541,8 +640,11 @@ const make = Effect.gen(function* () {
     unlink,
     command,
     identity,
+    updateTunnelCa,
     bindingVersion,
   });
 });
 
-export const layer = Layer.effect(KodeConnectHost, make);
+export const layer = Layer.effect(KodeConnectHost, make).pipe(
+  Layer.provideMerge(KodeConnectTunnelStatusStore.layer),
+);

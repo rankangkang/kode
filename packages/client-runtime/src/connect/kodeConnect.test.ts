@@ -37,6 +37,7 @@ const hostIdentity = signingIdentity(hostKeys);
 const servicePrivateKey = serviceKeys.privateKey
   .export({ type: "pkcs8", format: "pem" })
   .toString();
+const hostPrivateKey = hostKeys.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 const hostTunnelCaPem = `-----BEGIN CERTIFICATE-----
 TUlJQ2VydGlmaWNhdGVEYXRh
 -----END CERTIFICATE-----
@@ -58,6 +59,9 @@ const key = {
   publicJwk,
   sign: () => Effect.succeed(new Uint8Array(64)),
 };
+const hostTunnelCaSha256 = NodeCrypto.createHash("sha256")
+  .update(hostTunnelCaPem, "utf8")
+  .digest("hex");
 const service: KodeConnectService = {
   discovery: {
     protocol: "kode-connect",
@@ -100,9 +104,19 @@ type ChallengeMode =
   | "missing-claim"
   | "mismatched-claim"
   | "missing-host-tunnel-url";
+type TunnelCaMode =
+  | "valid"
+  | "wrong-signer"
+  | "wrong-binding"
+  | "wrong-operation"
+  | "hash-mismatch"
+  | "version-mismatch"
+  | "conflict";
 
 interface TestWorld {
   challengeMode: ChallengeMode;
+  tunnelCaMode: TunnelCaMode;
+  tunnelCaRequests: number;
 }
 
 const respond = (request: HttpClientRequest.HttpClientRequest, status: number, body: unknown) =>
@@ -180,6 +194,60 @@ const makeHttpClient = (
           ...(world.challengeMode === "no-ca" ? {} : { hostTunnelCaPem }),
         });
       }
+      if (request.method === "POST" && url.pathname === "/v1/host-links/bnd_1/tunnel-ca") {
+        world.tunnelCaRequests += 1;
+        if (world.tunnelCaMode === "conflict") {
+          return yield* respond(request, 409, {
+            type: "urn:kode-connect:problem:binding_conflict",
+            title: "binding_conflict",
+            status: 409,
+            code: "binding_conflict",
+          });
+        }
+        const binding = {
+          environmentId: "host-a",
+          label: "Test Host",
+          hostIdentity,
+          endpoint: {
+            httpBaseUrl: `${serviceId}/e/bnd_1`,
+            wsBaseUrl: "wss://connect.example.test/e/bnd_1",
+          },
+          bindingId: "bnd_1",
+          serviceId,
+          owner: { issuer: serviceId, subject: "alice" },
+          serviceIdentity,
+          hostTunnelUrl: "wss://connect.example.test/v1/host-tunnel",
+        };
+        const nowSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        const commandClaims = {
+          iss: serviceId,
+          aud: kodeConnectHostAudience(binding.environmentId),
+          jti: "command-1",
+          iat: nowSeconds,
+          exp: nowSeconds + 30,
+          binding:
+            world.tunnelCaMode === "wrong-binding" ? { ...binding, bindingId: "bnd_2" } : binding,
+        };
+        const proof = yield* signRelayJwt({
+          privateKey: world.tunnelCaMode === "wrong-signer" ? hostPrivateKey : servicePrivateKey,
+          typ: KODE_CONNECT_PROOF_TYPES.command,
+          payload:
+            world.tunnelCaMode === "wrong-operation"
+              ? { ...commandClaims, operation: "health" }
+              : {
+                  ...commandClaims,
+                  operation: "update-tunnel-ca",
+                  hostTunnelCaPem,
+                  caVersion: 2,
+                },
+        });
+        return yield* respond(request, 200, {
+          proof,
+          hostTunnelCaSha256:
+            world.tunnelCaMode === "hash-mismatch" ? "0".repeat(64) : hostTunnelCaSha256,
+          caVersion: world.tunnelCaMode === "version-mismatch" ? 3 : 2,
+        });
+      }
       return yield* respond(request, 404, {
         type: "urn:kode-connect:problem:not_found",
         title: "not_found",
@@ -214,7 +282,11 @@ const makeClient = () => makeKodeConnectClient({ service, accessToken: "access",
 
 describe("KodeConnectClient host tunnel CA", () => {
   it.effect("requires the signed challenge CA and response CA to match the binding", () => {
-    const world: TestWorld = { challengeMode: "valid" };
+    const world: TestWorld = {
+      challengeMode: "valid",
+      tunnelCaMode: "valid",
+      tunnelCaRequests: 0,
+    };
     return Effect.gen(function* () {
       const client = yield* makeClient();
       const registration = {
@@ -245,6 +317,76 @@ describe("KodeConnectClient host tunnel CA", () => {
           code: "identity_conflict",
         });
       }
+    }).pipe(Effect.provide(testLayer(world)));
+  });
+
+  it.effect("requests and verifies the service-signed update-tunnel-ca command", () => {
+    const world: TestWorld = {
+      challengeMode: "valid",
+      tunnelCaMode: "valid",
+      tunnelCaRequests: 0,
+    };
+    const binding = {
+      environmentId: "host-a",
+      label: "Test Host",
+      hostIdentity,
+      endpoint: {
+        httpBaseUrl: `${serviceId}/e/bnd_1`,
+        wsBaseUrl: "wss://connect.example.test/e/bnd_1",
+      },
+      bindingId: "bnd_1",
+      serviceId,
+      owner: { issuer: serviceId, subject: "alice" },
+      serviceIdentity,
+      hostTunnelUrl: "wss://connect.example.test/v1/host-tunnel",
+    };
+    return Effect.gen(function* () {
+      const client = yield* makeClient();
+      const command = yield* client.issueTunnelCa(binding);
+      expect(command).toMatchObject({
+        hostTunnelCaSha256,
+        caVersion: 2,
+      });
+      expect(command.proof.split(".")).toHaveLength(3);
+      expect(world.tunnelCaRequests).toBe(1);
+
+      for (const tunnelCaMode of ["wrong-signer", "wrong-binding", "wrong-operation"] as const) {
+        world.tunnelCaMode = tunnelCaMode;
+        const error = yield* client.issueTunnelCa(binding).pipe(Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "KodeConnectClientError",
+          code: "identity_conflict",
+        });
+      }
+      for (const tunnelCaMode of ["hash-mismatch", "version-mismatch"] as const) {
+        world.tunnelCaMode = tunnelCaMode;
+        const error = yield* client.issueTunnelCa(binding).pipe(Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "KodeConnectClientError",
+          code: "invalid_response",
+        });
+      }
+      world.tunnelCaMode = "conflict";
+      expect(
+        yield* client.issueTunnelCa(binding).pipe(
+          Effect.flip,
+          Effect.map((error) =>
+            error._tag === "KodeConnectClientError" ? error.code : error._tag,
+          ),
+        ),
+      ).toBe("binding_conflict");
+
+      const requests = world.tunnelCaRequests;
+      const wrongOwner = yield* client
+        .issueTunnelCa({ ...binding, owner: { ...binding.owner, subject: "bob" } })
+        .pipe(
+          Effect.flip,
+          Effect.map((error) =>
+            error._tag === "KodeConnectClientError" ? error.code : error._tag,
+          ),
+        );
+      expect(wrongOwner).toBe("identity_conflict");
+      expect(world.tunnelCaRequests).toBe(requests);
     }).pipe(Effect.provide(testLayer(world)));
   });
 });
