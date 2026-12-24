@@ -1,7 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
-  presentKodeConnectHostAccess,
   presentKodeConnectTunnelCaRecovery,
+  presentKodeConnectTunnelStatus,
 } from "@t3tools/client-runtime/connect";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -18,14 +18,16 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useState } from "react";
+import { View } from "nitro-ui-renderer";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { connectHost, connectManagement } from "../../connection/connect.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, useEnvironmentScope } from "../../state/server.ts";
-import { GroupedSection } from "../../ui/Grouped.tsx";
-import { ActionRow, Note, TextBlock } from "./controls.tsx";
+import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
+import { useTheme } from "../../ui/theme.ts";
+import { ActionRow, Note } from "./controls.tsx";
 
 function failureText(
   result: AtomCommandResult<unknown, unknown>,
@@ -54,6 +56,7 @@ export function KodeConnectSection(props: { readonly environmentId: EnvironmentI
 }
 
 function KodeConnectSectionContent(props: { readonly environmentId: EnvironmentId }) {
+  const theme = useTheme();
   const m = useMessages();
   const presentation = useAtomValue(environmentPresentations.presentationAtom(props.environmentId));
   const prepared = useAtomValue(
@@ -66,7 +69,6 @@ function KodeConnectSectionContent(props: { readonly environmentId: EnvironmentI
   const statusResult = useAtomValue(statusAtom);
   const refreshStatus = useAtomRefresh(statusAtom);
   const hostState = AsyncResult.getOrElse(statusResult, () => null);
-  const checkedAt = statusResult._tag === "Success" ? statusResult.timestamp : null;
   const instances = useAtomValue(connectManagement.instances);
   const canConfigure = useEnvironmentScope(props.environmentId, AuthRelayConfigureScope);
   const canWrite = useEnvironmentScope(props.environmentId, AuthRelayWriteScope);
@@ -74,17 +76,9 @@ function KodeConnectSectionContent(props: { readonly environmentId: EnvironmentI
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (presentation === null) return null;
-  const access = presentKodeConnectHostAccess(
-    {
-      entry: presentation.entry,
-      prepared,
-      connection: presentation.connection,
-      hostState,
-      checkedAt,
-    },
-    m,
-  );
-  if (!access.connect.shared) return null;
+  const link = hostState?.link;
+  if (!link || link.state !== "active") return null;
+  const tunnel = presentKodeConnectTunnelStatus(link, hostState?.tunnelStatus, m);
   const recovery = presentKodeConnectTunnelCaRecovery({
     hostState,
     entry: presentation.entry,
@@ -130,27 +124,32 @@ function KodeConnectSectionContent(props: { readonly environmentId: EnvironmentI
     }
     refreshStatus();
   };
+  const serviceHost = link.binding.serviceId.replace(/^https:\/\//u, "");
+  const statusLabel = tunnel?.label ?? m(msg("Linked"));
+  const subtitle = `${link.binding.owner.subject} · ${statusLabel}`;
+  const iconColor = tunnel?.tone === "error" ? theme.danger : theme.muted;
+  const guidance = actionable
+    ? m(msg("The relay tunnel certificate is not trusted. Refresh it without unlinking this host."))
+    : (tunnel?.guidance ?? null);
   return (
-    <GroupedSection title={m(msg("Kode Connect"))}>
-      <TextBlock
-        title={access.headline}
-        lines={[
-          `${access.route.label} · ${access.route.status}`,
-          `${access.connect.label} · ${access.connect.status}`,
-          actionable ? undefined : access.connect.guidance,
-          notice,
-        ]}
-      />
-      {actionable ? (
-        <ActionRow
-          icon="arrow.clockwise"
-          title={m(msg("Refresh tunnel certificate"))}
-          busyTitle={m(msg("Refreshing certificate…"))}
-          busy={busy}
-          onPress={() => void refreshCertificate()}
-        />
+    <View layout={{ gap: 8 }}>
+      <GroupedSection title={m(msg("Kode Connect"))}>
+        <GroupedRow icon="cloud" iconColor={iconColor} title={serviceHost} subtitle={subtitle} />
+        {actionable ? (
+          <ActionRow
+            icon="arrow.clockwise"
+            title={m(msg("Refresh tunnel certificate"))}
+            busyTitle={m(msg("Refreshing certificate…"))}
+            busy={busy}
+            onPress={() => void refreshCertificate()}
+          />
+        ) : null}
+      </GroupedSection>
+      {guidance !== null ? (
+        <Note {...(tunnel?.tone === "error" ? { tone: "danger" as const } : {})}>{guidance}</Note>
       ) : null}
-      {error === null ? null : <Note tone="danger">{error}</Note>}
-    </GroupedSection>
+      {notice !== null ? <Note>{notice}</Note> : null}
+      {error !== null ? <Note tone="danger">{error}</Note> : null}
+    </View>
   );
 }

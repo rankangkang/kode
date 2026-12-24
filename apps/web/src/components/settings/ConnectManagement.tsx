@@ -686,11 +686,6 @@ function ConnectInstanceRow({
             <T>Sign in</T>
           </Button>
         ) : null}
-        {shareHost && !instance.loginPending && !emptyDirectory ? (
-          <Button size="xs" variant="outline" render={<Link to="/settings/access" />}>
-            <T>Share host</T>
-          </Button>
-        ) : null}
         <Switch
           size="sm"
           checked={instance.enabled}

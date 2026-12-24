@@ -167,7 +167,7 @@ describe("presentKodeConnectHostAccess", () => {
       checkedAt: 1,
     });
     expect(access.headline).toBe(
-      "Currently connected to this host via SSH; other devices can access it via the configured Kode Connect.",
+      "Currently connected to this host via SSH; other devices cannot access it via Kode Connect until the relay tunnel reconnects.",
     );
     expect(access.route).toMatchObject({
       channel: "ssh",
@@ -203,7 +203,7 @@ describe("presentKodeConnectHostAccess", () => {
       label: "Kode Connect relay",
     });
     expect(access.headline).toBe(
-      "Currently connected to this host via Kode Connect relay; other devices can access it via the configured Kode Connect.",
+      "Currently connected to this host via Kode Connect relay; other devices cannot access it via Kode Connect until the relay tunnel reconnects.",
     );
   });
 

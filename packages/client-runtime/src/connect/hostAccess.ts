@@ -344,13 +344,17 @@ export function presentKodeConnectHostAccess(
           ? resolve(
               msg`Currently connected to this host via ${{ route: route.label }}; this host is shared through Kode Connect only on this device.`,
             )
-          : connect.shared
+          : connect.shared && connect.tone === "error"
             ? resolve(
-                msg`Currently connected to this host via ${{ route: route.label }}; other devices can access it via the configured Kode Connect.`,
+                msg`Currently connected to this host via ${{ route: route.label }}; other devices cannot access it via Kode Connect until the relay tunnel reconnects.`,
               )
-            : resolve(
-                msg`Currently connected to this host via ${{ route: route.label }}; other devices cannot access it via Kode Connect yet.`,
-              ),
+            : connect.shared
+              ? resolve(
+                  msg`Currently connected to this host via ${{ route: route.label }}; other devices can access it via the configured Kode Connect.`,
+                )
+              : resolve(
+                  msg`Currently connected to this host via ${{ route: route.label }}; other devices cannot access it via Kode Connect yet.`,
+                ),
       route: routeSummary,
       connect,
     };

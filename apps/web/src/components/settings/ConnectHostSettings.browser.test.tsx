@@ -313,7 +313,7 @@ vi.mock(import("../../cloud/kodeConnectAuth"), async (original) => ({
     Promise.resolve(command(input))) as never,
 }));
 
-import { ConnectHostAccessSummary, ConnectHostSettings } from "./ConnectHostSettings";
+import { ConnectHostSettings } from "./ConnectHostSettings";
 import { toastManager } from "../ui/toast";
 
 function prepareHostTest(
@@ -580,23 +580,20 @@ it("shows the bound card title with its transport", async () => {
     .toBeVisible();
 });
 
-it("shows the actual SSH route separately from the relay tunnel status", async () => {
+it("shows relay tunnel status and refreshes the certificate inline on the Connect row", async () => {
   prepareHostTest({ route: "ssh" });
   const toast = vi.spyOn(toastManager, "add");
   using _toast = { [Symbol.dispose]: () => toast.mockRestore() };
   const linkedId = EnvironmentId.make("linked-host");
-  await using _screen = await render(<ConnectHostAccessSummary environmentId={linkedId} />);
-  await expect
-    .element(
-      page.getByRole("heading", {
-        name: "Currently connected to this host via SSH; other devices can access it via the configured Kode Connect.",
-      }),
-    )
-    .toBeVisible();
-  await expect.element(page.getByText("SSH · Connected", { exact: true })).toBeVisible();
-  await expect
-    .element(page.getByText("Relay tunnel · Disconnected", { exact: true }))
-    .toBeVisible();
+  await using _screen = await render(
+    <ConnectHostSettings
+      environmentId={linkedId}
+      label="Devbox"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />,
+  );
+  await expect.element(page.getByText("Disconnected", { exact: true })).toBeVisible();
+  expect(page.getByText("Linked", { exact: true }).query()).toBeNull();
   const refresh = page.getByRole("button", { name: "Refresh tunnel certificate" });
   await expect.element(refresh).toBeVisible();
   expect(page.getByText(/kode connect refresh-tunnel-ca-v1/u).query()).toBeNull();
@@ -619,15 +616,24 @@ it("shows the actual SSH route separately from the relay tunnel status", async (
       }),
     ),
   );
+  expect(page.getByText("SELF_SIGNED_CERT_IN_CHAIN").query()).toBeNull();
+  await userEvent.click(page.getByRole("button", { name: "More actions for Devbox" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Service details" }));
+  await userEvent.click(page.getByText("Technical details"));
   await expect.element(page.getByText("SELF_SIGNED_CERT_IN_CHAIN")).toBeVisible();
-  await expect.element(page.getByText(/Checked /)).toBeVisible();
 });
 
 it("refreshes the tunnel certificate over SSH when the current session cannot configure the host", async () => {
   prepareHostTest({ administrative: false, route: "ssh" });
   using _bridge = stubGlobal("desktopBridge", {});
   const linkedId = EnvironmentId.make("linked-host");
-  await using _screen = await render(<ConnectHostAccessSummary environmentId={linkedId} />);
+  await using _screen = await render(
+    <ConnectHostSettings
+      environmentId={linkedId}
+      label="Devbox"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />,
+  );
   await userEvent.click(page.getByRole("button", { name: "Refresh tunnel certificate" }));
   expect(commands.refreshTunnelCaWithSsh).toHaveBeenCalledWith({
     environmentId: linkedId,
@@ -648,23 +654,43 @@ it("offers only CLI recovery without a matching signed-in service or independent
   const linkedId = EnvironmentId.make("linked-host");
   instances.splice(0);
   {
-    await using _screen = await render(<ConnectHostAccessSummary environmentId={linkedId} />);
-    await expect.element(page.getByText(/kode connect refresh-tunnel-ca-v1/u)).toBeVisible();
+    await using _screen = await render(
+      <ConnectHostSettings
+        environmentId={linkedId}
+        label="Devbox"
+        config={{ settings: DEFAULT_SERVER_SETTINGS }}
+      />,
+    );
+    await expect
+      .element(page.getByText("kode connect refresh-tunnel-ca-v1", { exact: true }))
+      .toBeVisible();
     expect(page.getByRole("button", { name: "Refresh tunnel certificate" }).query()).toBeNull();
   }
   instances.push(...fixtures());
   permission.route = "relay";
-  await using _screen = await render(<ConnectHostAccessSummary environmentId={linkedId} />);
-  await expect.element(page.getByText(/kode connect refresh-tunnel-ca-v1/u)).toBeVisible();
+  await using _screen = await render(
+    <ConnectHostSettings
+      environmentId={linkedId}
+      label="Devbox"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />,
+  );
+  await expect
+    .element(page.getByText("kode connect refresh-tunnel-ca-v1", { exact: true }))
+    .toBeVisible();
   expect(page.getByRole("button", { name: "Refresh tunnel certificate" }).query()).toBeNull();
 });
 
 it("shows unknown tunnel status when an older host omits it", async () => {
   prepareHostTest({ route: "ssh" });
   await using _screen = await render(
-    <ConnectHostAccessSummary environmentId={EnvironmentId.make("older-linked-host")} />,
+    <ConnectHostSettings
+      environmentId={EnvironmentId.make("older-linked-host")}
+      label="Older"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />,
   );
-  await expect.element(page.getByText("Relay tunnel · Unknown", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Unknown", { exact: true })).toBeVisible();
   await expect
     .element(page.getByText("Update Kode on this host to report the tunnel status."))
     .toBeVisible();
@@ -674,23 +700,12 @@ it("shows unknown tunnel status when an older host omits it", async () => {
 it("does not call a direct binding a tunnel", async () => {
   prepareHostTest({ route: "ssh" });
   await using _screen = await render(
-    <ConnectHostAccessSummary environmentId={EnvironmentId.make("direct-linked-host")} />,
+    <ConnectHostSettings
+      environmentId={EnvironmentId.make("direct-linked-host")}
+      label="Direct"
+      config={{ settings: DEFAULT_SERVER_SETTINGS }}
+    />,
   );
-  await expect.element(page.getByText("Direct · Linked", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Linked", { exact: true })).toBeVisible();
   expect(page.getByText(/tunnel/iu).query()).toBeNull();
-});
-
-it("uses the live prepared route instead of an SSH profile that is merely configured", async () => {
-  prepareHostTest({ route: "ssh-profile-direct" });
-  await using _screen = await render(
-    <ConnectHostAccessSummary environmentId={EnvironmentId.make("linked-host")} />,
-  );
-  await expect.element(page.getByText("Direct · Connected", { exact: true })).toBeVisible();
-  await expect
-    .element(
-      page.getByRole("heading", {
-        name: "Currently connected to this host via Direct; other devices can access it via the configured Kode Connect.",
-      }),
-    )
-    .toBeVisible();
 });

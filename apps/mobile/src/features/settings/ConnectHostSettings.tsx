@@ -2,14 +2,13 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { kodeConnectModeLabel } from "@t3tools/client-runtime/connection";
 import {
   matchesKodeConnectServiceBinding,
-  presentKodeConnectHostAccess,
   presentKodeConnectTunnelCaRecovery,
-  type KodeConnectHostAccessPresentation,
+  presentKodeConnectTunnelStatus,
+  type KodeConnectTunnelTone,
 } from "@t3tools/client-runtime/connect";
 import {
   AuthRelayConfigureScope,
   AuthAccessWriteScope,
-  AuthRelayReadScope,
   isManagedSettingPath,
   type ServerConfig,
   AuthRelayWriteScope,
@@ -87,7 +86,7 @@ function connectHostErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-function toneClassName(tone: KodeConnectHostAccessPresentation["connect"]["tone"]): string {
+function toneClassName(tone: KodeConnectTunnelTone): string {
   switch (tone) {
     case "error":
       return "text-danger-foreground";
@@ -128,155 +127,6 @@ function TechnicalDetailsDisclosure({ children }: { readonly children: ReactNode
   );
 }
 
-function latestCheckedAt(access: KodeConnectHostAccessPresentation): number | null {
-  const values = [access.route.checkedAt, access.connect.checkedAt].filter(
-    (value): value is number => value !== null,
-  );
-  return values.length === 0 ? null : Math.max(...values);
-}
-
-export function ConnectHostAccessSummary({
-  environmentId,
-}: {
-  readonly environmentId: EnvironmentId;
-}) {
-  const canRead = useEnvironmentScope(environmentId, AuthRelayReadScope);
-  const { presentation } = useEnvironmentPresentation(environmentId);
-  if (
-    !canRead ||
-    presentation?.connection.phase !== "connected" ||
-    !presentation.entry.enabled ||
-    presentation.serverConfig?.environment.capabilities.kodeConnectV1Host !== true
-  )
-    return null;
-  return <ConnectHostAccessSummaryContent environmentId={environmentId} />;
-}
-
-function ConnectHostAccessSummaryContent({
-  environmentId,
-}: {
-  readonly environmentId: EnvironmentId;
-}) {
-  const gt = useGT();
-  const resolveMessage = useMessages();
-  const atom = connectHost.status({ environmentId, input: undefined });
-  const status = useAtomValue(atom);
-  const refresh = useAtomRefresh(atom);
-  const state = AsyncResult.getOrElse(status, () => null);
-  const checkedAt = status._tag === "Success" ? status.timestamp : null;
-  const { presentation } = useEnvironmentPresentation(environmentId);
-  const prepared = usePreparedConnection(environmentId);
-  const instances = useAtomValue(connectManagement.instances);
-  const canConfigure = useEnvironmentScope(environmentId, AuthRelayConfigureScope);
-  const canWrite = useEnvironmentScope(environmentId, AuthRelayWriteScope);
-  const [busy, setBusy] = useState(false);
-  const access = presentKodeConnectHostAccess(
-    {
-      entry: presentation?.entry ?? null,
-      prepared,
-      connection: presentation?.connection ?? null,
-      hostState: state,
-      checkedAt,
-    },
-    resolveMessage,
-  );
-  const recovery = presentKodeConnectTunnelCaRecovery({
-    hostState: state,
-    entry: presentation?.entry ?? null,
-    prepared,
-    connection: presentation?.connection ?? null,
-    instances,
-    canConfigure,
-    canWrite,
-    canElevate: false,
-  });
-  const actionable = recovery?.action === "available";
-  const guidance = actionable ? null : access.connect.guidance;
-  const lastChecked = latestCheckedAt(access);
-  const checkedLabel = lastChecked === null ? null : new Date(lastChecked).toLocaleString();
-  const connectLabel =
-    access.connect.label === access.connect.status
-      ? access.connect.label
-      : `${access.connect.label} · ${access.connect.status}`;
-  const refreshCertificate = async () => {
-    if (
-      busy ||
-      recovery?.action !== "available" ||
-      recovery.instanceId === null ||
-      recovery.generation === null
-    )
-      return;
-    setBusy(true);
-    try {
-      await runConnectCommand(connectHost.refreshTunnelCa, {
-        environmentId,
-        input: {
-          instanceId: recovery.instanceId,
-          generation: recovery.generation,
-          bindingId: recovery.bindingId,
-          hostKeyId: recovery.hostKeyId,
-        },
-      });
-      Alert.alert(
-        gt`Tunnel certificate refreshed`,
-        gt`The host binding was kept. The relay tunnel will reconnect with the new certificate.`,
-      );
-    } catch (error) {
-      Alert.alert(
-        gt`Tunnel certificate refresh failed`,
-        connectHostErrorMessage(error, gt`Refresh status and try again.`),
-      );
-    }
-    setBusy(false);
-    refresh();
-  };
-  return (
-    <SettingsSection>
-      <View className="gap-2 px-4 py-3">
-        <Text className="text-sm text-foreground">{access.headline}</Text>
-        <View className="flex-row flex-wrap items-center gap-x-4 gap-y-1">
-          <View className="flex-row items-center gap-1.5">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {gt`Current route`}
-            </Text>
-            <Text textRole="footnote" className={toneClassName(access.route.tone)}>
-              {access.route.label} · {access.route.status}
-            </Text>
-          </View>
-          <View className="flex-row items-center gap-1.5">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {gt`Kode Connect`}
-            </Text>
-            <Text textRole="footnote" className={toneClassName(access.connect.tone)}>
-              {connectLabel}
-            </Text>
-          </View>
-        </View>
-        {guidance ? (
-          <Text textRole="footnote" className={toneClassName(access.connect.tone)}>
-            {guidance}
-          </Text>
-        ) : null}
-        {actionable ? (
-          <Button
-            label={busy ? gt`Refreshing certificate…` : gt`Refresh tunnel certificate`}
-            loading={busy}
-            disabled={busy}
-            onPress={() => void refreshCertificate()}
-          />
-        ) : null}
-        {access.connect.errorCode || checkedLabel ? (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {[access.connect.errorCode, checkedLabel ? gt`Checked ${{ when: checkedLabel }}` : null]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-        ) : null}
-      </View>
-    </SettingsSection>
-  );
-}
-
 export function ConnectHostSettings({
   environmentId,
   label,
@@ -293,7 +143,8 @@ export function ConnectHostSettings({
   const status = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
   const state = AsyncResult.getOrElse(status, () => null);
-  const signedIn = useAtomValue(connectManagement.instances).filter(
+  const allInstances = useAtomValue(connectManagement.instances);
+  const signedIn = allInstances.filter(
     (instance) =>
       instance.providerId === "kode-connect" &&
       instance.enabled &&
@@ -304,6 +155,8 @@ export function ConnectHostSettings({
   const canWrite = useEnvironmentScope(environmentId, AuthRelayWriteScope);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const canConfigure = useEnvironmentScope(environmentId, AuthRelayConfigureScope);
+  const { presentation } = useEnvironmentPresentation(environmentId);
+  const prepared = usePreparedConnection(environmentId);
   const [instanceId, setInstanceId] = useState("");
   const [endpoint, setEndpoint] = useState("");
   const [reviewed, setReviewed] = useState<string | null>(null);
@@ -428,6 +281,55 @@ export function ConnectHostSettings({
     />
   );
   const linkedBinding = link && link.state !== "revoked" ? link.binding : undefined;
+  const tunnel = presentKodeConnectTunnelStatus(link, state?.tunnelStatus, resolveMessage);
+  const tunnelRecovery = presentKodeConnectTunnelCaRecovery({
+    hostState: state,
+    entry: presentation?.entry ?? null,
+    prepared,
+    connection: presentation?.connection ?? null,
+    instances: allInstances,
+    canConfigure,
+    canWrite,
+    canElevate: false,
+  });
+  const canRefreshTunnelCa = tunnelRecovery?.action === "available";
+  const showTunnelNotice = tunnel !== null && (canRefreshTunnelCa || tunnel.guidance !== null);
+  const checkedAtLabel =
+    tunnel?.checkedAt && Number.isFinite(Date.parse(tunnel.checkedAt))
+      ? new Date(Date.parse(tunnel.checkedAt)).toLocaleString()
+      : null;
+  const refreshCertificate = async () => {
+    if (
+      busy ||
+      tunnelRecovery?.action !== "available" ||
+      tunnelRecovery.instanceId === null ||
+      tunnelRecovery.generation === null
+    )
+      return;
+    setBusy(true);
+    try {
+      await runConnectCommand(connectHost.refreshTunnelCa, {
+        environmentId,
+        input: {
+          instanceId: tunnelRecovery.instanceId,
+          generation: tunnelRecovery.generation,
+          bindingId: tunnelRecovery.bindingId,
+          hostKeyId: tunnelRecovery.hostKeyId,
+        },
+      });
+      Alert.alert(
+        gt`Tunnel certificate refreshed`,
+        gt`The host binding was kept. The relay tunnel will reconnect with the new certificate.`,
+      );
+    } catch (error) {
+      Alert.alert(
+        gt`Tunnel certificate refresh failed`,
+        connectHostErrorMessage(error, gt`Refresh status and try again.`),
+      );
+    }
+    setBusy(false);
+    refresh();
+  };
   const shareTitle = resolveMessage(msg("Share via Kode Connect"));
   const title =
     linkedBinding === undefined
@@ -456,7 +358,7 @@ export function ConnectHostSettings({
               label={linkedService?.name ?? link.binding.serviceId.replace(/^https:\/\//, "")}
               description={
                 link.state === "active"
-                  ? gt`Linked`
+                  ? (tunnel?.label ?? gt`Linked`)
                   : link.state === "pending"
                     ? gt`Pending`
                     : gt`Revoked`
@@ -470,6 +372,24 @@ export function ConnectHostSettings({
                 />
               }
             />
+            {showTunnelNotice ? (
+              <View className="gap-2.5 border-t border-border-subtle px-4 py-3">
+                <Text textRole="footnote" className={toneClassName(tunnel.tone)}>
+                  {canRefreshTunnelCa
+                    ? gt`The relay tunnel certificate is not trusted. Refresh it without unlinking this host.`
+                    : tunnel.guidance}
+                </Text>
+                {canRefreshTunnelCa ? (
+                  <Button
+                    tone="secondary"
+                    label={busy ? gt`Refreshing certificate…` : gt`Refresh tunnel certificate`}
+                    loading={busy}
+                    disabled={busy}
+                    onPress={() => void refreshCertificate()}
+                  />
+                ) : null}
+              </View>
+            ) : null}
             <ListRowLayout
               icon="person.crop.circle"
               label={gt`Account`}
@@ -497,12 +417,16 @@ export function ConnectHostSettings({
               <View className="border-t border-border-subtle">
                 <ConnectDetailField label={gt`Service address`} value={link.binding.serviceId} />
                 <ConnectDetailField label={gt`Issuer`} value={link.binding.owner.issuer} />
-                <TechnicalDetailsDisclosure>
-                  <ConnectDetailField
-                    label={gt`Endpoint URL`}
-                    value={link.binding.endpoint.httpBaseUrl}
-                  />
-                </TechnicalDetailsDisclosure>
+                <ConnectDetailField
+                  label={gt`Endpoint URL`}
+                  value={link.binding.endpoint.httpBaseUrl}
+                />
+                {tunnel?.errorCode ? (
+                  <ConnectDetailField label={gt`Tunnel error`} value={tunnel.errorCode} />
+                ) : null}
+                {checkedAtLabel ? (
+                  <ConnectDetailField label={gt`Last checked`} value={checkedAtLabel} />
+                ) : null}
               </View>
             ) : null}
             {canWrite ? (

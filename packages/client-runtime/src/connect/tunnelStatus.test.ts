@@ -94,10 +94,12 @@ describe("presentKodeConnectTunnelStatus", () => {
           state: "disconnected",
           errorCode,
           checkedAt,
-        })?.guidance,
-      ).toBe(
-        "Run `kode connect refresh-tunnel-ca-v1` on the host to refresh its tunnel certificate.",
-      );
+        }),
+      ).toMatchObject({
+        guidance:
+          "Run kode connect refresh-tunnel-ca-v1 on the host to refresh its tunnel certificate.",
+        cliCommand: "kode connect refresh-tunnel-ca-v1",
+      });
     }
   });
 

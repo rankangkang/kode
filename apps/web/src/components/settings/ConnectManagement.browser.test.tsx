@@ -554,7 +554,7 @@ it("renders local and separately saved hosts without offering to replace their c
     .toHaveLength(2);
 });
 
-it("offers Share host for services that can bind hosts, including the empty directory", async () => {
+it("offers Share host in the empty directory for services that can bind hosts", async () => {
   vi.clearAllMocks();
   const service = matchedServiceFixture({
     environments: [fixtures()[0]!.environments[0]!],
@@ -565,9 +565,7 @@ it("offers Share host for services that can bind hosts, including the empty dire
       <ConnectManagement />
     </AppAtomRegistryProvider>,
   );
-  let share = page.getByRole("link", { name: "Share host" });
-  await expect.element(share).toHaveAttribute("href", "/settings/access");
-  await expect.element(share).toHaveLength(1);
+  expect(page.getByRole("link", { name: "Share host" }).query()).toBeNull();
   await act(() =>
     appAtomRegistry.set(
       connectManagement.instances as Atom.Writable<ReadonlyArray<ConnectInstanceView>>,
@@ -575,7 +573,8 @@ it("offers Share host for services that can bind hosts, including the empty dire
     ),
   );
   await expect.element(page.getByText(/No shared hosts yet\./u)).toBeVisible();
-  share = page.getByRole("link", { name: "Share host" });
+  const share = page.getByRole("link", { name: "Share host" });
+  await expect.element(share).toHaveAttribute("href", "/settings/access");
   await expect.element(share).toHaveLength(1);
 });
 
