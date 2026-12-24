@@ -116,6 +116,12 @@ const connectScheme =
   (APP_VARIANT === "development" ? "-dev" : APP_VARIANT === "preview" ? "-preview" : "");
 const hostedAppHost = repoEnv.KODE_HOSTED_APP_HOST?.trim();
 const authHost = repoEnv.KODE_AUTH_HOST?.trim();
+const associatedDomains = isIosPersonalTeamBuild
+  ? []
+  : [
+      ...(authHost ? [`applinks:${authHost}`, `webcredentials:${authHost}`] : []),
+      ...(hostedAppHost ? [`applinks:${hostedAppHost}`] : []),
+    ];
 const easProjectId = repoEnv.KODE_EAS_PROJECT_ID?.trim() || undefined;
 // expo-observe's Android module requires `extra.eas.projectId` at startup even while dispatching
 // is disabled; without an EAS project this sentinel keeps it inert unless a relay is configured.
@@ -269,10 +275,7 @@ const config: ExpoConfig = {
     bundleIdentifier: iosBundleIdentifier,
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     ...(repoEnv.KODE_IOS_TEAM_ID ? { appleTeamId: repoEnv.KODE_IOS_TEAM_ID } : {}),
-    associatedDomains: [
-      ...(authHost ? [`applinks:${authHost}`, `webcredentials:${authHost}`] : []),
-      ...(hostedAppHost ? [`applinks:${hostedAppHost}`] : []),
-    ],
+    ...(associatedDomains.length > 0 ? { associatedDomains } : {}),
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
     },
@@ -395,6 +398,7 @@ const config: ExpoConfig = {
         icon: variant.assets.androidNotificationIcon,
         color: variant.assets.androidNotificationColor,
         mode: APP_VARIANT === "development" ? "development" : "production",
+        enableRemoteNotifications: !isIosPersonalTeamBuild,
       },
     ],
     // Gate Clerk here: withoutIosPersonalTeamCapabilities runs too early to strip its entitlement.

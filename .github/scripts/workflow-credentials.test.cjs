@@ -111,8 +111,9 @@ test("Kode Stable publication requires CI on the same commit and gives CI no rel
   const { verify_ci, collect } = jobs("workflows/kode-release.yml");
   assert.match(verify_ci, /uses: \.\/\.github\/workflows\/ci.yml/);
   assert.doesNotMatch(verify_ci, /secrets:|contents: write/);
-  assert.match(collect, /needs: \[changes, bundle, desktop, android, verify_ci\]/);
+  assert.match(collect, /needs: \[changes, bundle, desktop, android, ios, verify_ci\]/);
   assert.match(collect, /needs\.android\.result == 'success'/);
+  assert.match(collect, /needs\.ios\.result == 'success'/);
   assert.match(collect, /needs\.verify_ci\.result == 'success'/);
   assert.match(collect, /!cancelled\(\)/);
   const ci = read("workflows/ci.yml");
@@ -124,6 +125,24 @@ test("Kode Android APK builds with read-only repository permissions", () => {
   const { android } = jobs("workflows/kode-release.yml");
   assert.match(android, /permissions:\n {6}actions: read\n {6}contents: read/);
   assert.doesNotMatch(android, /contents: write/);
+});
+
+test("Kode iOS unsigned IPA builds with read-only repository permissions", () => {
+  const { ios, collect } = jobs("workflows/kode-release.yml");
+  assert.match(ios, /^ {4}runs-on: xcode-27$/m);
+  assert.match(ios, /permissions:\n {6}actions: read\n {6}contents: read/);
+  assert.doesNotMatch(ios, /contents: write|secrets\./);
+  assert.match(ios, /T3CODE_IOS_PERSONAL_TEAM=1/);
+  assert.match(ios, /CODE_SIGNING_ALLOWED=NO/);
+  assert.match(ios, /name: kode-ios-unsigned-ipa/);
+  assert.match(collect, /name: kode-ios-unsigned-ipa/);
+  assert.match(collect, /Kode-\$VERSION-ios-unsigned\.ipa/);
+});
+
+test("Kode Nightly retry covers unassigned hosted macOS desktop and iOS jobs", () => {
+  const { retry } = jobs("workflows/kode-nightly-retry.yml");
+  assert.match(retry, /job\.labels\.includes\('macos-26'\)/);
+  assert.match(retry, /job\.labels\.includes\('xcode-27'\) && job\.name === 'ios'/);
 });
 
 test("Kode version writeback preserves concurrent main changes, upstream identity, and newer versions", async () => {

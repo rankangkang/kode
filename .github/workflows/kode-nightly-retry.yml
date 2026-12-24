@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Retry only unassigned macOS builds
+      - name: Retry only unassigned macOS and iOS builds
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
@@ -38,8 +38,11 @@ jobs:
             // GitHub marks an unassigned runner as cancelled, just like a manual cancellation.
             // The retry endpoint reruns every failed job, so require positive evidence for each.
             for (const job of failed) {
+              const isDesktopMac =
+                job.labels.includes('macos-26') && / \/ Build macOS (arm64|x64)$/.test(job.name);
+              const isIos = job.labels.includes('xcode-27') && job.name === 'ios';
               if (job.conclusion !== 'cancelled' || job.runner_id || job.steps?.length ||
-                  !job.labels.includes('macos-26') || !/ \/ Build macOS (arm64|x64)$/.test(job.name)) {
+                  !(isDesktopMac || isIos)) {
                 return core.info(`Skipping retry because of ${job.name}: ${job.conclusion}`);
               }
               const { data } = await checks.listAnnotations({
@@ -51,7 +54,7 @@ jobs:
             }
 
             const minutes = [2, 5, 10][run.run_attempt - 1];
-            core.info(`Retrying ${failed.length} macOS job(s) in ${minutes} minutes`);
+            core.info(`Retrying ${failed.length} macOS/iOS job(s) in ${minutes} minutes`);
             await new Promise(resolve => setTimeout(resolve, minutes * 60_000));
 
             const { data: current } = await actions.getWorkflowRun(target);

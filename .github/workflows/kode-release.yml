@@ -350,6 +350,105 @@ jobs:
           path: ${{ runner.temp }}/kode-android/Kode-*-android.apk
           if-no-files-found: error
 
+  ios:
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.changes.outputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile...
+      - name: Build unsigned re-signable iOS IPA
+        shell: bash
+        env:
+          VERSION: ${{ needs.bundle.outputs.version }}
+        run: |
+          set -euo pipefail
+          ios_version="${VERSION%%-*}"
+          bundle_id="com.cmkk.kode.unsigned"
+          build_number="$GITHUB_RUN_NUMBER"
+          derived="$RUNNER_TEMP/kode-ios-derived"
+          staging="$RUNNER_TEMP/kode-ios-ipa"
+          output="$RUNNER_TEMP/kode-ios/Kode-$VERSION-ios-unsigned.ipa"
+
+          cd apps/mobile
+          export APP_VARIANT=production
+          export T3CODE_IOS_PERSONAL_TEAM=1
+          export T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID="$bundle_id"
+          export T3CODE_MOBILE_VERSION="$ios_version"
+          export EXPO_NO_GIT_STATUS=1
+          export CI=1
+          export NODE_OPTIONS=--max-old-space-size=8192
+
+          vp exec expo prebuild --clean --platform ios --no-install
+          command -v pod >/dev/null || { echo "::error::CocoaPods is required on the iOS runner" >&2; exit 1; }
+          pod install --project-directory=ios
+          plutil -replace CFBundleVersion -string "$build_number" ios/Kode/Info.plist
+
+          entitlements_json="$(plutil -convert json -o - ios/Kode/Kode.entitlements)"
+          jq -e --arg group '$(AppIdentifierPrefix)'"$bundle_id" '
+            .["keychain-access-groups"] == [$group] and
+            (has("aps-environment") | not) and
+            (has("com.apple.developer.applesignin") | not) and
+            (has("com.apple.security.application-groups") | not) and
+            (has("com.apple.developer.associated-domains") | not)
+          ' <<<"$entitlements_json" >/dev/null
+
+          xcodebuild build \
+            -workspace ios/Kode.xcworkspace \
+            -scheme Kode \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER=""
+
+          app="$derived/Build/Products/Release-iphoneos/Kode.app"
+          info="$app/Info.plist"
+          [[ -d "$app" && -f "$info" ]] || { echo "::error::xcodebuild did not produce $app" >&2; exit 1; }
+          [[ -z "$(find "$app" -name '*.appex' -print -quit)" ]] || { echo "::error::Personal Team app contains an app extension" >&2; exit 1; }
+          [[ ! -e "$app/_CodeSignature" && ! -e "$app/embedded.mobileprovision" ]] || {
+            echo "::error::Unsigned app contains a signature or provisioning profile" >&2
+            exit 1
+          }
+          if codesign -dv "$app" >/dev/null 2>&1; then
+            echo "::error::Kode.app must not be signed" >&2
+            exit 1
+          fi
+          [[ "$(plutil -extract CFBundleIdentifier raw "$info")" == "$bundle_id" ]]
+          [[ "$(plutil -extract CFBundleShortVersionString raw "$info")" == "$ios_version" ]]
+          [[ "$(plutil -extract CFBundleVersion raw "$info")" == "$build_number" ]]
+          [[ -s "$app/main.jsbundle" ]]
+          [[ "$(lipo -archs "$app/Kode")" == arm64 ]]
+
+          rm -rf "$staging"
+          rm -f "$output"
+          mkdir -p "$staging/Payload" "$(dirname "$output")"
+          cp -R "$app" "$staging/Payload/"
+          (cd "$staging" && zip -qry "$output" Payload)
+          unzip -tq "$output" >/dev/null
+          unzip -Z1 "$output" | grep -Fx 'Payload/Kode.app/Info.plist' >/dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kode-ios-unsigned-ipa
+          path: ${{ runner.temp }}/kode-ios/Kode-*-ios-unsigned.ipa
+          if-no-files-found: error
+
   verify_ci:
     needs: bundle
     if: needs.bundle.outputs.publish == 'true' && needs.bundle.outputs.release_channel == 'stable'
@@ -360,8 +459,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   collect:
-    needs: [changes, bundle, desktop, android, verify_ci]
-    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.desktop.result == 'success' && needs.android.result == 'success' && (needs.bundle.outputs.release_channel != 'stable' || needs.bundle.outputs.publish != 'true' || needs.verify_ci.result == 'success') }}
+    needs: [changes, bundle, desktop, android, ios, verify_ci]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.desktop.result == 'success' && needs.android.result == 'success' && needs.ios.result == 'success' && (needs.bundle.outputs.release_channel != 'stable' || needs.bundle.outputs.publish != 'true' || needs.verify_ci.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -396,6 +495,10 @@ jobs:
         with:
           name: kode-android-apk
           path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kode-ios-unsigned-ipa
+          path: release
       - name: Assemble the complete release
         shell: bash
         env:
@@ -412,6 +515,11 @@ jobs:
           done
           (cd release && sha256sum "${archives[@]}" > SHA256SUMS)
           [[ -s "release/Kode-$VERSION-android.apk" ]] || { echo "Missing Kode-$VERSION-android.apk" >&2; exit 1; }
+          ipa="release/Kode-$VERSION-ios-unsigned.ipa"
+          [[ -s "$ipa" ]] || { echo "Missing Kode-$VERSION-ios-unsigned.ipa" >&2; exit 1; }
+          unzip -tq "$ipa" >/dev/null
+          unzip -Z1 "$ipa" | grep -Fx 'Payload/Kode.app/Info.plist' >/dev/null ||
+            { echo "Invalid iOS IPA payload" >&2; exit 1; }
           tar -xzOf release/kode.tgz package/package.json > release/kode-release.json
           jq -e --arg version "$VERSION" '.name == "@rankangkang/kode" and .version == $version and (.t3code.databaseMigration | type == "number" and . >= 0 and floor == .)' release/kode-release.json >/dev/null
           for directory in desktop-output/desktop-*; do

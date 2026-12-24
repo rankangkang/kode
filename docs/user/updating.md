@@ -50,6 +50,7 @@ Turn on **Automatically update provider CLIs** in **Settings → Providers → A
 
 - Update connected environments and providers from **Settings → Environments** on mobile.
 - Update the mobile app via the App Store or Google Play (background over-the-air updates apply on next app switch and preserve drafts/queued messages).
+- To update an unsigned iOS build, download `Kode-<version>-ios-unsigned.ipa` from the matching Kode release and re-sign it with the same Apple ID and bundle identifier to update in place.
 
 ## Troubleshooting
 

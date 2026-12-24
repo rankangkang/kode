@@ -63,6 +63,12 @@ Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude
 - Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
+### Re-signable iOS builds
+
+Kode releases include an unsigned iOS IPA named `Kode-<version>-ios-unsigned.ipa`. It has no Apple signature or provisioning profile, so it cannot be installed as downloaded. Re-sign it with your own Apple ID and a bundle identifier unique to that account using a sideloading tool, then install it on your iPhone or iPad. Free Apple ID signatures expire after seven days.
+
+Personal Team builds omit Widgets, the iOS share extension, App Groups, push notifications, native Sign in with Apple, and Associated Domains.
+
 ## Providers
 
 Open **Settings → Providers** (web or desktop), select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**.
