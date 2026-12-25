@@ -1,8 +1,5 @@
 import { useAuth } from "@clerk/react";
-import { useAtomValue } from "@effect/atom-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { deriveConnectRecoveryState } from "@t3tools/client-runtime/state/connect";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, CloudIcon } from "lucide-react";
@@ -31,6 +28,9 @@ import { SidebarInset } from "./ui/sidebar";
 import { Spinner } from "./ui/spinner";
 import { toastManager } from "./ui/toast";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
+import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { deriveConnectRecoveryState } from "@t3tools/client-runtime/state/connect";
 
 /** Home screen for the hosted app before any computer is added. */
 export function HostedEmptyState() {

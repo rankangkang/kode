@@ -1,5 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EditorOpenRequest, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorOpenRequest } from "@t3tools/contracts/editorWorkspace";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { readProject, readThreadShell } from "~/state/entities";
 import { rightPanelHostRef, useRightPanelStore } from "~/rightPanelStore";

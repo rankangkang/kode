@@ -1,4 +1,5 @@
-import { connectDeviceVerificationCode, EnvironmentId } from "@t3tools/contracts";
+import { connectDeviceVerificationCode } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   matchesKodeConnectBaseUrl,
   type KodeConnectBinding,

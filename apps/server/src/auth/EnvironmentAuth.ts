@@ -1,11 +1,12 @@
 import {
-  isManagedSettingPath,
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
+  authScopeResponse,
+  mcpClientScopes,
   type AuthAccessTokenResult,
   type AuthBrowserSessionResult,
   type AuthClientMetadata,
@@ -15,25 +16,22 @@ import {
   type AuthEnvironmentScope,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
-  type AuthSessionId,
   type AuthSessionState,
-  authScopeResponse,
   type ServerAuthDescriptor,
   type ServerAuthSessionMethod,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-  DpopFailureReason,
+} from "@t3tools/contracts/auth";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import {
+  type AuthSessionId,
   type DpopFailureReason as DpopFailureReasonType,
+  DpopFailureReason,
+} from "@t3tools/contracts/baseSchemas";
+import {
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
-  mcpClientScopes,
-} from "@t3tools/contracts";
-import {
-  KodeConnectDevicePolicy,
-  type KodeConnectDevicePolicyInput,
-  isKodeConnectBindingSubject,
-  kodeConnectBindingSubject,
-} from "@t3tools/contracts/kode-connect";
+} from "@t3tools/contracts/environmentHttp";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import * as Context from "effect/Context";
@@ -67,6 +65,12 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
+import {
+  KodeConnectDevicePolicy,
+  type KodeConnectDevicePolicyInput,
+  isKodeConnectBindingSubject,
+  kodeConnectBindingSubject,
+} from "@t3tools/contracts/kode-connect";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";

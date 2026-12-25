@@ -13,7 +13,7 @@ import {
   type ReaderQuery,
   type ReaderDocumentInput,
   type ReaderDocument,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/editorWorkspace";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

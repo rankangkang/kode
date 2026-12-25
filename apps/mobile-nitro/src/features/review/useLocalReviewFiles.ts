@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlReviewFileId } from "@t3tools/client-runtime/state/review";
-import type { EnvironmentId, ReviewDiffPreviewSource } from "@t3tools/contracts";
-import { Atom, AsyncResult } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { useMemo, useState } from "react";
 import { useMessages } from "../../i18n/messages.ts";

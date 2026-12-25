@@ -7,7 +7,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import rootPackageJson from "../package.json" with { type: "json" };
 import {
@@ -119,6 +120,9 @@ it.layer(NodeServices.layer)("CLI archive language tools", (it) => {
             path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6"),
             { recursive: true },
           );
+          yield* fs.makeDirectory(path.join(stageDir, "node_modules/@cursor/sdk/dist"), {
+            recursive: true,
+          });
           for (const [file, contents] of files) {
             const destination = path.join(compiler, file);
             yield* fs.makeDirectory(path.dirname(destination), { recursive: true });

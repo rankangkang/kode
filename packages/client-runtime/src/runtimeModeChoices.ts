@@ -2,11 +2,9 @@ import {
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
-} from "@t3tools/contracts";
+import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@t3tools/contracts/server";
 import { msg, mSource as m, type M as MessageResolver } from "gt-i18n";
 
 export const RUNTIME_MODE_CHOICES: ReadonlyArray<{

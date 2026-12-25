@@ -1,14 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useStore } from "zustand";
-import {
-  AuthFilesystemWriteScope,
-  AuthTerminalOperateScope,
-  ReaderQueryKind,
-  type EnvironmentId,
-  type KeybindingShortcut,
-  type ProjectEntry,
-  type ReaderLocation,
-} from "@t3tools/contracts";
+import { AuthFilesystemWriteScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ReaderQueryKind, type ReaderLocation } from "@t3tools/contracts/editorWorkspace";
+import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
+import type { ProjectEntry } from "@t3tools/contracts/project";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Hash from "effect/Hash";
 import * as Schema from "effect/Schema";

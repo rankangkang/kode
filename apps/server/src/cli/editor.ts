@@ -1,16 +1,15 @@
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import {
   AuthOrchestrationOperateScope,
-  EditorOpenRequestError,
   EnvironmentAuthorizationError,
+} from "@t3tools/contracts/auth";
+import { PositiveInt, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EditorOpenRequestError, type EditorOpenInput } from "@t3tools/contracts/editorWorkspace";
+import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
-  PositiveInt,
-  ThreadId,
-  WS_METHODS,
-  WsRpcGroup,
-  type EditorOpenInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
@@ -22,9 +21,13 @@ import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as CliError from "effect/cli/CliError";
-import { RpcClient, RpcSerialization } from "effect/rpc";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";

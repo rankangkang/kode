@@ -1,12 +1,11 @@
-import { FetchHttpClient } from "effect/http";
+import { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ENVIRONMENT_NAME_MAX_LENGTH } from "@t3tools/contracts/environment";
 import {
-  AuthMcpClientAccess,
-  ENVIRONMENT_NAME_MAX_LENGTH,
-  EnvironmentId,
   PeerLinkError,
   peerLinkFailureKind,
   type PeerLinkSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/peerLink";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -41,6 +40,7 @@ import {
   resolveCliAuthConfig,
 } from "./config.ts";
 import { readSettingsObject, resolveSettingsPaths, updateSettingsFile } from "./theme.ts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 /**
  * Links live in this environment's database and secret store, so these

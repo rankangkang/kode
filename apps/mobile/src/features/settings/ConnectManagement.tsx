@@ -14,10 +14,11 @@ import {
   type KodeConnectBinding,
   type KodeConnectHostState,
 } from "@t3tools/contracts/kode-connect";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { Schema } from "effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";

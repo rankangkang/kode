@@ -1,13 +1,9 @@
 import { useRef, useState } from "react";
-import {
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type GitDiscardChangesInput,
-  type GitPartialChangeInput,
-  type ProjectId,
-  type ReviewDiffPreviewSource,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { GitDiscardChangesInput, GitPartialChangeInput } from "@t3tools/contracts/git";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 import type { FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -190,6 +186,7 @@ function useWorkingTreeSource(
     theme,
     previewInput: input,
     preview: source ? getRenderablePatch(source.diff, `local:${kind}:${theme}`) : null,
+    startsFolded: false,
   });
   return {
     kind,

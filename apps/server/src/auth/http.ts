@@ -4,26 +4,30 @@ import {
   AuthAccessWriteScope,
   AuthStandardClientScopes,
   AuthGrantScope,
+  mcpClientScopes,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import type { DpopFailureReason } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentHttpForbiddenError,
+  EnvironmentScopeRequiredError,
+} from "@t3tools/contracts/environmentConnectHttp";
+import {
   EnvironmentAuthInvalidError,
-  type EnvironmentAuthCredentialFailureReason,
-  type EnvironmentAuthInvalidReason,
   EnvironmentConnectApprovalPendingError,
   EnvironmentHttpApi,
-  EnvironmentHttpForbiddenError,
   EnvironmentInternalError,
-  type EnvironmentInternalErrorReason,
   EnvironmentOperationForbiddenError,
   EnvironmentRequestInvalidError,
-  type EnvironmentRequestInvalidReason,
   EnvironmentResourceNotFoundError,
-  type EnvironmentResourceNotFoundReason,
-  EnvironmentScopeRequiredError,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
-  mcpClientScopes,
-} from "@t3tools/contracts";
-import type { AuthEnvironmentScope, DpopFailureReason } from "@t3tools/contracts";
-import { isKodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
+  type EnvironmentAuthCredentialFailureReason,
+  type EnvironmentAuthInvalidReason,
+  type EnvironmentInternalErrorReason,
+  type EnvironmentRequestInvalidReason,
+  type EnvironmentResourceNotFoundReason,
+} from "@t3tools/contracts/environmentHttp";
 import { parseOAuthScope } from "@t3tools/shared/oauthScope";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
@@ -35,7 +39,8 @@ import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as Cookies from "effect/http/Cookies";
 import * as HttpEffect from "effect/http/HttpEffect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
@@ -44,6 +49,7 @@ import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/trac
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { isKodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",

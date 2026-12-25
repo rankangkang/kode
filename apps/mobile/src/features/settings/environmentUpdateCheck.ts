@@ -1,20 +1,21 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import {
-  isKodeEnvironment,
-  type EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
-  type ServerNpmRelease,
-} from "@t3tools/contracts";
-import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 import { findEnvironmentUpdate } from "./environment-maintenance";
+import {
+  isKodeEnvironment,
+  type ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts/environment";
+import type { ServerNpmRelease } from "@t3tools/contracts/server";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 
 export interface EnvironmentReleaseCheck {
   readonly fromVersion: string;

@@ -1,31 +1,28 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { expect, it } from "@effect/vitest";
-import {
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-  AuthTerminalOperateScope,
-  DEFAULT_SERVER_SETTINGS,
-  type ManagedPolicySummary,
-  type ServerSettings,
-} from "@t3tools/contracts";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Exercise negotiation on a real HTTP server with WebSocket compression enabled.
-import * as NodeHttp from "node:http";
-import * as NodeHttp2 from "node:http2";
+import { AuthOrchestrationReadScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
-import { HttpRouter, HttpServer } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as PreviewTunnel from "./PreviewTunnel.ts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Local HTTP/2 fixture server.
+import * as NodeHttp from "node:http";
+import * as NodeHttp2 from "node:http2";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 
 const listen = (onConnection: (socket: NodeNet.Socket) => void) =>
   Effect.acquireRelease(

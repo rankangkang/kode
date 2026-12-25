@@ -55,6 +55,7 @@ describe("filterSettingsSections", () => {
     { query: "reauth", expected: [["Connections", ["Connect services"]]] },
     { query: "OAuth", expected: [["Connections", ["Environments", "Connect services"]]] },
     { query: "haptics", expected: [["Interface", ["Chat"]]] },
+    { query: "opening threads", expected: [["Interface", ["Chat"]]] },
     { query: "read aloud", expected: [["Interface", ["Voice"]]] },
     {
       query: "server settings",

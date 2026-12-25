@@ -1,16 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Independent AES-GCM keyring fixture and ES256 verification.
+import * as NodeCrypto from "node:crypto";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ConnectionCatalogDocument,
-  makeConnectCatalogStore,
-  updateLegacyConnections,
-  removeConnectionFromCatalog,
-} from "@t3tools/client-runtime/platform";
-import * as NodeCrypto from "node:crypto";
-import baseline from "../../../../packages/client-runtime/src/connect/legacyCatalog.fixture.json" with { type: "json" };
-import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@t3tools/contracts";
+import { ConnectionCatalogDocument } from "@t3tools/client-runtime/platform";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PersistedSavedEnvironmentRecord } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
@@ -25,6 +20,12 @@ import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.
 import * as DesktopConfig from "./DesktopConfig.ts";
 import * as DesktopConnectionCatalogStore from "./DesktopConnectionCatalogStore.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import {
+  makeConnectCatalogStore,
+  updateLegacyConnections,
+  removeConnectionFromCatalog,
+} from "@t3tools/client-runtime/platform";
+import baseline from "../../../../packages/client-runtime/src/connect/legacyCatalog.fixture.json" with { type: "json" };
 
 const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();

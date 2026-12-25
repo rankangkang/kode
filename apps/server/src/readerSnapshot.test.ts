@@ -11,7 +11,7 @@ import { KnownWorkspaces } from "./workspace/KnownWorkspaces.ts";
 import { makeReaderLanguageSession } from "./readerLanguage.ts";
 import * as ReaderLanguageServers from "./readerLanguageServers.ts";
 import { ServerSettingsService } from "./serverSettings.ts";
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";

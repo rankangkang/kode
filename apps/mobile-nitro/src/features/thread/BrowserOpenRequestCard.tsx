@@ -1,9 +1,7 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthPreviewOperateScope,
-  type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
-} from "@t3tools/contracts";
+import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { Text } from "nitro-ui-renderer";

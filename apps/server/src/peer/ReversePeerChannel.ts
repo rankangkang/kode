@@ -4,7 +4,7 @@ import {
   REVERSE_PEER_MAX_STREAMS,
   type ReversePeerRequest,
   type ReversePeerResponse,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reversePeer";
 
 interface Pending {
   readonly resolve: (response: Response) => void;

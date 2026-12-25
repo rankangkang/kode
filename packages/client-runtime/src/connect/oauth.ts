@@ -5,7 +5,8 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { ConnectionBlockedError, ConnectionTransientError } from "../connection/model.ts";
 import { createProof, thumbprint, type DpopProofKey } from "../relay/dpopProof.ts";

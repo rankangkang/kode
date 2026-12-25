@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Use Node crypto for request identifiers.
 import * as NodeCrypto from "node:crypto";
 import * as Option from "effect/Option";
-import { HttpServerRequest } from "effect/http";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 export const KODE_CONNECT_TUNNEL_TOKEN_HEADER = "x-kode-connect-tunnel-token";
 export const KODE_CONNECT_TUNNEL_ENDPOINT_HEADER = "x-kode-connect-tunnel-endpoint";

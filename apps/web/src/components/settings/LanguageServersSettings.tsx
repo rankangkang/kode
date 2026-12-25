@@ -2,13 +2,15 @@ import {
   AuthFilesystemReadScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
   ReaderCustomLanguageServer,
   ReaderLanguageServerPresetId,
-  isManagedSettingPath,
-  type EnvironmentId,
   type ReaderLanguageServerStatus,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/editorWorkspace";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { useSearch } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";

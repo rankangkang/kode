@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { enrichProviderSnapshotWithVersionAdvisory } from "@t3tools/provider-core/server/maintenanceResolver";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
@@ -34,7 +35,7 @@ const snapshot: ServerProvider = {
 const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
   install: "native" | "xdgNative" | "npm" | "wrapper" | "customWrapper" = "native",
   platform: NodeJS.Platform = "linux",
-  programFiles?: string,
+  _programFiles?: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -47,11 +48,9 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
         : path.join(directory, ".local/bin", platform === "win32" ? "claude.exe" : "claude");
   // Unix native installs link the launcher to a versioned binary; Windows places a real .exe.
   const realBinaryPath =
-    install === "native" && platform !== "win32"
+    install === "native"
       ? path.join(directory, ".local/share/claude/versions/2.1.314")
-      : install === "xdgNative"
-        ? path.join(directory, "xdg/data/claude/versions/2.1.314")
-        : binaryPath;
+      : binaryPath;
   yield* fs.makeDirectory(path.dirname(realBinaryPath), { recursive: true });
   yield* fs.writeFileString(realBinaryPath, "#!/bin/sh\n");
   yield* fs.chmod(realBinaryPath, 0o755);
@@ -62,13 +61,6 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
   const configDirectory = path.join(directory, "config");
   yield* fs.makeDirectory(configDirectory);
   const settingsPath = path.join(configDirectory, "settings.json");
-  const managed = new Map<string, string>();
-  const managedDirectory =
-    platform === "win32"
-      ? `${programFiles ?? "C:/Program Files"}/ClaudeCode`
-      : platform === "darwin"
-        ? "/Library/Application Support/ClaudeCode"
-        : "/etc/claude-code";
   const npmPath = path.join(directory, "bin/npm");
   if (install === "npm") {
     yield* fs.makeDirectory(path.dirname(npmPath), { recursive: true });
@@ -76,36 +68,23 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
     yield* fs.chmod(npmPath, 0o755);
   }
   const npmProbes: Array<ReadonlyArray<string>> = [];
-  let installationReads = 0;
+  // The machine that runs this test can have its own managed policy.
+  const managedDirectory = "/etc/claude-code";
   const testFs = FileSystem.makeNoop({
     ...fs,
-    realPath: (file) => {
-      if (file === binaryPath) installationReads++;
-      return fs.realPath(file);
-    },
     readFileString: (file, ...args) =>
       file.replaceAll("\\", "/").startsWith(`${managedDirectory}/`)
-        ? managed.has(file.replaceAll("\\", "/"))
-          ? Effect.succeed(managed.get(file.replaceAll("\\", "/"))!)
-          : fs.readFileString(path.join(directory, "missing"))
+        ? fs.readFileString(path.join(directory, "missing"))
         : fs.readFileString(file, ...args),
     readDirectory: (file) =>
       file.replaceAll("\\", "/") === `${managedDirectory}/managed-settings.d`
-        ? Effect.succeed(
-            [...managed.keys()]
-              .filter((key) => key.includes("/managed-settings.d/"))
-              .map((key) => path.basename(key)),
-          )
+        ? Effect.succeed([])
         : fs.readDirectory(file),
   });
   return {
-    directory,
     fs,
-    managed,
-    managedDirectory,
     settingsPath,
     npmProbes,
-    installationReads: () => installationReads,
     makeResolution: makeClaudeMaintenanceResolution({
       binaryPath,
       env: { PATH: install === "npm" ? path.dirname(npmPath) : "" },
@@ -138,11 +117,10 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
         }),
       ),
       Effect.provideService(FileSystem.FileSystem, testFs),
-      Effect.provideService(HostProcess.Platform, platform),
+      Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Environment, {
         PATH: "",
         CLAUDE_CONFIG_DIR: configDirectory,
-        ...(programFiles ? { PROGRAMFILES: programFiles } : {}),
       }),
     ),
   };

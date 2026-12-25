@@ -1,12 +1,10 @@
-import {
-  AuthAdministrativeClientScopes,
-  AuthStandardClientScopes,
-  EnvironmentId,
-  type DesktopBridge,
-  type DesktopSshEnvironmentBootstrap,
-  type DesktopSshEnvironmentEnsureOptions,
-  type DesktopSshEnvironmentTarget,
-} from "@t3tools/contracts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DesktopBridge,
+  DesktopSshEnvironmentBootstrap,
+  DesktopSshEnvironmentTarget,
+} from "@t3tools/contracts/ipc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -26,6 +24,8 @@ import {
   secondaryRegistrationsToRetainAfterTopologyRead,
 } from "./platform.ts";
 import { APP_VERSION } from "../branding.ts";
+import { AuthAdministrativeClientScopes } from "@t3tools/contracts/auth";
+import type { DesktopSshEnvironmentEnsureOptions } from "@t3tools/contracts/ipc";
 
 const TARGET: DesktopSshEnvironmentTarget = {
   alias: "devbox",

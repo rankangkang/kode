@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import type { AtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
 import { useSyncExternalStore } from "react";

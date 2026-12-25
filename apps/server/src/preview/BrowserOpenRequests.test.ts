@@ -1,14 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import {
-  NodeId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type BrowserOpenRequest,
-  type BrowserOpenRequestStatus,
-  type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+import { NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import type { BrowserOpenRequest, BrowserOpenRequestStatus } from "@t3tools/contracts/preview";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -58,6 +53,7 @@ const fixture = Effect.gen(function* () {
       remoteAccess: () => undefined,
       forgetRemote: () => undefined,
       isShown: () => false,
+      isRecording: () => false,
       loadFailure: () => undefined,
       awaitAttached: () =>
         Deferred.succeed(attaching, undefined).pipe(Effect.andThen(Deferred.await(attachment))),

@@ -1,7 +1,7 @@
 import { createBrowserDpop } from "@t3tools/client-browser/dpop";
 import { createBrowserStorage } from "@t3tools/client-browser/storage";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ConnectCatalogStore,
   ConnectProofKeyStore,

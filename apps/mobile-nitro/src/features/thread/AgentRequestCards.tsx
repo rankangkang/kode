@@ -27,13 +27,11 @@ import {
   isBrowserOpenRequestActivityGroup,
   type ThreadFeedEntry,
 } from "@t3tools/client-runtime/work-log/thread-feed";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
-  type SecretProviderId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import type { SecretProviderId } from "@t3tools/contracts/secretReference";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { msg } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
@@ -77,7 +75,15 @@ export function AgentRequestCard(props: {
     ) : projectedItem.item.type === "link_request" ? (
       <LinkRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
     ) : null;
-  return <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>{content}</View>;
+  return (
+    // The timeline reuses its rows, and what one card was set to must not carry over to the next.
+    <View
+      key={projectedItem.item.id}
+      layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}
+    >
+      {content}
+    </View>
+  );
 }
 
 /** A selectable chip, like apps/mobile's small Chip. */

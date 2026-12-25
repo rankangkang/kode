@@ -1,10 +1,9 @@
-import {
-  isKodeEnvironment,
-  type EnvironmentId,
-  type ServerConfig,
-  type ServerInstallation,
-  type ServerSelfUpdateCapability,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ServerInstallation,
+  ServerSelfUpdateCapability,
+} from "@t3tools/contracts/environment";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import {
   cliReleaseAssetUrl,
@@ -19,6 +18,7 @@ import { mSource, msg } from "gt-react";
 import { APP_VERSION } from "./branding";
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 import type { MessageResolver } from "./i18n/messages";
+import { isKodeEnvironment } from "@t3tools/contracts/environment";
 
 export interface VersionMismatch {
   readonly clientVersion: string;

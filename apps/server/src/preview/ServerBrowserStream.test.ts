@@ -1,4 +1,4 @@
-import { AuthSessionId } from "@t3tools/contracts";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Deferred from "effect/Deferred";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -10,10 +10,12 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PreviewStreamHostSetup,
-  type AuthEnvironmentScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -23,7 +25,8 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServer } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -729,7 +732,8 @@ const makeAuth = (
 it.effect("authenticates the desktop relay and closes it on session revocation", () =>
   Effect.gen(function* () {
     const invalidated = yield* Deferred.make<void>();
-    const commands = yield* Queue.bounded<import("@t3tools/contracts").DesktopBrowserCommand>(4);
+    const commands =
+      yield* Queue.bounded<import("@t3tools/contracts/desktopBrowser").DesktopBrowserCommand>(4);
     const received = yield* Deferred.make<unknown>();
     const released = yield* Deferred.make<void>();
     const auth = makeAuth([AuthPreviewOperateScope], undefined, () => Deferred.await(invalidated));

@@ -10,6 +10,8 @@ type Options = {
     offset: { x: number; y: number },
     previousOffset: { x: number; y: number },
   ) => boolean;
+  /** The handle is `touch-none`: the browser never scrolls with a finger that starts there. */
+  touchNone?: boolean;
   onAttach: (sensor: SidebarPointerSensor) => void;
   onFinish: (started: boolean) => void;
   /** Return true to claim the move and hide this position from sorting. */
@@ -18,6 +20,11 @@ type Options = {
   onDrop?: (point: { x: number; y: number }) => boolean;
   commitReleasePosition?: boolean;
 };
+
+// A browser that scrolls with a finger takes it over after about 15px and cancels the pointer. Safari
+// can send two more moves before that, also when the page was busy, so a drag waits for a few more.
+const TOUCH_SLOP = 16;
+const TOUCH_MOVES_BEFORE_DRAG = 4;
 
 export class SidebarPointerSensor {
   static activators = [
@@ -30,6 +37,7 @@ export class SidebarPointerSensor {
   autoScrollEnabled = true;
   private phase: "pending" | "dragging" | "finished" = "pending";
   private pendingOffset = { x: 0, y: 0 };
+  private movesPastSlop = 0;
   private readonly pointer: PointerEvent;
   private readonly document: Document;
   private readonly window: Window;
@@ -81,7 +89,12 @@ export class SidebarPointerSensor {
       };
       const previousOffset = this.pendingOffset;
       this.pendingOffset = offset;
-      if (Math.hypot(offset.x, offset.y) <= this.props.options.distance) {
+      const distance = Math.hypot(offset.x, offset.y);
+      const starts =
+        this.pointer.pointerType === "touch" && !this.props.options.touchNone
+          ? distance > TOUCH_SLOP && ++this.movesPastSlop > TOUCH_MOVES_BEFORE_DRAG
+          : distance > this.props.options.distance;
+      if (!starts) {
         this.props.onPending(
           this.props.active,
           { distance: this.props.options.distance },

@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { type DesktopPeerBridgeState } from "@t3tools/contracts";
+import type { DesktopPeerBridgeState } from "@t3tools/contracts/reversePeer";
 import { T, useGT } from "gt-react";
 import { useContext, useEffect, useState } from "react";
 import { peerLinkEnvironment } from "~/state/peerLinks";

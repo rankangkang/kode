@@ -3,7 +3,7 @@ import {
   REVERSE_PEER_MAX_BUFFER_BYTES,
   REVERSE_PEER_MAX_STREAMS,
   type ReversePeerRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reversePeer";
 import { ReversePeerChannel } from "./ReversePeerChannel.ts";
 
 it("bounds concurrent streams without dropping healthy ones, fails all on disconnect, and forwards aborts", async () => {

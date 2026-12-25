@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProjectContentMatch } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectContentMatch } from "@t3tools/contracts/project";
 import { plural, part, T, useGT, useMessages } from "gt-react";
 import {
   CaseSensitiveIcon,

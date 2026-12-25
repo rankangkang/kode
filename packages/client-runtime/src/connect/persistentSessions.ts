@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { selectKodeConnectVersion } from "@t3tools/contracts/kode-connect";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";

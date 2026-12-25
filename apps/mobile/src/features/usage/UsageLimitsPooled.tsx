@@ -1,7 +1,7 @@
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, type HttpQuotaAccount, type HttpQuotaWindow } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -43,6 +43,7 @@ import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-con
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
+import type { HttpQuotaAccount, HttpQuotaWindow } from "@t3tools/contracts/providerUsageLimits";
 
 const PACE_LABEL = {
   ahead: msg("Ahead of pace"),
@@ -86,13 +87,15 @@ function AccountChip({ email }: { readonly email: string }) {
   );
 }
 
-// Same gap-and-tick as the Limits rows: two clipped copies of the segment leave a see-through gap.
+// Same gap-and-tick as the Limits rows; labeled pooled bars use edge notches to stay off text.
 function PaceGap({
   timeLeft,
   children,
+  notched = false,
 }: {
   readonly timeLeft: number | null;
   readonly children: ReactNode;
+  readonly notched?: boolean;
 }) {
   const [width, setWidth] = useState(0);
   const tickX =
@@ -105,7 +108,7 @@ function PaceGap({
       className="absolute inset-0"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
-      {tickX === null
+      {tickX === null || notched
         ? children
         : (
             [
@@ -123,7 +126,21 @@ function PaceGap({
               </View>
             </View>
           ))}
-      {tickX !== null ? (
+      {tickX !== null && notched ? (
+        (["top", "bottom"] as const).map((edge) => (
+          <View
+            key={edge}
+            className={
+              edge === "top"
+                ? "absolute top-0 h-1.5 w-1.5 items-center rounded-b-[2px] bg-grouped-card py-px"
+                : "absolute bottom-0 h-1.5 w-1.5 items-center rounded-t-[2px] bg-grouped-card py-px"
+            }
+            style={{ left: tickX - 3 }}
+          >
+            <View className="w-0.5 flex-1 rounded-full bg-foreground" />
+          </View>
+        ))
+      ) : tickX !== null ? (
         <View
           className="absolute top-0.5 bottom-0.5 w-0.5 rounded-full bg-foreground"
           style={{ left: tickX - 1 }}
@@ -160,6 +177,7 @@ function AccountSegment({
     >
       {size.width > 0 && size.height > 0 ? (
         // Numeric canvas dimensions clear Android SVG geometry cached before a segment resized.
+        // The shapes are numeric too: iOS resolves percentages against the canvas size it first drew.
         <Svg width={size.width} height={size.height} accessible={false}>
           <Defs>
             <Pattern id={patternId} width={6} height={6} patternUnits="userSpaceOnUse">
@@ -167,16 +185,22 @@ function AccountSegment({
             </Pattern>
           </Defs>
           <Rect
-            width={`${usageLimitDisplayPercent(remaining, showUsed)}%`}
-            height="100%"
+            width={(size.width * usageLimitDisplayPercent(remaining, showUsed)) / 100}
+            height={size.height}
             fill={color}
             opacity={solid ? 0.85 : 0.35}
           />
           {refillPercent > 0 ? (
             <Rect
-              x={`${showUsed ? Math.max(0, 100 - remaining - refillPercent) : 100 - Math.min(100 - remaining, refillPercent)}%`}
-              width={`${Math.min(100 - remaining, refillPercent)}%`}
-              height="100%"
+              x={
+                (size.width *
+                  (showUsed
+                    ? Math.max(0, 100 - remaining - refillPercent)
+                    : 100 - Math.min(100 - remaining, refillPercent))) /
+                100
+              }
+              width={(size.width * Math.min(100 - remaining, refillPercent)) / 100}
+              height={size.height}
               fill={`url(#${patternId})`}
             />
           ) : null}
@@ -342,6 +366,7 @@ function PoolWindowRow({
           >
             <PaceGap
               timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+              notched
             >
               <View className="absolute inset-0 rounded-md bg-subtle" />
               <View className="absolute inset-0 overflow-hidden rounded-md">

@@ -1,4 +1,4 @@
-import type { GitLineSelectionRange, GitPartialChangeTarget } from "@t3tools/contracts";
+import type { GitLineSelectionRange, GitPartialChangeTarget } from "@t3tools/contracts/git";
 
 interface ParsedUnifiedDiffLine {
   readonly kind: "context" | "deletion" | "addition";

@@ -1,4 +1,4 @@
-import { DesktopPeerBridgeInput, DesktopPeerBridgeState } from "@t3tools/contracts";
+import { DesktopPeerBridgeInput, DesktopPeerBridgeState } from "@t3tools/contracts/reversePeer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as PeerBridge from "../../PeerBridge.ts";

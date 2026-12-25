@@ -1,21 +1,23 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import {
-  managedCapabilityDenial,
-  AuthAccessWriteScope,
-  EnvironmentId,
   REVERSE_PEER_PATH,
   REVERSE_PEER_MAX_FRAME_BYTES,
   REVERSE_PEER_MAX_BUFFER_BYTES,
   REVERSE_PEER_HEARTBEAT_INTERVAL_MS,
   ReversePeerResponse,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reversePeer";
 import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import {
   authenticateMediaRequest,
   failEnvironmentInternal,

@@ -2,11 +2,13 @@ import type { ShortcutMatchContext } from "~/keybindings";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   AssistantCitation,
+} from "@t3tools/contracts/assistantCitations";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
+import {
   COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
-  MessageId,
   ReviewCommentContextRecord,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 
 import { createContext } from "react";

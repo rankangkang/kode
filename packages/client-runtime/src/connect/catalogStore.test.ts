@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   KODE_CONNECT_AUTH_PROFILE,
   KODE_CONNECT_ENVIRONMENT_PROFILE,

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { createContext, type MouseEvent } from "react";
 import type { EditorSelection } from "@t3tools/shared/selectionExcerpts";
 

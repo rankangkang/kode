@@ -1,11 +1,9 @@
 import {
   AuthEnvironmentMaintainScope,
-  isKodeEnvironment,
   sessionGrantsScope,
   type AuthSessionState,
-  type ExecutionEnvironmentDescriptor,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
@@ -15,6 +13,10 @@ import {
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { getMessages, msg } from "gt-react-native";
 import * as Schema from "effect/Schema";
+import {
+  isKodeEnvironment,
+  type ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts/environment";
 
 export function canMaintainEnvironment(session: AuthSessionState | null, connected: boolean) {
   return (

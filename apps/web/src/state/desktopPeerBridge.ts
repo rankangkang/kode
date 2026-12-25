@@ -1,12 +1,9 @@
-import {
-  managedCapabilityDenial,
-  REVERSE_PEER_PATH,
-  type DesktopPeerBridgeState,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import { REVERSE_PEER_PATH, type DesktopPeerBridgeState } from "@t3tools/contracts/reversePeer";
 import { PREVIEW_STREAM_BASE_PATH } from "@t3tools/client-runtime/preview/server-browser-stream";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { peerLinkEnvironment } from "./peerLinks";
 import * as Result from "effect/Result";
 import { useEffect, useEffectEvent, useRef } from "react";

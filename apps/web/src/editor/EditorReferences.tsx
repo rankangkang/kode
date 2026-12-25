@@ -1,4 +1,5 @@
-import type { EnvironmentId, ReaderLocation, ReaderQueryKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ReaderLocation, ReaderQueryKind } from "@t3tools/contracts/editorWorkspace";
 import { n, plural, part, T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useState } from "react";

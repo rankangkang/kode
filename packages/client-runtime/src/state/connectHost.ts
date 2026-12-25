@@ -10,11 +10,10 @@ import {
   AuthRelayWriteScope,
   AuthRelayConfigureScope,
   type AuthEnvironmentScope,
-  type AuthSessionId,
-  type DesktopSshEnvironmentTarget,
-  type EnvironmentId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/auth";
+import type { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";

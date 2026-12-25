@@ -5,7 +5,7 @@ import {
   REVERSE_PEER_MAX_STREAMS,
   type ReversePeerRequest,
   type ReversePeerResponse,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reversePeer";
 
 const methods: Readonly<Record<string, readonly string[]>> = {
   "/.well-known/t3/environment": ["GET"],

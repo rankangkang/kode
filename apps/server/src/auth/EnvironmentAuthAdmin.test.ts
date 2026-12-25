@@ -1,5 +1,4 @@
-import { type ManagedPolicyDocument } from "@t3tools/contracts";
-import { kodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
@@ -15,6 +14,7 @@ import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { kodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 
 const layerServerConfig = (
   overrides?: Partial<Pick<ServerConfig.ServerConfig["Service"], "desktopBootstrapToken">>,
