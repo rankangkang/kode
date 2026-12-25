@@ -469,7 +469,7 @@ describe("DirectEndpoints over T3 Connect", () => {
     return { service, tunnelWanted, listened };
   });
 
-  effectIt.effect("opens a loopback server to private networks only while T3 Connect is on", () =>
+  effectIt.effect("keeps a loopback server off private networks even while T3 Connect is on", () =>
     Effect.gen(function* () {
       // Skip the real 169.254.169.254 probe so cloud VMs match non-cloud hosts.
       yield* Effect.acquireRelease(
@@ -486,13 +486,11 @@ describe("DirectEndpoints over T3 Connect", () => {
       expect(yield* service.resolve()).toEqual([]);
       expect(yield* Queue.take(listened)).toEqual([]);
 
-      // The listeners open with the link, before any device asks for an address.
+      // Without explicit `--lan` / `--host`, T3 Connect never opens private-network listeners.
       yield* Queue.offer(tunnelWanted, true);
-      expect(yield* Queue.take(listened)).toEqual(["192.168.1.10", "100.101.102.103"]);
-      expect(yield* service.resolve()).toEqual([
-        { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
-      ]);
-      yield* Queue.take(listened);
+      expect(yield* Queue.take(listened)).toEqual([]);
+      expect(yield* service.resolve()).toEqual([]);
+      expect(yield* Queue.take(listened)).toEqual([]);
 
       yield* Queue.offer(tunnelWanted, false);
       expect(yield* Queue.take(listened)).toEqual([]);
@@ -506,11 +504,11 @@ describe("DirectEndpoints over T3 Connect", () => {
       { "/sys/class/dmi/id/sys_vendor": "QEMU\n", "/proc/cpuinfo": "flags\t\t: fpu sse2\n" },
     ],
     ["the CPU flag alone", { "/proc/cpuinfo": "flags\t\t: fpu sse2 hypervisor lahf_lm\n" }],
-  ] as const)("opens only Tailscale on a virtual machine, told by %s", ([, files]) =>
+  ] as const)("keeps private networks closed on a virtual machine, told by %s", ([, files]) =>
     Effect.gen(function* () {
       const { tunnelWanted, listened } = yield* makeLinked("linux", files);
       yield* Queue.offer(tunnelWanted, true);
-      expect(yield* Queue.take(listened)).toEqual(["100.101.102.103"]);
+      expect(yield* Queue.take(listened)).toEqual([]);
     }),
   );
 });

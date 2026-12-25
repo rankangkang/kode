@@ -641,6 +641,7 @@ jobs:
             /apps/mobile-nitro/Modules/*/package.json
             !/apps/desktop/*
             /apps/desktop/package.json
+            /apps/desktop/src/peerForwarder.ts
             !/apps/marketing/*
             /apps/marketing/package.json
             !/apps/docs/*

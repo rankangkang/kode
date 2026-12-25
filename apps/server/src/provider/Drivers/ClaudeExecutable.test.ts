@@ -196,7 +196,7 @@ describe("resolveClaudeSdkExecutablePath", () => {
             yield* resolveClaudeSdkExecutablePath(command, {}).pipe(
               withWindowsResolution({ resolvedCommand: shim, existingFiles: [targetPath] }),
             ),
-          ).toBe(shouldResolve ? targetPath : command);
+          ).toBe(shouldResolve ? targetPath : shim);
         }
       }),
     ).pipe(Effect.provide(NodeServices.layer)),

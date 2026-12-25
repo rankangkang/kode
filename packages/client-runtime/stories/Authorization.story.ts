@@ -285,11 +285,15 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
     httpBaseUrl: "http://192.168.1.77:3773",
     wsBaseUrl: "ws://192.168.1.77:3773",
   };
+  const httpsDirectEndpoint = {
+    httpBaseUrl: "https://tailnet-direct.example.test",
+    wsBaseUrl: "wss://tailnet-direct.example.test",
+  };
   const rotatedRelay = "https://deep-relay-v2.example.test";
   const lanBox = Story.Host.define("env-dpop-lan", {
     label: "LAN DPoP Box",
     httpBaseUrl: "https://deep-relay.example.test",
-    aliasOrigins: [lanEndpoint.httpBaseUrl, rotatedRelay],
+    aliasOrigins: [lanEndpoint.httpBaseUrl, httpsDirectEndpoint.httpBaseUrl, rotatedRelay],
     dpopEnabled: true,
   });
   const learnedLan = (name: string) =>
@@ -304,21 +308,21 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
     Story.Client.awaitConnected(lanBox, { minGeneration: 1 }),
   ];
   const uncachedRelay = () => [...connectRelay(), Auth.setRelayDpop(lanBox, null)];
-  const expectLanMint = (...steps: Array<StoryStep>) => {
+  const expectHttpsDirectMint = (...steps: Array<StoryStep>) => {
     let previousToken: string | undefined;
     let requestStart: number;
     let proofStart: number;
     let bootstrapStart: number;
     return [
-      Story.do("mark the start of the LAN mint", (state) => {
+      Story.do("mark the start of the direct HTTPS mint", (state) => {
         previousToken = state.storage.dpopTokens.get(lanBox.environmentId)?.accessToken;
         requestStart = state.host(lanBox).httpRequests.length;
         proofStart = state.dpopSigner.proofs.length;
         bootstrapStart = state.relay.bootstrapCredentials.length;
       }),
       ...steps,
-      Story.do("verify the LAN mint and saved relay endpoint", (state) => {
-        const url = `${lanEndpoint.httpBaseUrl}/oauth/token`;
+      Story.do("verify the direct HTTPS mint and saved relay endpoint", (state) => {
+        const url = `${httpsDirectEndpoint.httpBaseUrl}/oauth/token`;
         const requests = state.host(lanBox).httpRequests.slice(requestStart);
         const proofs = state.dpopSigner.proofs
           .slice(proofStart)
@@ -337,7 +341,7 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
         );
         expect(requests[exchange - 1]).toMatchObject({
           method: "GET",
-          url: `${lanEndpoint.httpBaseUrl}/.well-known/t3/environment`,
+          url: `${httpsDirectEndpoint.httpBaseUrl}/.well-known/t3/environment`,
           cache: "no-store",
         });
         const cached = state.storage.dpopTokens.get(lanBox.environmentId);
@@ -373,56 +377,99 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
     },
   );
 
-  it.effect("mints a learned LAN connection token at the LAN address after cloud bootstrap", () =>
-    learnedLan("learned-lan-mint")(
-      ...uncachedRelay(),
-      Auth.rememberCounts(lanBox),
-      ...expectLanMint(Auth.authorize(lanBox, { mode: "dpop", directEndpoint: lanEndpoint })),
-      Auth.expectCounts(lanBox, {
-        relayConnectsDelta: 1,
-        descriptorFetchesDelta: 2,
-        tokenExchangesDelta: 1,
-      }),
-      Auth.setHostFault(lanBox, {
-        wsTicket: { status: 401, credentialFailureReason: "session_expired", once: true },
-      }),
-      ...expectLanMint(Auth.authorize(lanBox, { mode: "dpop", directEndpoint: lanEndpoint })),
-      Auth.expectCounts(lanBox, { relayConnectsDelta: 2, tokenExchangesDelta: 2 }),
-    ),
+  it.effect(
+    "redeems bootstrap over the HTTPS relay instead of plaintext HTTP for a LAN route",
+    () => {
+      let requestStart = 0;
+      return learnedLan("learned-lan-plaintext-no-direct-mint")(
+        ...uncachedRelay(),
+        Story.do("record request baseline", (state) => {
+          requestStart = state.host(lanBox).httpRequests.length;
+        }),
+        Auth.authorize(lanBox, {
+          mode: "dpop",
+          directEndpoint: lanEndpoint,
+          expectHttpBaseUrl: lanEndpoint.httpBaseUrl,
+        }),
+        Story.do("verify token exchange stayed on HTTPS relay", (state) => {
+          const exchanges = state
+            .host(lanBox)
+            .httpRequests.slice(requestStart)
+            .filter((request) => request.pathname === "/oauth/token");
+          expect(exchanges.map((request) => request.url)).toEqual([
+            `${lanBox.options.httpBaseUrl}/oauth/token`,
+          ]);
+        }),
+      );
+    },
   );
 
-  it.effect("withholds the bootstrap credential when the LAN host changes during bootstrap", () =>
-    learnedLan("learned-lan-changed-host")(
-      Story.Relay.linkHost(lanBox),
-      Auth.setRelay(lanBox, { gate: "hold" }),
-      Auth.rememberCounts(lanBox),
-      Auth.startAttempt(lanBox, { as: "lan", kind: "dpop", directEndpoint: lanEndpoint }),
-      Story.settle(),
-      Auth.expectCounts(lanBox, { relayConnectsDelta: 1, descriptorFetchesDelta: 1 }),
-      Auth.setIdentity(lanBox, "someone-else", { origin: lanEndpoint.httpBaseUrl }),
-      Auth.setRelay(lanBox, { gate: "release" }),
-      Auth.expectAttempt("lan", { failed: { reason: "configuration" } }),
-      Auth.expectCounts(lanBox, { tokenExchangesDelta: 0, wsTicketFetchesDelta: 0 }),
-      Story.do("no token proof for a mismatched host", (state) => {
-        expect(state.dpopSigner.proofs.some((proof) => proof.url.endsWith("/oauth/token"))).toBe(
-          false,
-        );
-      }),
-    ),
+  it.effect(
+    "mints a learned direct HTTPS connection token at its own address after cloud bootstrap",
+    () =>
+      learnedLan("learned-https-direct-mint")(
+        ...uncachedRelay(),
+        Auth.rememberCounts(lanBox),
+        ...expectHttpsDirectMint(
+          Auth.authorize(lanBox, { mode: "dpop", directEndpoint: httpsDirectEndpoint }),
+        ),
+        Auth.expectCounts(lanBox, {
+          relayConnectsDelta: 1,
+          descriptorFetchesDelta: 2,
+          tokenExchangesDelta: 1,
+        }),
+        Auth.setHostFault(lanBox, {
+          wsTicket: { status: 401, credentialFailureReason: "session_expired", once: true },
+        }),
+        ...expectHttpsDirectMint(
+          Auth.authorize(lanBox, { mode: "dpop", directEndpoint: httpsDirectEndpoint }),
+        ),
+        Auth.expectCounts(lanBox, { relayConnectsDelta: 2, tokenExchangesDelta: 2 }),
+      ),
   );
 
-  it.effect("keeps the rotated relay endpoint when an older LAN mint finishes last", () =>
-    learnedLan("learned-lan-relay-rotation")(
+  it.effect(
+    "withholds the bootstrap credential when the direct host changes during bootstrap",
+    () =>
+      learnedLan("learned-https-direct-changed-host")(
+        Story.Relay.linkHost(lanBox),
+        Auth.setRelay(lanBox, { gate: "hold" }),
+        Auth.rememberCounts(lanBox),
+        Auth.startAttempt(lanBox, {
+          as: "direct-https",
+          kind: "dpop",
+          directEndpoint: httpsDirectEndpoint,
+        }),
+        Story.settle(),
+        Auth.expectCounts(lanBox, { relayConnectsDelta: 1, descriptorFetchesDelta: 1 }),
+        Auth.setIdentity(lanBox, "someone-else", { origin: httpsDirectEndpoint.httpBaseUrl }),
+        Auth.setRelay(lanBox, { gate: "release" }),
+        Auth.expectAttempt("direct-https", { failed: { reason: "configuration" } }),
+        Auth.expectCounts(lanBox, { tokenExchangesDelta: 0, wsTicketFetchesDelta: 0 }),
+        Story.do("no token proof for a mismatched host", (state) => {
+          expect(state.dpopSigner.proofs.some((proof) => proof.url.endsWith("/oauth/token"))).toBe(
+            false,
+          );
+        }),
+      ),
+  );
+
+  it.effect("keeps the rotated relay endpoint when an older direct HTTPS mint finishes last", () =>
+    learnedLan("learned-https-direct-relay-rotation")(
       ...uncachedRelay(),
       Story.HttpAuth.setTokenExchange(lanBox, { stall: true }),
-      Auth.startAttempt(lanBox, { as: "lan", kind: "dpop", directEndpoint: lanEndpoint }),
+      Auth.startAttempt(lanBox, {
+        as: "direct-https",
+        kind: "dpop",
+        directEndpoint: httpsDirectEndpoint,
+      }),
       Story.HttpAuth.awaitRequest(lanBox, "token"),
       Auth.setHostFault(lanBox, { tokenExchange: null }),
       Story.Relay.linkHost(lanBox, { httpBaseUrl: rotatedRelay }),
       Auth.authorize(lanBox, { mode: "dpop-http", saveTokenAs: "rotated" }),
-      Auth.expectAttempt("lan", "pending"),
+      Auth.expectAttempt("direct-https", "pending"),
       Story.HttpAuth.setTokenExchange(lanBox, null),
-      Auth.expectAttempt("lan", { sharedToken: { count: 1 } }),
+      Auth.expectAttempt("direct-https", { sharedToken: { count: 1 } }),
       Auth.expectDpopCache(lanBox, { relaySameAs: "rotated" }),
       Story.HttpAuth.respond(lanBox, "session", { kind: "ok" }),
       Story.HttpAuth.fetch(lanBox, "session"),
@@ -434,29 +481,31 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
     ),
   );
 
-  const connectLan = () => [
+  const connectDirectHttps = () => [
     ...connectRelay(),
     Auth.setRelayDpop(lanBox, { expiresInMs: 120_000 }),
     Story.Connection.pushDiscovery(lanBox, {
-      directEndpoints: [{ httpBaseUrl: lanEndpoint.httpBaseUrl, kind: "lan" }],
+      directEndpoints: [{ httpBaseUrl: httpsDirectEndpoint.httpBaseUrl, kind: "tailnet" }],
     }),
     Story.Client.awaitConnected(lanBox, { minGeneration: 2 }),
     Story.Connection.expectState(lanBox, {
-      prepared: { httpBaseUrlContains: lanEndpoint.httpBaseUrl },
+      prepared: { httpBaseUrlContains: httpsDirectEndpoint.httpBaseUrl },
     }),
     Auth.rememberCounts(lanBox),
   ];
 
-  it.effect("renews a rejected HTTP token at the learned LAN address", () =>
-    learnedLan("learned-lan-http")(
-      ...connectLan(),
+  it.effect("renews a rejected HTTP token at the learned direct HTTPS address", () =>
+    learnedLan("learned-https-direct-http")(
+      ...connectDirectHttps(),
       Story.HttpAuth.respond(lanBox, "session", { kind: "unauthenticated-once-then-ok" }),
-      ...expectLanMint(Story.HttpAuth.fetch(lanBox, "session", { auth: "current-prepared" })),
+      ...expectHttpsDirectMint(
+        Story.HttpAuth.fetch(lanBox, "session", { auth: "current-prepared" }),
+      ),
       Story.HttpAuth.expectSuccess(Story.HttpAuth.SESSION),
       Story.HttpAuth.expectLastCall({
         urls: [
-          `${lanEndpoint.httpBaseUrl}/api/auth/session`,
-          `${lanEndpoint.httpBaseUrl}/api/auth/session`,
+          `${httpsDirectEndpoint.httpBaseUrl}/api/auth/session`,
+          `${httpsDirectEndpoint.httpBaseUrl}/api/auth/session`,
         ],
         relayConnects: 1,
         freshDpopTokenOnRetry: true,
@@ -464,10 +513,10 @@ describe("Spec: Authorization, DPoP Renewal, and Relay Auth", () => {
     ),
   );
 
-  it.effect("renews a live socket at the learned LAN address before expiry", () =>
-    learnedLan("learned-lan-live-renewal")(
-      ...connectLan(),
-      ...expectLanMint(Story.advance("60 seconds")),
+  it.effect("renews a live socket at the learned direct HTTPS address before expiry", () =>
+    learnedLan("learned-https-direct-live-renewal")(
+      ...connectDirectHttps(),
+      ...expectHttpsDirectMint(Story.advance("60 seconds")),
       Auth.expectCounts(lanBox, { relayConnectsDelta: 1, tokenExchangesDelta: 1, socketsDelta: 0 }),
     ),
   );

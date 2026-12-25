@@ -245,23 +245,15 @@ export const make = Effect.gen(function* () {
       : (latestBoundCapture = { seq: captureSeq, endpoints: bound }).endpoints;
   });
 
-  // The tunnel already publishes this whole server behind the same sign-in, so a device on a
-  // shared network may skip it. Each read follows the machine's current addresses.
-  let tunnelWanted = false;
+  // Kode requires explicit `--lan` or `--host` before binding private networks, so
+  // `loopbackByDefault` never opens `PrivateNetworkListener` automatically for T3 Connect.
   const connectLock = yield* Semaphore.make(1);
-  const resolveConnectOnly = Effect.gen(function* () {
-    const endpoints = tunnelWanted ? yield* resolveBound("0.0.0.0") : [];
-    const listening = yield* listener.listen(
-      endpoints.map((endpoint) => new URL(endpoint.httpBaseUrl).hostname),
-    );
-    return endpoints.filter((endpoint) => listening.has(new URL(endpoint.httpBaseUrl).hostname));
-  }).pipe(connectLock.withPermits(1));
+  const resolveConnectOnly = listener
+    .listen([])
+    .pipe(Effect.as([] as ReadonlyArray<ServerDirectEndpoint>), connectLock.withPermits(1));
   if (config.loopbackByDefault) {
     yield* endpointRuntime.tunnelWanted.pipe(
-      Stream.runForEach((wanted) => {
-        tunnelWanted = wanted;
-        return resolveConnectOnly;
-      }),
+      Stream.runForEach(() => resolveConnectOnly),
       Effect.forkScoped,
     );
   }

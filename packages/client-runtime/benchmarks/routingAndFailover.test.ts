@@ -22,10 +22,9 @@ const ROUTING_CEILINGS = {
   "failover-tailnet-to-relay-ms": 16_000,
   "failover-open-sockets": 1,
   "flapping-lan-drops-in-10m": 2,
-  // Kode's T3 Connect direct routes use DPoP and upstream now redeems tokens at the direct origin:
-  // 4 backoff checks in 30m × 7 requests (checkRoute + verifyDirectEndpoint + cached ws-ticket
-  // + re-checked descriptor + aborted hedge across 1m TestClock step + /oauth/token + fresh ws-ticket).
-  "refused-lan-http-requests-in-30m": 28,
+  // Kode's T3 Connect direct routes use DPoP and redeem plaintext LAN tokens over the HTTPS tunnel:
+  // 4 requests per backoff check, with room for the same 5 checks as upstream.
+  "refused-lan-http-requests-in-30m": 20,
   "silent-lan-tailnet-http-probes-in-30m": 10,
   "relay-refused-dead-direct-attempt-ms": 6_000,
   "relay-refused-dead-direct-http-probes": 4,

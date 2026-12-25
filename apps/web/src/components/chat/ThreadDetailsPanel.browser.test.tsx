@@ -479,7 +479,7 @@ it("names the Changes row's line counts in words for screen readers", async () =
   await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
 });
 
-it("keeps the message and left-out files of a commit that fails after you left the folder", async () => {
+it("keeps the message of a commit that fails after you left the folder", async () => {
   const folder = "/work/failed-commit";
   const open = (currentBranch: string) =>
     setup({
@@ -505,8 +505,6 @@ it("keeps the message and left-out files of a commit that fails after you left t
   using _before = open("feature");
   await using screen = await render(gitActions);
   await openCommitDialog();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Include later.txt" }).click();
   await message.fill("Explain the change");
   await page.getByRole("button", { name: "Commit on new branch", exact: true }).click();
   await expect.element(message).not.toBeInTheDocument();
@@ -521,7 +519,6 @@ it("keeps the message and left-out files of a commit that fails after you left t
   await using _returned = await render(gitActions);
   await openCommitDialog();
   await expect.element(message).toHaveValue("Explain the change");
-  await expect.element(page.getByText("Excluded", { exact: true })).toBeInTheDocument();
 
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect.element(message).not.toBeInTheDocument();

@@ -462,9 +462,13 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       directHttpBaseUrl?: string,
     ) {
       const bootstrap = yield* obtainBootstrap(environmentId, identity);
-      // A LAN address can change hosts during the cloud call. Check it again before signing.
-      const httpBaseUrl = directHttpBaseUrl ?? bootstrap.endpoint.httpBaseUrl;
-      const connectionMethod = directHttpBaseUrl === undefined ? "relay" : "direct";
+      // Only redeem bootstrap credentials directly over HTTPS; plaintext LAN routes use the HTTPS tunnel.
+      const directHttpsBaseUrl =
+        directHttpBaseUrl !== undefined && directHttpBaseUrl.startsWith("https:")
+          ? directHttpBaseUrl
+          : undefined;
+      const httpBaseUrl = directHttpsBaseUrl ?? bootstrap.endpoint.httpBaseUrl;
+      const connectionMethod = directHttpsBaseUrl === undefined ? "relay" : "direct";
       const descriptor = yield* fetchDescriptor(httpBaseUrl, connectionMethod).pipe(
         Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
         Effect.provideService(HttpClient.HttpClient, httpClient),
@@ -582,7 +586,11 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         if (input.rejectedAccessToken !== undefined) {
           yield* removeRejectedToken(input.expectedEnvironmentId, input.rejectedAccessToken);
         }
-        const key = pendingTokenKey(input.expectedEnvironmentId, input.directHttpBaseUrl);
+        const directHttpsBaseUrl =
+          input.directHttpBaseUrl !== undefined && input.directHttpBaseUrl.startsWith("https:")
+            ? input.directHttpBaseUrl
+            : undefined;
+        const key = pendingTokenKey(input.expectedEnvironmentId, directHttpsBaseUrl);
         const pending = pendingTokens.get(key);
         if (pending?.identity === identity && pending.thumbprint === thumbprint) {
           return { issued: pending.issued, fromCache: false };
@@ -594,7 +602,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           input.expectedEnvironmentId,
           thumbprint,
           identity,
-          input.directHttpBaseUrl,
+          directHttpsBaseUrl,
         ).pipe(
           Effect.flatMap((issued) =>
             tokenLock.withPermits(1)(
@@ -604,9 +612,9 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
                 if (pendingTokens.get(key)?.id === id) {
                   pendingTokens.delete(key);
                 }
-                // Only a relay mint verifies the tunnel. A LAN mint must not undo a rotation or eviction.
+                // Only a relay mint verifies the tunnel. A direct HTTPS mint must not undo a rotation or eviction.
                 if (
-                  input.directHttpBaseUrl !== undefined &&
+                  directHttpsBaseUrl !== undefined &&
                   ((tokenCacheVersions.get(token.environmentId) ?? 0) !== startVersion ||
                     Option.isSome(yield* readUsableToken))
                 ) {
