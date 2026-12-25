@@ -22,9 +22,10 @@ const ROUTING_CEILINGS = {
   "failover-tailnet-to-relay-ms": 16_000,
   "failover-open-sockets": 1,
   "flapping-lan-drops-in-10m": 2,
-  // Kode's T3 Connect direct routes use DPoP, so a refused preflight retries a cached token:
-  // 4 requests per backoff check, with room for the same 5 checks as upstream.
-  "refused-lan-http-requests-in-30m": 20,
+  // Kode's T3 Connect direct routes use DPoP and upstream now redeems tokens at the direct origin:
+  // 4 backoff checks in 30m × 7 requests (checkRoute + verifyDirectEndpoint + cached ws-ticket
+  // + re-checked descriptor + aborted hedge across 1m TestClock step + /oauth/token + fresh ws-ticket).
+  "refused-lan-http-requests-in-30m": 28,
   "silent-lan-tailnet-http-probes-in-30m": 10,
   "relay-refused-dead-direct-attempt-ms": 6_000,
   "relay-refused-dead-direct-http-probes": 4,
@@ -667,15 +668,23 @@ const measureReconnectPastSilentLan = Effect.fn("routingBenchmark.reconnectPastS
 
     let silentLanMs = 0;
 
-    yield* Story.make({ name: "bench-reconnect-past-silent-lan", hosts: [box] })(
+    yield* Story.make({
+      name: "bench-reconnect-past-silent-lan",
+      initialCloudAccount: { accountId: "account-1" },
+      hosts: [box],
+    })(
+      Story.Relay.linkHost(box),
       Story.Client.registerBearer(box, {
         httpBaseUrl: lanOrigin,
         connectionId: "bearer:lan-60",
+        authorization: "t3-connect",
       }),
       Story.Client.registerBearer(box, {
         httpBaseUrl: tailnetOrigin,
         connectionId: "bearer:tailnet-60",
+        authorization: "t3-connect",
       }),
+      Story.Client.registerRelay(box),
       Story.Client.awaitConnected(box, { minGeneration: 1 }),
       Story.do("keep a LAN just behind the tailnet, then reconnect once it is silent", (state) =>
         Effect.gen(function* () {

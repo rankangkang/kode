@@ -173,9 +173,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
                 Effect.andThen(Effect.die("a poll waited on another timed index refresh")),
               ),
             );
-            assert.deepStrictEqual(status.workingTree.files, [
-              { path: "asset.txt", insertions: 1, deletions: 1 },
-            ]);
+            assert.deepStrictEqual(
+              status.workingTree.files.map(({ path, insertions, deletions }) => ({
+                path,
+                insertions,
+                deletions,
+              })),
+              [{ path: "asset.txt", insertions: 1, deletions: 1 }],
+            );
           }
         }).pipe(
           Effect.ensuring(

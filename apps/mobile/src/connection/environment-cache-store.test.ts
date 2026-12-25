@@ -336,7 +336,7 @@ describe("mobile SQLite environment cache store", () => {
       const store = yield* make().pipe(
         Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
       );
-      const id = cacheId(ENVIRONMENT_ID, "server-config", "config");
+      const id = cacheId(ENVIRONMENT_ID, "server-config", "v2:config");
       const raw = storedServerConfig("/repo");
       memory.values.set(id, raw);
       using parse = vi.spyOn(JSON, "parse");

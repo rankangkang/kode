@@ -42,7 +42,11 @@ type EditorRange = {
   end: { line: number; character: number };
 };
 
-export function excerptForEditorRange(text: string, range: EditorRange, starts = lineStarts(text)) {
+export function excerptForEditorRange(
+  text: string,
+  range: EditorRange,
+  starts: readonly number[] = lineStarts(text),
+) {
   const offset = ({ line, character }: { line: number; character: number }) => {
     const start = starts[line];
     if (start === undefined || character < 0) return -1;
@@ -108,6 +112,7 @@ interface Mounted {
 
 interface FileRows extends SourceRows {
   readonly text: string;
+  readonly lineStarts: () => readonly number[];
 }
 
 /** The last index a test holds for, or -1, where it holds for every index before that one. */
@@ -135,6 +140,7 @@ export function fileRows(text: string): FileRows {
   const lineOf = (row: HTMLElement) => Number(row.dataset.line) - 1;
   return {
     text,
+    lineStarts,
     lineOf,
     lineAt: (offset) => {
       const starts = lineStarts();
@@ -684,13 +690,16 @@ export class SourceSelection {
       resolved.text,
       Math.min(this.#ends.anchor, this.#ends.focus),
       Math.max(this.#ends.anchor, this.#ends.focus),
-      computeLineStarts(resolved.text),
+      (this.#rows as FileRows).lineStarts(),
     );
   }
 
   excerptForEditorRange(text: string, range: EditorRange) {
-    this.#use(fileRows(text));
-    return excerptForEditorRange(text, range, computeLineStarts(text));
+    const current = this.#rows;
+    const resolved =
+      "text" in current && current.text === text ? (current as FileRows) : fileRows(text);
+    this.#use(resolved);
+    return excerptForEditorRange(text, range, resolved.lineStarts());
   }
   /** The 1-based inclusive line range of the current non-collapsed selection, or `null`. */
   selectedLineRange(
