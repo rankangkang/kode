@@ -21,6 +21,15 @@ const antigravityThoughtLevel = process.env.T3_ACP_ANTIGRAVITY_THOUGHT_LEVEL ===
 const antigravityDefaultWithoutThoughtLevel =
   process.env.T3_ACP_ANTIGRAVITY_DEFAULT_WITHOUT_THOUGHT_LEVEL === "1";
 const antigravityResumeThoughtLevel = process.env.T3_ACP_RESUME_THOUGHT_LEVEL;
+const advertisedCommandNames = (process.env.T3_ACP_AVAILABLE_COMMANDS ?? "")
+  .split(",")
+  .map((name) => name.trim())
+  .filter((name) => name.length > 0);
+// Agents that load project commands from disk advertise them after session/new answers.
+const advertisedCommandsDelayMs =
+  process.env.T3_ACP_AVAILABLE_COMMANDS_DELAY_MS === undefined
+    ? Number.NaN
+    : Number(process.env.T3_ACP_AVAILABLE_COMMANDS_DELAY_MS);
 const emitForeignSessionUpdates = process.env.T3_ACP_EMIT_FOREIGN_SESSION_UPDATES === "1";
 const completeFirstPromptOnCancel = process.env.T3_ACP_COMPLETE_FIRST_PROMPT_ON_CANCEL === "1";
 const floodStderr = process.env.T3_ACP_FLOOD_STDERR === "1";
@@ -345,6 +354,26 @@ const program = Effect.gen(function* () {
       }
       if (antigravityProfile) {
         yield* publishAntigravityCommands(sessionId);
+      }
+      if (advertisedCommandNames.length > 0) {
+        const publishCommands = agent.client.sessionUpdate({
+          sessionId,
+          update: {
+            sessionUpdate: "available_commands_update",
+            availableCommands: advertisedCommandNames.map((name) => ({
+              name,
+              description: `${name} command`,
+            })),
+          },
+        });
+        if (Number.isFinite(advertisedCommandsDelayMs)) {
+          yield* Effect.sleep(`${advertisedCommandsDelayMs} millis`).pipe(
+            Effect.andThen(publishCommands),
+            Effect.forkDetach,
+          );
+        } else {
+          yield* publishCommands;
+        }
       }
       return {
         sessionId,
