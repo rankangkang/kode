@@ -454,6 +454,15 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     return connected;
   });
 
+  const directHttpsUrl = (httpBaseUrl: string | undefined): string | undefined => {
+    if (httpBaseUrl === undefined) return undefined;
+    try {
+      return new URL(httpBaseUrl).protocol === "https:" ? httpBaseUrl : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   const exchangeDpopToken = Effect.fn("clientRuntime.connection.remote.exchangeDpopToken")(
     function* (
       environmentId: EnvironmentId,
@@ -463,10 +472,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     ) {
       const bootstrap = yield* obtainBootstrap(environmentId, identity);
       // Only redeem bootstrap credentials directly over HTTPS; plaintext LAN routes use the HTTPS tunnel.
-      const directHttpsBaseUrl =
-        directHttpBaseUrl !== undefined && directHttpBaseUrl.startsWith("https:")
-          ? directHttpBaseUrl
-          : undefined;
+      const directHttpsBaseUrl = directHttpsUrl(directHttpBaseUrl);
       const httpBaseUrl = directHttpsBaseUrl ?? bootstrap.endpoint.httpBaseUrl;
       const connectionMethod = directHttpsBaseUrl === undefined ? "relay" : "direct";
       const descriptor = yield* fetchDescriptor(httpBaseUrl, connectionMethod).pipe(
@@ -586,10 +592,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         if (input.rejectedAccessToken !== undefined) {
           yield* removeRejectedToken(input.expectedEnvironmentId, input.rejectedAccessToken);
         }
-        const directHttpsBaseUrl =
-          input.directHttpBaseUrl !== undefined && input.directHttpBaseUrl.startsWith("https:")
-            ? input.directHttpBaseUrl
-            : undefined;
+        const directHttpsBaseUrl = directHttpsUrl(input.directHttpBaseUrl);
         const key = pendingTokenKey(input.expectedEnvironmentId, directHttpsBaseUrl);
         const pending = pendingTokens.get(key);
         if (pending?.identity === identity && pending.thumbprint === thumbprint) {

@@ -11,6 +11,7 @@ import type { AuthSessionId, ClientConnectionMethod } from "@t3tools/contracts/b
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -168,7 +169,7 @@ export const exchangeRemoteDpopAccessToken = Effect.fn(
         ...clientMetadataTokenExchangeFields(input.clientMetadata),
       },
     }),
-  );
+  ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }));
   return response;
 });
 
@@ -196,7 +197,7 @@ export const bootstrapRemoteBearerSession = Effect.fn(
         ...clientMetadataTokenExchangeFields(input.clientMetadata),
       },
     }),
-  );
+  ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }));
 });
 
 export const fetchRemoteSessionState = Effect.fn(

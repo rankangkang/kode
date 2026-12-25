@@ -48,6 +48,7 @@ const expectFetchCall = (
   expected: {
     readonly url: string;
     readonly method: string;
+    readonly redirect?: RequestRedirect;
     readonly headers?: Record<string, string>;
     readonly body?: string;
   },
@@ -63,6 +64,7 @@ const expectFetchCall = (
   expect(init).toEqual(
     expect.objectContaining({
       method: expected.method,
+      ...(expected.redirect !== undefined ? { redirect: expected.redirect } : {}),
     }),
   );
   expect(init.headers).toEqual(expect.objectContaining(expected.headers ?? {}));
@@ -115,6 +117,7 @@ describe("remote environment authorization", () => {
       expectFetchCall(fetch.calls, 1, {
         url: "https://remote.example.com/oauth/token",
         method: "POST",
+        redirect: "error",
         headers: { dpop: "token-proof", "content-type": "application/x-www-form-urlencoded" },
         body: "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=one-time-credential&subject_token_type=urn%3At3%3Aparams%3Aoauth%3Atoken-type%3Aenvironment-bootstrap&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&client_label=T3+Code+Mobile&client_device_type=mobile&client_os=iOS",
       });
@@ -153,6 +156,7 @@ describe("remote environment authorization", () => {
       expectFetchCall(fetch.calls, 1, {
         url: "https://remote.example.com/oauth/token",
         method: "POST",
+        redirect: "error",
         body: "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=pairing-token&subject_token_type=urn%3At3%3Aparams%3Aoauth%3Atoken-type%3Aenvironment-bootstrap&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token&scope=orchestration%3Aread",
       });
     }),
