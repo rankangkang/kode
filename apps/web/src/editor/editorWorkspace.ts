@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { ReaderRevision, type ScopedThreadRef } from "@t3tools/contracts";
+import { ReaderRevision } from "@t3tools/contracts/editorWorkspace";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import type { EditorSelection } from "@t3tools/shared/selectionExcerpts";

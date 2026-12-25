@@ -1,5 +1,5 @@
 import { ConnectProofKeyId } from "@t3tools/client-runtime/platform";
-import { DesktopConnectProofPublicJwk } from "@t3tools/contracts";
+import { DesktopConnectProofPublicJwk } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -4,7 +4,7 @@ import {
   AuthRelayReadScope,
   AuthRelayWriteScope,
   type AuthEnvironmentScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import {
   KODE_CONNECT_HOST_PATH,
   KodeConnectLinkChallenge,
@@ -18,7 +18,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { requestEndpointBase, requestUrl } from "../requestUrl.ts";

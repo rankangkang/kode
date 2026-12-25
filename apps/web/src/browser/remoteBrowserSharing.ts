@@ -1,4 +1,5 @@
-import type { DesktopBrowserSharingState, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { DesktopBrowserSharingState } from "@t3tools/contracts/ipc";
 import { useEffect } from "react";
 import * as Option from "effect/Option";
 import { create } from "zustand";

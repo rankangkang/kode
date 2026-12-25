@@ -1,14 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  AuthFilesystemReadScope,
-  type EditorOpenRequest,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorOpenRequest } from "@t3tools/contracts/editorWorkspace";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { openEditorRequest } from "~/editor/editorOpenRequests";

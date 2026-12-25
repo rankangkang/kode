@@ -1,11 +1,8 @@
 import type { ConnectInstanceView } from "@t3tools/client-runtime/connect";
 import { ConnectHostSshError } from "@t3tools/client-runtime/state/connect-host";
-import {
-  AuthRelayConfigureScope,
-  AuthRelayWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthRelayConfigureScope, AuthRelayWriteScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { render, stubGlobal } from "../../../test/render";

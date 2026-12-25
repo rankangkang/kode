@@ -1,14 +1,12 @@
 import { msg } from "gt-i18n";
 import { MarkedText, translatableMessage } from "../errors/translatable.ts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
-  isKodeEnvironment,
-  type EnvironmentId,
   type ExecutionEnvironmentDescriptor,
-  type ServerSelfUpdateInput,
-  type ServerSelfUpdateResult,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerSelfUpdateInput, ServerSelfUpdateResult } from "@t3tools/contracts/server";
 import * as Duration from "effect/Duration";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
@@ -41,6 +39,7 @@ import {
   routeHttpBaseUrl,
   usableRoutes,
 } from "./routes.ts";
+import { isKodeEnvironment } from "@t3tools/contracts/environment";
 
 // A v1 host restarting into v2 runs migrations before its descriptor answers again.
 const OUTDATED_HOST_RESTART_TIMEOUT = Duration.minutes(4);

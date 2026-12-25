@@ -1,4 +1,4 @@
-import type { HttpQuotaAccount } from "@t3tools/contracts";
+import type { HttpQuotaAccount } from "@t3tools/contracts/providerUsageLimits";
 import { safeHttpUrl } from "@t3tools/shared/usageLimits";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";

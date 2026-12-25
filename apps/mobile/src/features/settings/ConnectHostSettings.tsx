@@ -9,19 +9,19 @@ import {
 import {
   AuthRelayConfigureScope,
   AuthAccessWriteScope,
-  isManagedSettingPath,
-  type ServerConfig,
   AuthRelayWriteScope,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import {
   type KodeConnectDevicePolicy,
   KodeConnectEndpoint,
   type KodeConnectLinkState,
 } from "@t3tools/contracts/kode-connect";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Alert, View } from "react-native";

@@ -1,9 +1,6 @@
-import {
-  AuthFilesystemWriteScope,
-  ProjectWriteFileError,
-  type EnvironmentId,
-  type ProjectReadFileResult,
-} from "@t3tools/contracts";
+import { AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProjectWriteFileError, type ProjectReadFileResult } from "@t3tools/contracts/project";
 import {
   executeAtomQuery,
   runAtomCommand,

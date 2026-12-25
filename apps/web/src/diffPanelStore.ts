@@ -3,13 +3,12 @@ import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-de
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   trimAsciiWhitespace,
-  DEFAULT_DIFF_SCOPE,
-  type DefaultDiffScope,
   type RunId,
-  type ScopedThreadRef,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_DIFF_SCOPE, type DefaultDiffScope } from "@t3tools/contracts/settings";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 

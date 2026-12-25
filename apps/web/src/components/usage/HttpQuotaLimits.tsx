@@ -1,4 +1,4 @@
-import type { HttpQuotaAccount, HttpQuotaWindow } from "@t3tools/contracts";
+import type { HttpQuotaAccount, HttpQuotaWindow } from "@t3tools/contracts/providerUsageLimits";
 import {
   collectHttpQuotaSources,
   paceOf,

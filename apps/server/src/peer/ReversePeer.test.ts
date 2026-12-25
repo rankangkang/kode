@@ -4,10 +4,9 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationReadScope,
   type AuthEnvironmentScope,
-  REVERSE_PEER_PATH,
-  ReversePeerRequest,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { REVERSE_PEER_PATH, ReversePeerRequest } from "@t3tools/contracts/reversePeer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -18,8 +17,12 @@ import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Tool, Toolkit } from "effect/ai";
-import { HttpClient, HttpClientError, HttpRouter, HttpServer } from "effect/http";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -84,7 +87,12 @@ const setup = Effect.gen(function* () {
           streamStoredEventsFrom: () =>
             Stream.never.pipe(Stream.ensuring(Deferred.succeed(closed, undefined))),
         }),
-        Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
+        Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
+          eventLogId: "test-log",
+          latestApplicationSequence: Effect.succeed(0),
+          prunedThroughSequence: Effect.succeed(0),
+          holdsCursor: () => true,
+        }),
         Layer.succeedContext(localServer),
       ),
     ),

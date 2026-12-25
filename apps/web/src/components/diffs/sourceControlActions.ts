@@ -1,4 +1,4 @@
-import type { GitWorkingTreeMutationResult } from "@t3tools/contracts";
+import type { GitWorkingTreeMutationResult } from "@t3tools/contracts/git";
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";

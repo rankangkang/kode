@@ -1,4 +1,5 @@
-import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import {
   RelayEnvironmentEndpointFailure,
   type RelayManagedEndpointProviderKind,
@@ -107,10 +108,12 @@ export const ConnectionFailureCause = Schema.Literals([
   "dpop_proof_rejected",
   "not_linked",
   "relay_error",
+  "server_error",
   "tunnel_pending",
   "tunnel_not_enabled",
   "approval_pending",
   "ssh_environment_changed",
+  "sign_in_missing",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

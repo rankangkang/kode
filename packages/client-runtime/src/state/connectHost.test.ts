@@ -4,10 +4,9 @@ import {
   AuthRelayConfigureScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
-  AuthSessionId,
-  EnvironmentId,
   type AuthSessionState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   KODE_CONNECT_HOST_PATH,
   type KodeConnectBinding,
@@ -21,7 +20,8 @@ import * as Fiber from "effect/Fiber";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { ConnectInstanceView } from "../connect/directory.ts";

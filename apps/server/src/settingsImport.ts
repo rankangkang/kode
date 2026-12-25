@@ -1,29 +1,31 @@
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { KeybindingRule, MAX_KEYBINDINGS_COUNT } from "@t3tools/contracts/keybindings";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProjectCreatePayload } from "@t3tools/contracts/project";
+import {
+  ProviderInstanceConfigMap,
+  type ProviderInstanceConfig,
+  type ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
 import {
   AntigravitySettings,
   ClaudeSettings,
   ClientSettingsPatch,
   ClientSettingsSchema,
   CodexSettings,
-  CommandId,
   DefaultAppearancePreference,
   DefaultThemePreference,
-  KeybindingRule,
-  MAX_KEYBINDINGS_COUNT,
-  ModelSelection,
-  ProjectCreatePayload,
-  ProjectId,
-  ProviderInstanceConfigMap,
-  type ProviderInstanceConfig,
-  type ProviderInstanceId,
   ServerSettings as ServerSettingsSchema,
   ServerSettingsPatch,
+  secretSettingsFields,
+} from "@t3tools/contracts/settings";
+import {
   T3SettingsImportError,
   type T3SettingsImportPreview,
   type T3SettingsImportProject,
   type T3SettingsImportResult,
   type T3SettingsImportSelection,
-  secretSettingsFields,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settingsImport";
 import * as NodeSqlite from "node:sqlite";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
@@ -144,7 +146,7 @@ const excludedClientKeys = new Set<keyof ClientSettingsPatch>([
   "loadBalancingWeights",
 ]);
 const clientKeys = (
-  Object.keys(ClientSettingsPatch.fields) as Array<keyof ClientSettingsPatch>
+  Object.keys(ClientSettingsSchema.fields) as Array<keyof ClientSettingsPatch>
 ).filter((key) => !excludedClientKeys.has(key));
 
 const MAX_CONFIG_BYTES = 4 * 1024 * 1024;

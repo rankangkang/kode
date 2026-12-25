@@ -5,12 +5,13 @@ import * as Option from "effect/Option";
 import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-} from "@t3tools/contracts";
-import { matchesKodeConnectBaseUrl } from "@t3tools/contracts/kode-connect";
+} from "@t3tools/contracts/environment";
 import * as Result from "effect/Result";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import { FetchHttpClient, HttpClientError, type HttpMethod } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import type * as HttpMethod from "effect/http/HttpMethod";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection, PreparedHttpAuthorization } from "../connection/model.ts";
@@ -26,6 +27,7 @@ import {
   RemoteEnvironmentAuthTimeoutError,
   type RemoteEnvironmentRequestError,
 } from "../rpc/http.ts";
+import { matchesKodeConnectBaseUrl } from "@t3tools/contracts/kode-connect";
 
 export interface EnvironmentHttpAuthHeaders {
   readonly authorization?: string;
@@ -352,6 +354,9 @@ const executeEnvironmentRequestCore = Effect.fnUntraced(function* <A, E, R>(
                 ? {}
                 : { source: authorization.relaySource }),
               ...(rejectedAccessToken === undefined ? {} : { rejectedAccessToken }),
+              ...(input.prepared.target._tag === "RelayConnectionTarget"
+                ? {}
+                : { directHttpBaseUrl: httpBaseUrl }),
             })
             .pipe(Effect.mapError(authFetchError));
           // A learned direct route keeps its own origin; only the token renews.

@@ -1,11 +1,7 @@
-import {
-  ExecutionEnvironmentDescriptor,
-  type AuthSessionId,
-  type EnvironmentId,
-  REVERSE_PEER_ORIGIN,
-  PeerLinkError,
-  type ReversePeerRequest,
-} from "@t3tools/contracts";
+import type { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { PeerLinkError } from "@t3tools/contracts/peerLink";
+import { REVERSE_PEER_ORIGIN, type ReversePeerRequest } from "@t3tools/contracts/reversePeer";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

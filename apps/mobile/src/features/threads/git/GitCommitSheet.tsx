@@ -5,7 +5,7 @@ import {
 import { reviewEnvironment } from "../../../state/review";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { FitSheet } from "../../../components/ui/FitSheet";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { Button } from "../../../components/ui/Button";

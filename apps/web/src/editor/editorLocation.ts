@@ -1,4 +1,5 @@
-import { ReaderRevision, type ProjectContentMatch, type ReaderLocation } from "@t3tools/contracts";
+import { ReaderRevision, type ReaderLocation } from "@t3tools/contracts/editorWorkspace";
+import type { ProjectContentMatch } from "@t3tools/contracts/project";
 import * as Schema from "effect/Schema";
 
 import { EditorPath } from "@t3tools/shared/selectionExcerpts";

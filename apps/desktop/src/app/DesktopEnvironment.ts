@@ -3,8 +3,7 @@ import type {
   DesktopAppStageLabel,
   DesktopRuntimeArch,
   DesktopRuntimeInfo,
-} from "@t3tools/contracts";
-import { assertSeparateKodeHome, KODE_HOME_CONFLICT_MESSAGE } from "@t3tools/shared/kodeHome";
+} from "@t3tools/contracts/ipc";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,6 +19,7 @@ import { resolveDesktopBaseDir, resolveDesktopStateDir } from "./DesktopStatePat
 import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
 import { CLIENT_SETTINGS_FILE_NAME } from "@t3tools/shared/clientSettingsFile";
 import type { OtlpProtocol } from "@t3tools/shared/observability";
+import { assertSeparateKodeHome, KODE_HOME_CONFLICT_MESSAGE } from "@t3tools/shared/kodeHome";
 
 export interface MakeDesktopEnvironmentInput {
   readonly dirname: string;

@@ -2,7 +2,7 @@ import { ConnectProofKeyId, ConnectProofKeyStore } from "@t3tools/client-runtime
 import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
 import * as Option from "effect/Option";
 import { msg, mSource, type M } from "gt-i18n";
-import type { DesktopBridge } from "@t3tools/contracts";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { DpopProof } from "@t3tools/client-runtime/relay";
 import { computeDpopJwkThumbprint, DpopPublicJwk } from "@t3tools/shared/dpop";
 import * as Digest from "effect/crypto/Digest";

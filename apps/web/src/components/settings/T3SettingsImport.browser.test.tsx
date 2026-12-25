@@ -1,15 +1,13 @@
 import "~/index.css";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   T3SettingsImportPreview,
   T3SettingsImportResult,
-} from "@t3tools/contracts";
-import {
-  EnvironmentId as EnvironmentIdValue,
-  ProjectId,
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settingsImport";
+import { EnvironmentId as EnvironmentIdValue, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 

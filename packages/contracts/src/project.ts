@@ -517,6 +517,8 @@ export const ProjectFileFailure = Schema.Literals([
   "resolved_path_outside_root",
   "path_not_file",
   "binary_file",
+  // Only for a write that names `ifRevisions`.
+  "changed_on_disk",
   "operation_failed",
   "revision_conflict",
 ]);
@@ -578,6 +580,10 @@ export const ProjectWriteFileInput = Schema.Struct({
   contents: Schema.String,
   // Only new hosts advertise and honor guarded writes.
   expectedRevision: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
+  // `fileContentRevision` of each text this write may replace. A file with any other text than these
+  // and `contents`, or a deleted one, stays as it is and the write fails with `changed_on_disk`.
+  // Omitted, it replaces what is there.
+  ifRevisions: Schema.optional(Schema.Array(Schema.String)),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 

@@ -1,13 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-  type EnvironmentId,
-  type ProjectId,
-  type T3SettingsImportCategory,
-  type T3SettingsImportDesktopAppearance,
-  type T3SettingsImportPreview,
-  type T3SettingsImportResult,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
+import type {
+  T3SettingsImportCategory,
+  T3SettingsImportDesktopAppearance,
+  T3SettingsImportPreview,
+  T3SettingsImportResult,
+} from "@t3tools/contracts/settingsImport";
 import { Link } from "@tanstack/react-router";
 import { DownloadIcon, FolderOpenIcon } from "lucide-react";
 import { plural, part, T, useGT } from "gt-react";

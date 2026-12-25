@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { ConnectDirectoryView, ConnectInstanceView } from "@t3tools/client-runtime/connect";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";

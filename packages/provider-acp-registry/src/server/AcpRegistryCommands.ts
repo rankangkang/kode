@@ -1,4 +1,4 @@
-import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts";
+import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 
 const MAX_ID_LENGTH = 128;
 const MAX_DESCRIPTION_LENGTH = 1_024;

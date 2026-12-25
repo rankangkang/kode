@@ -1,4 +1,4 @@
-import { T3SettingsImportDesktopAppearance } from "@t3tools/contracts";
+import { T3SettingsImportDesktopAppearance } from "@t3tools/contracts/settingsImport";
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

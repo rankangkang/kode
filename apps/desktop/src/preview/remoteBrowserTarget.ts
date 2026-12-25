@@ -1,4 +1,5 @@
-import { EnvironmentId, DESKTOP_BROWSER_RELAY_PATH } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DESKTOP_BROWSER_RELAY_PATH } from "@t3tools/contracts/desktopBrowser";
 
 export function remoteBrowserTarget(runtimeTabId: string) {
   try {

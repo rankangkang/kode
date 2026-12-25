@@ -1,5 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { AuthPreviewOperateScope } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import { useGT } from "gt-react";
 import * as Option from "effect/Option";
 import { useRemoteBrowserSharing, setRemoteBrowserSharing } from "~/browser/remoteBrowserSharing";

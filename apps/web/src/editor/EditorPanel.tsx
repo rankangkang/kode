@@ -2,12 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import {
-  AuthFilesystemWriteScope,
-  type ProjectId,
-  type ReaderLocation,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ReaderLocation } from "@t3tools/contracts/editorWorkspace";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
 import { FolderTreeIcon, SearchIcon, XIcon } from "lucide-react";

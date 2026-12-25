@@ -1,16 +1,16 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import {
   DesktopPeerBridgeGrant,
   type DesktopPeerBridgeInput,
   type DesktopPeerBridgeState,
-  ExecutionEnvironmentDescriptor,
   REVERSE_PEER_MAX_BUFFER_BYTES,
   REVERSE_PEER_MAX_FRAME_BYTES,
   REVERSE_PEER_PATH,
   REVERSE_PEER_HEARTBEAT_INTERVAL_MS,
   REVERSE_PEER_IDLE_TIMEOUT_MS,
   ReversePeerRequest,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reversePeer";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";

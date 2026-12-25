@@ -37,7 +37,7 @@ vi.mock("./browserDefaults", () => ({
 }));
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { openNativeBrowserRequest } from "./nativeBrowserRequests";
 
 describe("native browser consent", () => {

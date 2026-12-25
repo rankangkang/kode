@@ -1,8 +1,8 @@
-import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts/settings";
 
 import { connectStorageNamespace, isConnectServerBuild } from "./cloud/connectServer";
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
 const CLIENT_SETTINGS_STORAGE_KEY = `${connectStorageNamespace}:client-settings:v1`;
 

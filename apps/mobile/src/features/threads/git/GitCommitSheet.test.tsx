@@ -2,7 +2,7 @@ import type {
   GitActionRequestInput,
   RunVcsStackedActionInput,
 } from "@t3tools/client-runtime/state/vcs";
-import type { VcsStatusResult } from "@t3tools/contracts";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

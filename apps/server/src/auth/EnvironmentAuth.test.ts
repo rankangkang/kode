@@ -2,10 +2,8 @@ import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthAdministrativeClientScopes,
-  AuthStandardClientScopes,
   connectDeviceVerificationCode,
-} from "@t3tools/contracts";
-import { kodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
+} from "@t3tools/contracts/auth";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,6 +23,8 @@ import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { kodeConnectBindingSubject } from "@t3tools/contracts/kode-connect";
 
 const TEST_SERVER_PORT = 13_773;
 

@@ -52,7 +52,7 @@ describe("searchSettings", () => {
     });
     expect(searchSettings("Kode Connect")[0]?.to).toBe("/settings/connect");
     expect(mSource(SETTINGS_SECTION_LABELS["/settings/connect"])).toBe("Connect services");
-    const connections = settingsNavGroups(true, false).find((group) =>
+    const connections = settingsNavGroups(true).find((group) =>
       group.paths.includes("/settings/connections"),
     );
     expect(connections?.paths).toEqual([
@@ -104,26 +104,6 @@ describe("searchSettings", () => {
     }
   });
 
-  it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
-    for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "mcp",
-        filterAvailableSettingsSearchItems({
-          hasCloudPublicConfig: false,
-          hasEnvironment: true,
-          hasProviderSettingsEnvironment: true,
-          canManageLocalBackend: false,
-          isWslSettingsRowVisible: false,
-          hasThreadAutoSettlement: false,
-          hasMcpGatewayEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(enabled);
-      expect(searchPaths.includes("/settings/tools")).toBe(enabled);
-    }
-  });
-
   it("finds settings by the section heading they sit under", () => {
     const ids = (query: string) => searchSettings(query).map((item) => item.id);
     expect(ids("creation")).toEqual(
@@ -136,6 +116,7 @@ describe("searchSettings", () => {
     expect(ids("confirmations")).toEqual(
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
+    expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {
@@ -226,7 +207,6 @@ describe("searchSettings", () => {
       hasFastWorktreeCheckoutEnvironment: true,
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
-      hasMcpGatewayEnvironment: true,
     }).filter((item) => item.to === "/settings/labs");
 
     const blockedInAllScope = labsItems
@@ -250,7 +230,7 @@ describe("searchSettings", () => {
 
 describe("settings search targets", () => {
   it("groups editing and language servers under the Editor page in Code", () => {
-    const code = settingsNavGroups(false, false).find((group) =>
+    const code = settingsNavGroups(false).find((group) =>
       group.paths.includes("/settings/projects"),
     );
     expect(code?.paths).toEqual([

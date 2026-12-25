@@ -1,23 +1,25 @@
 import * as Queue from "effect/Queue";
 
 import { expect, it } from "@effect/vitest";
-import { ServerNpmReleaseError, type ManagedPolicyDocument } from "@t3tools/contracts";
-import {
-  cliReleaseAssetUrl,
-  cliReleaseIndexPageUrl,
-  CLI_RELEASE_METADATA_FILE,
-  CLI_RELEASE_DEFAULT_BASE_URL,
-} from "@t3tools/shared/cliRelease";
+import { ServerNpmReleaseError } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as NpmRelease from "./npmRelease.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Deferred from "effect/Deferred";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
+import {
+  cliReleaseAssetUrl,
+  cliReleaseIndexPageUrl,
+  CLI_RELEASE_METADATA_FILE,
+  CLI_RELEASE_DEFAULT_BASE_URL,
+} from "@t3tools/shared/cliRelease";
 
 const version = "0.1.5-nightly.20261030.1";
 const stable = "0.1.4";

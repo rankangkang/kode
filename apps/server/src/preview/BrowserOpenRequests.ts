@@ -1,14 +1,11 @@
+import { CommandId, TurnItemId, type NodeId, type RunId } from "@t3tools/contracts/baseSchemas";
 import {
   BrowserOpenRequestError,
-  CommandId,
-  TurnItemId,
   type BrowserOpenAnswerInput,
   type BrowserOpenRequest,
   type BrowserOpenRequestStatus,
-  type NodeId,
   type PreviewSessionSnapshot,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

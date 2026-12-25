@@ -1,14 +1,13 @@
 import "~/index.css";
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
-import {
-  EnvironmentId,
-  ServerConfig,
-  type ManagedPolicySummary,
-  type ReaderLanguageServers,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ReaderLanguageServers } from "@t3tools/contracts/editorWorkspace";
+import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import { ServerConfig } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";

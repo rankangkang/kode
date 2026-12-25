@@ -7,8 +7,8 @@ import {
   DesktopBrowserEvent,
   type DesktopBrowserAccess,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
-  type PreviewAutomationLoadError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopBrowser";
+import type { PreviewAutomationLoadError } from "@t3tools/contracts/previewAutomation";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -60,7 +60,9 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly attached: Stream.Stream<DesktopTabKey>;
     readonly isAttached: (key: DesktopTabKey) => Effect.Effect<boolean>;
     /** Whether a desktop window draws the tab on screen, which no streamed viewer counts. */
-    readonly isShown: (key: DesktopTabKey) => boolean;
+    readonly isShown: (key: DesktopTabKey, ifUnknown?: boolean) => boolean;
+    /** Whether the desktop app itself records the tab, which it can do while the tab is hidden. */
+    readonly isRecording: (key: DesktopTabKey) => boolean;
     /** Resolves true once the tab is shown, or false on timeout. */
     readonly awaitShown: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     /** A load failure the desktop saw, possibly before the server connected to the tab. */
@@ -87,6 +89,7 @@ const make = Effect.gen(function* () {
   const attachedTabs = new Set<string>();
   // Missing reports protect desktop tabs until the renderer explicitly marks them hidden.
   const shownTabs = new Map<string, boolean>();
+  const recordingTabs = new Set<string>();
   const shownReports = yield* PubSub.unbounded<string>();
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
@@ -147,6 +150,7 @@ const make = Effect.gen(function* () {
       case "detached": {
         attachedTabs.delete(id);
         shownTabs.delete(id);
+        recordingTabs.delete(id);
         loadFailures.delete(id);
         if (previous) access.set(id, { ...previous, state: "human_controlled" });
         const queue = inbound.get(id);
@@ -158,6 +162,10 @@ const make = Effect.gen(function* () {
       case "shown":
         shownTabs.set(id, event.shown);
         return event.shown ? PubSub.publish(shownReports, id).pipe(Effect.asVoid) : Effect.void;
+      case "recording":
+        if (event.recording) recordingTabs.add(id);
+        else recordingTabs.delete(id);
+        return Effect.void;
     }
   };
 
@@ -282,7 +290,7 @@ const make = Effect.gen(function* () {
     return `ws://127.0.0.1:${address.port}/${secret}`;
   });
 
-  const isShown = (key: DesktopTabKey) => shownTabs.get(keyOf(key)) ?? true;
+  const isShown = (key: DesktopTabKey, ifUnknown = true) => shownTabs.get(keyOf(key)) ?? ifUnknown;
 
   return DesktopBrowserChannel.of({
     available: inputFd !== undefined && controlFd !== undefined,
@@ -318,11 +326,12 @@ const make = Effect.gen(function* () {
       return Effect.sync(() => attachedTabs.has(keyOf(key)));
     }),
     isShown,
+    isRecording: (key) => recordingTabs.has(keyOf(key)),
     awaitShown: Effect.fn("DesktopBrowserChannel.awaitShown")(function (key, timeout) {
       return Effect.scoped(
         Effect.gen(function* () {
           const subscription = yield* PubSub.subscribe(shownReports);
-          if (isShown(key)) return true;
+          if (isShown(key, false)) return true;
           return yield* Stream.fromSubscription(subscription).pipe(
             Stream.filter((id) => id === keyOf(key)),
             Stream.runHead,

@@ -10,7 +10,11 @@ import {
   StreamMessageReader,
   StreamMessageWriter,
 } from "vscode-jsonrpc/node";
-import { EditorRequestError, type ReaderLocation, type ReaderQuery } from "@t3tools/contracts";
+import {
+  EditorRequestError,
+  type ReaderLocation,
+  type ReaderQuery,
+} from "@t3tools/contracts/editorWorkspace";
 import type { ResolvedSpawnCommand } from "@t3tools/shared/shell";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 

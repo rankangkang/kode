@@ -10,14 +10,10 @@ import {
 } from "@t3tools/client-runtime/state/revisionedQuery";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { uncommittedReviewSource } from "@t3tools/client-runtime/state/review";
-import {
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type GitPartialChangeInput,
-  type ScopedThreadRef,
-  type ThreadId,
-  type VcsStatusResult,
-} from "@t3tools/contracts";
+import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { GitPartialChangeInput, VcsStatusResult } from "@t3tools/contracts/git";
 import {
   buildReviewCommentTarget,
   formatReviewSelectedRangeLabel,
@@ -27,14 +23,14 @@ import { preferencesAtom, readPreferences, savePreferences } from "../../state/p
 import { useEnvironmentScope } from "../../state/server.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { confirmAlert, showAlert } from "../../ui/uikit.ts";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, plural, part } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { useMessages } from "../../i18n/messages.ts";
+import { useLocale, useMessages } from "../../i18n/messages.ts";
 import {
   SplitInspector,
   type SplitInspectorConfig,
@@ -72,8 +68,8 @@ import {
 import { type ReviewDiffHandle, ReviewDiffView } from "./ReviewDiffView.tsx";
 import {
   applyReviewDiffMetadata,
-  buildReviewParsedDiff,
   buildReviewSectionItems,
+  getCachedReviewParsedDiff,
   getReadyReviewCheckpoints,
   getReviewSectionIdForCheckpoint,
   type ReviewGitSectionKind,
@@ -131,6 +127,7 @@ export interface ThreadReviewInspectorProps {
  */
 export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewInspectorProps }) {
   const m = useMessages();
+  const locale = useLocale();
   const theme = useTheme();
   const insets = useSafeArea("left", "right");
   const selectionBarBottom = useFloatingBottom(12);
@@ -272,14 +269,24 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const diffText = section?.diff;
   const files = section?.files;
   const truncated = section?.truncated;
-  const parsedPreview = applyReviewDiffMetadata(buildReviewParsedDiff(diffText, sectionKey, m), {
-    ...(files === undefined ? {} : { files }),
-    ...(truncated === undefined ? {} : { truncated }),
-  });
+  const source = section?.source;
+  const parsedPreview = useMemo(
+    () =>
+      applyReviewDiffMetadata(
+        getCachedReviewParsedDiff(diffText, sectionKey, m, locale),
+        {
+          ...(files === undefined ? {} : { files }),
+          ...(truncated === undefined ? {} : { truncated }),
+          ...(source === undefined ? {} : { source }),
+        },
+        m,
+      ),
+    [diffText, files, truncated, source, sectionKey, m, locale],
+  );
   const { parsed, loadFile } = useLocalReviewFiles({
     environmentId,
     cwd,
-    source: section?.source,
+    source,
     fallback: parsedPreview,
   });
   const pending = useAtomValue(pendingReviewCommentsAtom(threadRef));
@@ -300,8 +307,8 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
     [pending, section?.id],
   );
   const data = useMemo(
-    () => getCachedNativeReviewDiffData({ parsedDiff: parsed, comments }),
-    [parsed, comments],
+    () => getCachedNativeReviewDiffData({ parsedDiff: parsed, comments, locale, resolve: m }),
+    [parsed, comments, locale, m],
   );
 
   const defaultWordWrap = useAtomValue(preferencesAtom, (p) => p.codeWordBreak);
@@ -930,6 +937,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
           ) : null}
           <Pressable
             onPress={clearSelection}
+            accessibilityTitle={m(msg("Clear line selection"))}
             layout={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
           >
             <Icon name="xmark" size={15} color={theme.secondary} />

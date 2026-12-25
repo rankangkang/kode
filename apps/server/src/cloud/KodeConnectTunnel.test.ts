@@ -11,7 +11,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
-import { HttpServerRequest } from "effect/http";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import {
   KODE_CONNECT_TUNNEL_SUBPROTOCOL,
   type KodeConnectBinding,

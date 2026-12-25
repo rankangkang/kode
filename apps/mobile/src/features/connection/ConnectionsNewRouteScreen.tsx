@@ -15,10 +15,9 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { parseKodeConnectReference } from "@t3tools/contracts/kode-connect";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -44,6 +43,7 @@ import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage, openSettings } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { openAccount } from "../layout/account-presentation";
+import { parseKodeConnectReference } from "@t3tools/contracts/kode-connect";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;

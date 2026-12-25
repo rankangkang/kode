@@ -1,4 +1,5 @@
-import { ReaderRevision, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ReaderRevision } from "@t3tools/contracts/editorWorkspace";
 import { workspaceFileSaves } from "~/components/files/workspaceFileDisk";
 import { workspaceFileSaveKey } from "~/components/files/workspaceFileSaves";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";

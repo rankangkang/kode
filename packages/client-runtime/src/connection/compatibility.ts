@@ -8,7 +8,7 @@ import {
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   isKodeEnvironment,
   type ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
 
 import { ConnectionBlockedError } from "./model.ts";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";

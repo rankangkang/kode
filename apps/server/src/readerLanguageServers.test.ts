@@ -9,7 +9,7 @@ import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import * as ServerConfig from "./config.ts";
 import { ServerSettingsService } from "./serverSettings.ts";
 import * as ReaderLanguageServers from "./readerLanguageServers.ts";

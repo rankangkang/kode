@@ -7,17 +7,17 @@ import {
 } from "@t3tools/client-runtime/connect";
 import { isConnectHostSshError } from "@t3tools/client-runtime/state/connect-host";
 import { errorI18nMessage, resolveMarkedText } from "@t3tools/client-runtime/errors";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
   AuthAccessWriteScope,
-  AuthSessionId,
-  isManagedSettingPath,
-  type ServerConfig,
-} from "@t3tools/contracts";
-import { Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
+} from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   type KodeConnectBinding,
   type KodeConnectLinkState,

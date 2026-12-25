@@ -28,8 +28,8 @@ export function RightPanelResizeHandle({
       className={cn(
         "group absolute z-40 touch-none select-none outline-none [-webkit-app-region:no-drag]",
         edge === "left"
-          ? "inset-y-0 left-0 w-1 cursor-col-resize any-pointer-coarse:w-2"
-          : "inset-x-0 h-1 cursor-row-resize any-pointer-coarse:h-2",
+          ? "inset-y-0 left-0 w-2 cursor-col-resize"
+          : "inset-x-0 h-2 cursor-row-resize",
         edge === "top" && "top-0",
         edge === "bottom" && "bottom-0",
         className,

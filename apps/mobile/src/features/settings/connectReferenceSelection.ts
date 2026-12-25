@@ -1,5 +1,5 @@
 import type { KodeConnectReference } from "@t3tools/contracts/kode-connect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 export const connectHostReferenceAtom = Atom.make<Extract<
   KodeConnectReference,

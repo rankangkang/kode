@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A real HTTP peer verifies raw headers, redirects and socket cancellation.
 import { expect, it } from "vite-plus/test";
 import * as NodeHttp from "node:http";
-import { REVERSE_PEER_MAX_STREAMS, type ReversePeerResponse } from "@t3tools/contracts";
+import { REVERSE_PEER_MAX_STREAMS, type ReversePeerResponse } from "@t3tools/contracts/reversePeer";
 import { PeerForwarder, peerForwardHeaders, peerForwardTarget } from "./peerForwarder.ts";
 
 it("confines peer requests to exact routes on the managed loopback backend", () => {

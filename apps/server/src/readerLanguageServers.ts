@@ -1,12 +1,12 @@
 import {
   EditorRequestError,
-  isManagedSettingPath,
   isReaderTypeScriptPath,
   type ReaderLanguageServerInstallInput,
   type ReaderLanguageServerPresetId,
   type ReaderLanguageServerStatus,
   type ReaderLanguageServers,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/editorWorkspace";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   resolveSpawnCommand,

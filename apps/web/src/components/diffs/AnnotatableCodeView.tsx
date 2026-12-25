@@ -9,8 +9,9 @@ import type {
   SelectedLineRange,
 } from "@pierre/diffs";
 import type { CodeViewHandle, CodeViewProps } from "@pierre/diffs/react";
-import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -30,6 +31,7 @@ import { readDiffQuote, readDiffSelection } from "./diffSelectionQuote";
 import type { SelectionAction } from "~/lib/selectionQuote";
 import { SelectionQuoteActions } from "../chat/SelectionQuoteActions";
 import { StyledDiffCodeView, type StyledDiffCodeViewOptions } from "./StyledDiffCodeView";
+import { useRef } from "react";
 
 interface DiffCommentAnnotationEntry {
   id: string;

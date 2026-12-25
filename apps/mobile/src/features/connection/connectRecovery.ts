@@ -1,5 +1,5 @@
 import type { ConnectInstanceView, ConnectPendingSelection } from "@t3tools/client-runtime/connect";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 export function hasConnectRecoveryTargets(instances: ReadonlyArray<ConnectInstanceView>): boolean {
   return instances.some(

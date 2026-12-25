@@ -1,4 +1,4 @@
-import { EditorPath, isEditorPath, ReaderRevision } from "@t3tools/contracts";
+import { EditorPath, isEditorPath, ReaderRevision } from "@t3tools/contracts/editorWorkspace";
 import * as Schema from "effect/Schema";
 export { EditorPath, isEditorPath };
 

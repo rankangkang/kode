@@ -1,10 +1,10 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import type { ChatPanelPosition } from "@t3tools/contracts/settings";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { previewRuntimeTabId } from "../../browser/previewRuntimeTabId";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { useThreadPreviewState } from "../../previewStateStore";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
+import type { ChatPanelPosition } from "@t3tools/contracts/settings";
 
 type ChatRightPanelProps = Omit<
   RightPanelTabsProps,
