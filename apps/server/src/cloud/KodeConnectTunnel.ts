@@ -406,9 +406,13 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
   const noteUpgradeStatus = (status: number) => {
     if (status === 401 || status === 403) upgradeStatus = status;
   };
-  const baseConnector = buildConnector(
-    input.hostTunnelCaPem === undefined ? {} : { ca: tunnelCaCertificates(input.hostTunnelCaPem) },
-  );
+  // Force HTTP/1.1 so WebSocket upgrades do not negotiate h2 against gateways without RFC 8441 Extended CONNECT.
+  const baseConnector = buildConnector({
+    allowH2: false,
+    ...(input.hostTunnelCaPem === undefined
+      ? {}
+      : { ca: tunnelCaCertificates(input.hostTunnelCaPem) }),
+  });
   const connector = (
     options: Parameters<typeof baseConnector>[0],
     callback: Parameters<typeof baseConnector>[1],
@@ -426,7 +430,7 @@ export const runTunnelSession = Effect.fn("KodeConnectTunnel.runSession")(functi
       }
     });
   };
-  const agent = new UndiciAgent({ connect: connector });
+  const agent = new UndiciAgent({ allowH2: false, connect: connector });
   const dispatcher = {
     isMockActive: false,
     dispatch(options: unknown, handler: unknown) {

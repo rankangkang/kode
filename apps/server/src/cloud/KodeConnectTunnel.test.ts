@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The Connect tunnel owns native HTTP sockets and their timers.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
+import * as NodeHttp2 from "node:http2";
 import * as NodeHttps from "node:https";
 import type * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
@@ -185,7 +186,7 @@ const sampleBinding: KodeConnectBinding = {
   hostTunnelUrl: "wss://connect.example.test/v1/host-tunnel",
 };
 
-const listenServer = (server: NodeHttp.Server) =>
+const listenServer = (server: NodeHttp.Server | NodeHttp2.Http2SecureServer) =>
   Effect.callback<number>((resume) => {
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
@@ -193,9 +194,9 @@ const listenServer = (server: NodeHttp.Server) =>
     });
   });
 
-const closeServer = (server: NodeHttp.Server) =>
+const closeServer = (server: NodeHttp.Server | NodeHttp2.Http2SecureServer) =>
   Effect.callback<void>((resume) => {
-    server.closeAllConnections();
+    if ("closeAllConnections" in server) server.closeAllConnections();
     server.close(() => resume(Effect.void));
   });
 
@@ -490,6 +491,50 @@ describe("KodeConnectTunnel", () => {
         expect(mismatched.errorCode).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
       }),
     ),
+  );
+
+  it.live(
+    "negotiates HTTP/1.1 when the tunnel gateway prefers HTTP/2 without Extended CONNECT",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const openSockets = new Set<NodeStream.Duplex>();
+          let upgraded = false;
+          const relayServer = NodeHttp2.createSecureServer({
+            key: TEST_TUNNEL_KEY,
+            cert: TEST_TUNNEL_CA,
+            allowHTTP1: true,
+          });
+          relayServer.on("tlsClientError", () => undefined);
+          relayServer.on("upgrade", (req, socket) => {
+            upgraded = true;
+            openSockets.add(socket);
+            socket.on("close", () => openSockets.delete(socket));
+            const ws = acceptWsUpgrade(req, socket, KODE_CONNECT_TUNNEL_SUBPROTOCOL);
+            ws.close(1000, "done");
+          });
+          const relayPort = yield* listenServer(relayServer);
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              for (const socket of openSockets) socket.destroy();
+            }).pipe(Effect.andThen(closeServer(relayServer))),
+          );
+
+          const result = yield* runTunnelSession({
+            binding: sampleBinding,
+            tunnelUrl: `wss://127.0.0.1:${relayPort}/v1/host-tunnel`,
+            authProof: "test-tunnel-jwt",
+            localPort: 1,
+            hostTunnelCaPem: TEST_TUNNEL_CA,
+          });
+          expect(result).toEqual({
+            stopReconnect: false,
+            opened: true,
+            rejected: false,
+          });
+          expect(upgraded).toBe(true);
+        }),
+      ),
   );
 
   it.live("classifies HTTP upgrade rejections as auth_rejected", () =>
