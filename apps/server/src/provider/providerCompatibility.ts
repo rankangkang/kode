@@ -92,7 +92,7 @@ export function resolveProviderCompatibility(
     status === "broken"
       ? "This provider version is known to be incompatible with this T3 Code release."
       : status === "unsupported"
-        ? "This provider version is outside the supported range for this T3 Code release."
+        ? "This provider version is outside the supported range for this Kode release."
         : status === "graceful"
           ? "This provider version has limited compatibility with this T3 Code release."
           : null;
