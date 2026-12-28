@@ -476,7 +476,7 @@ describe("recheckAvailability", () => {
       Layer.provide(
         Layer.mergeAll(
           NodeServices.layer,
-          DesktopConfig.layerTest({ T3CODE_HOME: "/home/test/.t3" }),
+          DesktopConfig.layerTest({ T3CODE_HOME: "/home/test/.kode" }),
         ),
       ),
     );

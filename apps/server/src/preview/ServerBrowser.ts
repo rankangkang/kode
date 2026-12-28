@@ -3097,13 +3097,16 @@ const make = Effect.gen(function* () {
           manager.list({ threadId: ThreadId.make(request.threadId) }),
         );
         const selected =
-          request.tabId === undefined
-            ? latestThreadTab(request.threadId, request.agentSessionId)
-            : await runPromise(
+          tab ??
+          (request.tabId !== undefined &&
+          desktopChannel.remoteAccess({ threadId: request.threadId, tabId: request.tabId })
+            ?.state === "available"
+            ? await runPromise(
                 findTab(request.threadId, request.tabId).pipe(
                   Effect.orElseSucceed(() => undefined),
                 ),
-              );
+              )
+            : undefined);
         const status = await statusWithTitle(selected, request.agentSessionId);
         return {
           ...status,
