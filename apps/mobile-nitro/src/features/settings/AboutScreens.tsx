@@ -47,10 +47,10 @@ export function AboutScreen() {
         footer={
           isAndroid
             ? m(
-                msg`${{ product: "T3 Code" }} for Android, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
+                msg`${{ product: "Kode" }} for Android, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
               )
             : m(
-                msg`${{ product: "T3 Code" }} for iOS, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
+                msg`${{ product: "Kode" }} for iOS, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
               )
         }
       >
@@ -117,8 +117,7 @@ export function AboutScreen() {
                 {...(version !== undefined && !connected
                   ? { subtitle: m(msg`Last known host version ${{ version }}`) }
                   : {
-                      detail:
-                        version === undefined ? m(msg("Not connected")) : `T3 Code ${version}`,
+                      detail: version === undefined ? m(msg("Not connected")) : `Kode ${version}`,
                     })}
               />
             );

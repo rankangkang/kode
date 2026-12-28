@@ -940,7 +940,7 @@ export function CodexManagedRuntimeFields({
     <>
       <ManagedPathRow
         title={gt`Command`}
-        description={gt`The copy of Codex that T3 Code installed.`}
+        description={gt`The copy of Codex that Kode installed.`}
         path={installation.data?.executablePath}
         missing={installation.error ? gt`Could not read runtime path` : gt`Not installed`}
       />

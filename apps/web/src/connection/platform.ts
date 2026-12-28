@@ -247,7 +247,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
         return yield* new ConnectionBlockedError({
           reason: "configuration",
           detail: m(
-            msg`${{ label: descriptor.label }} runs T3 Code ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion }}, and that server could not accept its pairing. Restart the T3 server on ${{ label: descriptor.label }} so it runs ${{ appVersion }}, then retry.`,
+            msg`${{ label: descriptor.label }} runs Kode ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion }}, and that server could not accept its pairing. Restart the Kode server on ${{ label: descriptor.label }} so it runs ${{ appVersion }}, then retry.`,
           ),
         });
       }),
