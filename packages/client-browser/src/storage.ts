@@ -1412,10 +1412,7 @@ export function createBrowserStorage(options: BrowserStorageOptions) {
                 encoded.value,
                 (stored) =>
                   wanted() &&
-                  storedThreadIsOlderThan(
-                    isPackedThread(stored) ? stored.head : stored,
-                    snapshot.snapshotSequence,
-                  ),
+                  storedThreadIsOlderThan(isPackedThread(stored) ? stored.head : stored, snapshot),
               ),
             );
           },

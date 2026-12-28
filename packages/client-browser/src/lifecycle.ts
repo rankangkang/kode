@@ -1,7 +1,53 @@
 import { Connectivity, Wakeups } from "@t3tools/client-runtime/connection";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
+import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+
+const desktopBridge = (): DesktopBridge | undefined =>
+  typeof window === "undefined"
+    ? undefined
+    : (window as Window & { readonly desktopBridge?: DesktopBridge }).desktopBridge;
+
+// Desktop reports an unthrottled hidden page as visible while a pop-out or agent capture is open.
+let desktopWindowHidden = false;
+let pageWasHidden = false;
+const pageReturnListeners = new Set<() => void>();
+if (typeof window !== "undefined") {
+  const onHiddenChange = desktopBridge()?.onWindowHiddenStateChange;
+  if (typeof onHiddenChange === "function") {
+    const setHidden = (hidden: boolean) => {
+      if (hidden === desktopWindowHidden) return;
+      desktopWindowHidden = hidden;
+      const pageReturned = pageWasHidden;
+      pageWasHidden = hidden && window.document.visibilityState === "hidden";
+      if (pageReturned) for (const listener of pageReturnListeners) listener();
+    };
+    onHiddenChange(setHidden);
+    // Desktop does not report the return of a window that was only covered on Windows.
+    window.addEventListener("focus", () => setHidden(false));
+    // A page that reads hidden is throttled again and sees its own return.
+    window.document.addEventListener("visibilitychange", () => {
+      if (window.document.visibilityState !== "hidden") return;
+      desktopWindowHidden = false;
+      pageWasHidden = false;
+    });
+  }
+}
+
+function subscribePageReturn(listener: () => void): () => void {
+  const onVisibilityChange = () => {
+    if (window.document.visibilityState === "visible" && !pageWasHidden) listener();
+  };
+  window.document.addEventListener("visibilitychange", onVisibilityChange);
+  pageReturnListeners.add(onVisibilityChange);
+  return () => {
+    window.document.removeEventListener("visibilitychange", onVisibilityChange);
+    pageReturnListeners.delete(onVisibilityChange);
+  };
+}
+
 export function createBrowserLifecycle(
   accountChanges: Stream.Stream<"credentials-changed"> = Stream.never,
 ) {
@@ -58,24 +104,29 @@ export function createBrowserLifecycle(
     ).pipe(Effect.asVoid),
   );
 
-  const layerWakeups = Wakeups.layer({
-    changes: Stream.mergeAll(
+  const layerWakeups = Layer.effect(
+    Wakeups.ConnectionWakeups,
+    Stream.mergeAll(
       [
+        // A lid wake can leave the window visible and the old socket open but silent.
+        Stream.callback<"application-active-long">((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() =>
+              desktopBridge()?.onSystemResume?.(() => {
+                Queue.offerUnsafe(queue, "application-active-long");
+              }),
+            ),
+            (unsubscribe) => Effect.sync(() => unsubscribe?.()),
+          ).pipe(Effect.asVoid),
+        ),
         Stream.callback<"application-active">((queue) =>
           Effect.acquireRelease(
-            Effect.sync(() => {
-              const listener = () => {
-                if (document.visibilityState === "visible") {
-                  Queue.offerUnsafe(queue, "application-active");
-                }
-              };
-              document.addEventListener("visibilitychange", listener);
-              return listener;
-            }),
-            (listener) =>
-              Effect.sync(() => {
-                document.removeEventListener("visibilitychange", listener);
+            Effect.sync(() =>
+              subscribePageReturn(() => {
+                Queue.offerUnsafe(queue, "application-active");
               }),
+            ),
+            (unsubscribe) => Effect.sync(() => unsubscribe()),
           ).pipe(Effect.asVoid),
         ),
         // A window left visible beside another app never fires visibilitychange when refocused.
@@ -100,8 +151,12 @@ export function createBrowserLifecycle(
         networkPathChanges,
       ],
       { concurrency: "unbounded" },
+    ).pipe(
+      // All environments and subscriptions share one Electron listener.
+      Stream.share({ capacity: "unbounded" }),
+      Effect.map((changes) => ({ changes })),
     ),
-  });
+  );
 
   return { layerConnectivity, layerWakeups };
 }

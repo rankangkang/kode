@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@t3tools/client-browser": "workspace:*",
     "@t3tools/provider-core": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "lucide-react": "^0.564.0",

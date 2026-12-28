@@ -1,8 +1,9 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 
-import { APP_VERSION, T3_UPSTREAM_VERSION } from "../../branding";
+import { T3_UPSTREAM_VERSION } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useRunningAppVersion } from "../../state/desktopUpdate";
 import { InlineButton } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -59,7 +60,8 @@ function VersionTitle({
 }
 
 export function AboutVersionTitle() {
-  return <VersionTitle label={<T>Version</T>} version={APP_VERSION} />;
+  const version = useRunningAppVersion();
+  return <VersionTitle label={<T>Version</T>} version={version} />;
 }
 
 export function AboutUpstreamVersionTitle() {

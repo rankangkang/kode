@@ -15,6 +15,7 @@ import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { environmentSession } from "~/state/session";
 import {
+  refusedUpdateReason,
   serverUpdateFailureText,
   splitMoreInfoLink,
   type ServerUpdateStage,
@@ -239,6 +240,7 @@ export function ServerUpdatesAction({
       target.selfUpdate !== null &&
       (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
       managedUpdatesDenial(config.managedPolicy, messages) === undefined &&
+      refusedUpdateReason(config, target.targetVersion) === null &&
       !refusedCrossing(target, config.environment.serverVersion)
     );
   });
@@ -338,8 +340,10 @@ export function ServerUpdateAction({
   const gt = useGT();
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
-  const descriptor = useServerConfigs().get(environmentId)?.environment;
+  const serverConfig = useServerConfigs().get(environmentId);
+  const descriptor = serverConfig?.environment;
   const serverVersion = descriptor?.serverVersion;
+  const refusal = refusedUpdateReason(serverConfig, targetVersion);
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
@@ -421,6 +425,21 @@ export function ServerUpdateAction({
     (serverVersion !== undefined && cliReleaseChannelOf(serverVersion) === "preview")
   )
     return null;
+
+  if (refusal !== null) {
+    const { text } = splitMoreInfoLink(refusal);
+    return appearance === "icon" ? (
+      <ManagedControl reason={text}>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={text} disabled>
+          <CircleArrowUpIcon className="size-3.5" />
+        </Button>
+      </ManagedControl>
+    ) : (
+      <span className="text-muted-foreground text-xs">
+        <ServerUpdateErrorText message={refusal} />
+      </span>
+    );
+  }
 
   if (selfUpdate === "desktop-managed" && !desktopAppUpdate) {
     return (

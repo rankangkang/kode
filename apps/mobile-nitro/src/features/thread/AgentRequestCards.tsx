@@ -32,6 +32,11 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { SecretProviderId } from "@t3tools/contracts/secretReference";
 import type { ServerSettings } from "@t3tools/contracts/settings";
+import {
+  POP_DIRECTIONAL_ISOLATE,
+  textDirectionIsolate,
+  withTextDirectionMark,
+} from "@t3tools/shared/textDirection";
 import { msg } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
@@ -162,7 +167,7 @@ function SecretRequestCard(props: {
             ? "checkmark"
             : "minus"
       }
-      label={`${item.label} · ${display.label}`}
+      label={`${textDirectionIsolate(item.label)}${item.label}${POP_DIRECTIONAL_ISOLATE} · ${display.label}`}
     />
   );
 }
@@ -208,6 +213,7 @@ function PendingSecretRequest(props: {
   const privacyLabel = secretRequestPrivacyLabel(item, m);
   const privacyNote = secretRequestPrivacyNote(item, m);
   const link = secretRequestLink(item);
+  const alertTitle = withTextDirectionMark(item.label);
 
   const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
@@ -243,7 +249,7 @@ function PendingSecretRequest(props: {
     if (inFlight.current || source !== null || multiple || input === undefined) return false;
     void guarded(async () => {
       const confirmed = await confirmAlert({
-        title: item.label,
+        title: alertTitle,
         message: privacyNote,
         confirmTitle: mNow(msg("Save securely")),
       });
@@ -267,18 +273,21 @@ function PendingSecretRequest(props: {
   const enterValues = () =>
     guarded(async () => {
       const typed = await promptSecrets({
-        title: item.label,
+        title: alertTitle,
         message: privacyNote,
-        fields: inputs.map((input) => ({
-          label: multiple ? input.label : item.label,
-          // An alert's fields have no labels of their own.
-          placeholder: !multiple
-            ? input.placeholder
-            : input.placeholder
-              ? `${input.label} (${input.placeholder})`
-              : input.label,
-          secure: input.secret,
-        })),
+        fields: inputs.map((input) => {
+          const label = withTextDirectionMark(input.label, input.labelDirection);
+          return {
+            label,
+            // An alert's fields have no labels of their own.
+            placeholder: !multiple
+              ? input.placeholder
+              : input.placeholder
+                ? `${label} (${input.placeholder})`
+                : label,
+            secure: input.secret,
+          };
+        }),
         confirmText: mNow(msg("Save securely")),
       });
       if (typed === undefined) return;
@@ -383,7 +392,7 @@ function PendingSecretRequest(props: {
             items={[]}
             onSelect={() => {}}
             accessibilityTitle={privacyLabel}
-            onPress={() => alert(item.label, privacyNote)}
+            onPress={() => alert(alertTitle, privacyNote)}
           />
         </View>
         <Button

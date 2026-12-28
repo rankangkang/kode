@@ -306,17 +306,23 @@ if [ -z "$version" ]; then
     nightly | preview) tag_pattern="v\([0-9][^\"]*-${channel}\.[0-9]*\.[0-9]*\)" ;;
     *) fail "T3CODE_CHANNEL must be stable, nightly, or preview" ;;
   esac
+  # GitHub can return an entire release page on one line. Match fields in API order.
+  first_release_version() {
+    LC_ALL=C tr '{},' '\n\n\n' < "$tmp_index" |
+      LC_ALL=C sed -n "s/^[[:space:]]*\"tag_name\"[[:space:]]*:[[:space:]]*\"${tag_pattern}\"[[:space:]]*$/\1/p" |
+      head -n 1
+  }
   tmp_index="$(mktemp)"
   if [ "$channel" = stable ]; then
     # release.yml marks only plain stable releases latest. This is a github.com
     # page, so it is not cut off by a page of newer nightlies or the API quota.
     fetch "https://github.com/${repo}/releases/latest" "$tmp_index" application/json
-    version="$(sed -n "s/.*\"tag_name\": *\"${tag_pattern}\".*/\1/p" "$tmp_index" | head -n 1)"
+    version="$(first_release_version)"
   else
     page=1
     while [ -z "$version" ] && [ "$page" -le 10 ]; do
       fetch "https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}" "$tmp_index"
-      version="$(sed -n "s/.*\"tag_name\": *\"${tag_pattern}\".*/\1/p" "$tmp_index" | head -n 1)"
+      version="$(first_release_version)"
       grep -q '"tag_name"' "$tmp_index" || break
       page=$((page + 1))
     done
@@ -336,6 +342,56 @@ case "$version" in
     fi
     ;;
 esac
+
+# True when version $1 (X.Y.Z or X.Y.Z-prerelease) is newer than $2. macOS sort may lack -V.
+newer_version() (
+  a="${1%%-*}" b="${2%%-*}"
+  a_pre= b_pre=
+  case "$1" in *-*) a_pre="${1#*-}" ;; esac
+  case "$2" in *-*) b_pre="${2#*-}" ;; esac
+  IFS=.
+  set -- $a $b
+  [ "$1" -eq "$4" ] || { [ "$1" -gt "$4" ]; exit; }
+  [ "$2" -eq "$5" ] || { [ "$2" -gt "$5" ]; exit; }
+  [ "$3" -eq "$6" ] || { [ "$3" -gt "$6" ]; exit; }
+  if [ -z "$a_pre" ]; then [ -n "$b_pre" ]; exit; fi
+  [ -n "$b_pre" ] || exit 1
+  while [ -n "$a_pre" ] && [ -n "$b_pre" ]; do
+    a_id="${a_pre%%.*}" b_id="${b_pre%%.*}"
+    case "$a_pre" in *.*) a_pre="${a_pre#*.}" ;; *) a_pre= ;; esac
+    case "$b_pre" in *.*) b_pre="${b_pre#*.}" ;; *) b_pre= ;; esac
+    [ "$a_id" = "$b_id" ] && continue
+    a_num=0 b_num=0
+    case "$a_id" in *[!0-9]*) ;; *) a_num=1 ;; esac
+    case "$b_id" in *[!0-9]*) ;; *) b_num=1 ;; esac
+    if [ "$a_num" = 1 ] && [ "$b_num" = 1 ]; then
+      [ "$a_id" -gt "$b_id" ]; exit
+    fi
+    if [ "$a_num" != "$b_num" ]; then
+      [ "$a_num" = 0 ]; exit
+    fi
+    [ "$(printf '%s\n%s\n' "$a_id" "$b_id" | LC_ALL=C sort | tail -n 1)" = "$a_id" ]; exit
+  done
+  [ -n "$a_pre" ]
+)
+# An older kode cannot open a database the desktop app's newer build has migrated, so the default
+# run keeps the app's kode command. A chosen version or channel still replaces it.
+if [ -z "${T3CODE_VERSION:-}${T3CODE_CHANNEL:-}" ] &&
+  [ "$(readlink "${bin_dir}/kode" 2>/dev/null || true)" = "${t3_home}/bin/kode" ]; then
+  # Under `curl | sh` stdin is this script, so the launcher must not read it.
+  desktop_version="$(NO_COLOR=1 "${bin_dir}/kode" --version </dev/null 2>/dev/null | sed -n 's/^t3 v\([0-9].*\)$/\1/p')"
+  desktop_release="$(printf '%s\n' "$desktop_version" | sed -n 's/^\([0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\)\(-.*\)\{0,1\}$/\1/p')"
+  # Kode's default channel can be a pinned nightly, so compare full versions.
+  if [ -n "$desktop_release" ] && newer_version "$desktop_version" "$version"; then
+    if "$interactive"; then printf '\r\033[2K' >&2; fi
+    printf '  Kept the kode command from your desktop app: it runs %s, newer than %s.\n  To replace it anyway, set T3CODE_CHANNEL=stable and run this again.\n\n' "$desktop_version" "$version" >&2
+    case ":${PATH}:" in
+      *":${bin_dir}:"* | *":${bin_dir}/:"*) ;;
+      *) printf '  %s is not on your PATH yet. Add it in the desktop app under Settings > About > kode command.\n\n' "$bin_dir" ;;
+    esac
+    exit 0
+  fi
+fi
 
 stem="t3-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"

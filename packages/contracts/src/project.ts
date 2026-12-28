@@ -489,6 +489,8 @@ export const ProjectReadFileInput = Schema.Struct({
   allowMissing: Schema.optional(Schema.Boolean),
   // A SHA-256 revision is returned for non-truncated files when requested.
   includeRevision: Schema.optional(Schema.Boolean),
+  // Returns the exact bytes. Omitted, the contents are text and a binary file fails.
+  encoding: Schema.optional(Schema.Literal("base64")),
 });
 export type ProjectReadFileInput = typeof ProjectReadFileInput.Type;
 
@@ -580,6 +582,8 @@ export const ProjectWriteFileInput = Schema.Struct({
   contents: Schema.String,
   // Only new hosts advertise and honor guarded writes.
   expectedRevision: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
+  // The contents are exact bytes, as a read with this encoding returns them.
+  encoding: Schema.optional(Schema.Literal("base64")),
   // `fileContentRevision` of each text this write may replace. A file with any other text than these
   // and `contents`, or a deleted one, stays as it is and the write fails with `changed_on_disk`.
   // Omitted, it replaces what is there.
