@@ -1297,9 +1297,13 @@ export const make = Effect.gen(function* () {
                   replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
                   client: {
                     ...requestMetadata,
-                    // A pairing link's label may be a name someone chose. T3 Connect's is fixed.
+                    // A pairing link's label may be a name someone chose. Connect's is fixed.
                     ...(grant.label &&
-                    !(grant.subject === CLOUD_CONNECT_SUBJECT && requestMetadata.label)
+                    !(
+                      (grant.subject === CLOUD_CONNECT_SUBJECT ||
+                        isKodeConnectBindingSubject(grant.subject)) &&
+                      requestMetadata.label
+                    )
                       ? { label: grant.label }
                       : {}),
                   },
