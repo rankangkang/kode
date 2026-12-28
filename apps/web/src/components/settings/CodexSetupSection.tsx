@@ -674,7 +674,7 @@ function ManagedCodexSetup({
         </form>
         {handoffUrl ? (
           <Button size="sm" variant="outline" render={<a href={handoffUrl} />}>
-            <T>Use T3 desktop for automatic return</T>
+            <T>Use Kode desktop for automatic return</T>
           </Button>
         ) : null}
       </div>

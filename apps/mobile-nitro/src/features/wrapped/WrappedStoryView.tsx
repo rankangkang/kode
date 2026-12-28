@@ -76,7 +76,7 @@ export function WrappedStoryView(props: {
     };
   }, []);
 
-  const name = `t3-code-wrapped-${report.year}.png`;
+  const name = `kode-wrapped-${report.year}.png`;
   const share = async (dataUrl: string) => {
     const shared = await shareBase64File(dataUrl.slice(dataUrl.indexOf(",") + 1), name).catch(
       () => false,

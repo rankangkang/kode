@@ -33,7 +33,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useWrapped } from "../../state/wrapped";
 import { markWrappedOpened } from "../../state/wrapped-notice";
 import { UsageAccessCard } from "../usage/UsageAccessCard";
-import { T3Reflection } from "./WrappedHorizonVisuals";
+import { KodeReflection } from "./WrappedHorizonVisuals";
 import wrappedBundle from "./wrappedWebBundle.generated.json";
 
 const EASE = Easing.bezier(0.22, 1, 0.36, 1);
@@ -140,7 +140,7 @@ function WrappedWebViewStage({
     };
   }, [report, topInset, bottomInset, appearance, locale, bundleVersion]);
 
-  const filename = `t3-code-wrapped-${report.year}.png`;
+  const filename = `kode-wrapped-${report.year}.png`;
   const handleMessage = (event: WebViewMessageEvent) => {
     const payload = parseWrappedWebViewMessage(event.nativeEvent.data);
     if (!payload) return;
@@ -342,7 +342,7 @@ export function WrappedRouteScreen() {
       </Text>
 
       <Animated.View entering={FadeIn.duration(650).easing(EASE)}>
-        <T3Reflection width={width} />
+        <KodeReflection width={width} />
 
         <View style={{ paddingHorizontal: 24, marginTop: 16, gap: 4, alignItems: "flex-start" }}>
           {machines.map((machine) => (

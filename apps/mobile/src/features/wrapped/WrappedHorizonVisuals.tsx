@@ -1,17 +1,23 @@
-import { T3_WORDMARK_PATH, WRAPPED_START as START } from "@t3tools/client-runtime/state/wrapped";
+import {
+  KODE_MARK_PATH,
+  KODE_MARK_VIEWBOX as MARK,
+  WRAPPED_START as START,
+} from "@t3tools/client-runtime/state/wrapped";
 import { View } from "react-native";
 import Svg, { Defs, G, LinearGradient, Mask, Path, Rect, Stop } from "react-native-svg";
 
-/** The T3 on its own reflection. */
-export function T3Reflection({ width }: { readonly width: number }) {
-  const mark = Math.min(300, Math.round(width * 0.74));
-  const height = Math.round((mark * 56.96) / 94.3941);
+const VIEW_BOX = `${MARK.x} ${MARK.y} ${MARK.width} ${MARK.height}`;
+
+/** The Kode mark on its own reflection. */
+export function KodeReflection({ width }: { readonly width: number }) {
+  const height = Math.min(200, Math.round(width * 0.46));
+  const markWidth = Math.round((height * MARK.width) / MARK.height);
   const depth = Math.round(height * 0.86);
   return (
     <View>
       <View style={{ paddingHorizontal: 24 }}>
-        <Svg width={mark} height={height} viewBox="15.5309 37 94.3941 56.96">
-          <Path d={T3_WORDMARK_PATH} fill={START.accent} />
+        <Svg width={markWidth} height={height} viewBox={VIEW_BOX}>
+          <Path d={KODE_MARK_PATH} fill={START.accent} />
         </Svg>
       </View>
       <View
@@ -24,21 +30,21 @@ export function T3Reflection({ width }: { readonly width: number }) {
           overflow: "hidden",
         }}
       >
-        <Svg width={mark} height={height} viewBox="15.5309 37 94.3941 56.96">
+        <Svg width={markWidth} height={height} viewBox={VIEW_BOX}>
           <Defs>
             <LinearGradient id="depth" x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0" stopColor="#fff" stopOpacity="0.42" />
               <Stop offset="0.72" stopColor="#fff" stopOpacity="0" />
             </LinearGradient>
             <Mask id="fade">
-              <Rect x="0" y="37" width="130" height="57" fill="url(#depth)" />
+              <Rect x="0" y={MARK.y} width="110" height={MARK.height} fill="url(#depth)" />
             </Mask>
           </Defs>
           <G mask="url(#fade)">
             <Path
-              d={T3_WORDMARK_PATH}
+              d={KODE_MARK_PATH}
               fill={START.accent}
-              transform="translate(0, 130.96) scale(1, -1)"
+              transform={`translate(0, ${MARK.y * 2 + MARK.height}) scale(1, -1)`}
             />
           </G>
         </Svg>

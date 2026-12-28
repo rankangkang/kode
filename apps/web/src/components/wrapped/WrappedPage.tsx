@@ -31,13 +31,13 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useWrapped } from "../../state/wrapped";
 import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
-import { T3_WORDMARK_PATH, T3_WORDMARK_VIEWBOX } from "../t3WordmarkPath";
 import { Button } from "../ui/button";
+import { KODE_MARK_PATH, KODE_MARK_VIEWBOX } from "./kodeMark";
 import { ENDING } from "./slides";
 import { cssVars } from "./stage";
 import { WrappedStory } from "./WrappedStory";
 
-const MARK_BOX = `${T3_WORDMARK_VIEWBOX.x} ${T3_WORDMARK_VIEWBOX.y} ${T3_WORDMARK_VIEWBOX.width} ${T3_WORDMARK_VIEWBOX.height}`;
+const MARK_BOX = `${KODE_MARK_VIEWBOX.x} ${KODE_MARK_VIEWBOX.y} ${KODE_MARK_VIEWBOX.width} ${KODE_MARK_VIEWBOX.height}`;
 
 const START_CSS = `
 .wr-mark{animation:wrMark 720ms cubic-bezier(.22,1,.36,1) both}
@@ -55,12 +55,12 @@ function Mark({ className }: { readonly className: string }) {
       aria-hidden="true"
       className={cn("block h-[clamp(132px,33vh,420px)] w-auto max-w-full fill-current", className)}
     >
-      <path d={T3_WORDMARK_PATH} />
+      <path d={KODE_MARK_PATH} />
     </svg>
   );
 }
 
-/** The first slide: a sentence, the T3 on its own reflection, and what to do next. */
+/** The first slide: a sentence, the Kode mark on its own reflection, and what to do next. */
 function StartSlide({
   title,
   machines,
