@@ -2302,6 +2302,61 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
+  it.effect("emits an open thread's current state once when following it", () =>
+    Effect.gen(function* () {
+      const threadInputs = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
+      const harness = yield* makeHarness({
+        httpSnapshot: {
+          _tag: "present",
+          snapshot: { snapshotSequence: 1, projection: BASE_PROJECTION },
+        },
+        streamFor: (subscription) =>
+          subscription === 2
+            ? Stream.concat(Stream.make(synchronized()), Stream.fromQueue(threadInputs))
+            : undefined,
+      });
+      yield* awaitSubscriptionCount(harness, 1);
+      const threads = yield* harness.threads;
+      const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
+
+      // Keep one reader on the thread so the next reader shares its open state.
+      const opened = yield* Deferred.make<EnvironmentThreadState>();
+      yield* Effect.forkScoped(
+        threads.changes(ref).pipe(
+          Stream.tap((state) =>
+            state.status === "live"
+              ? Deferred.succeed(opened, state).pipe(Effect.asVoid)
+              : Effect.void,
+          ),
+          Stream.runDrain,
+        ),
+      );
+      yield* Deferred.await(opened);
+
+      const first = yield* Deferred.make<EnvironmentThreadState>();
+      const second = yield* Deferred.make<EnvironmentThreadState>();
+      let seen = 0;
+      const reader = yield* threads.changes(ref).pipe(
+        Stream.tap((state) => {
+          seen += 1;
+          if (seen === 1) return Deferred.succeed(first, state).pipe(Effect.asVoid);
+          if (seen === 2) return Deferred.succeed(second, state).pipe(Effect.asVoid);
+          return Effect.void;
+        }),
+        Stream.take(2),
+        Stream.runDrain,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const initial = yield* Deferred.await(first);
+      expect(Option.getOrNull(initial.data)?.thread.title).toBe("Cached thread");
+
+      yield* Queue.offer(threadInputs, titleUpdated("Next", 2));
+      const next = yield* Deferred.await(second);
+      yield* Fiber.join(reader);
+      expect(Option.getOrNull(next.data)?.thread.title).toBe("Next");
+    }),
+  );
+
   it.effect("falls back to the socket when the HTTP snapshot is only unavailable", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({

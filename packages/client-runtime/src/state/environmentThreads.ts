@@ -2134,21 +2134,29 @@ const make = Effect.gen(function* () {
   return EnvironmentThreads.of({
     changes: (ref, options) => {
       const key = threadKey(ref);
+      const onlyIfOpen = options?.onlyIfOpen === true;
+      const stateFor = (authority: string) =>
+        onlyIfOpen
+          ? RcMap.getOption(states, scopedKey(key, authority))
+          : Effect.asSome(RcMap.get(states, scopedKey(key, authority)));
       const stateChanges = (authority: string) =>
         Stream.unwrap(
-          Effect.map(RcMap.get(states, scopedKey(key, authority)), SubscriptionRef.changes),
+          Effect.gen(function* () {
+            const state = yield* stateFor(authority);
+            return Option.isNone(state) ? Stream.empty : SubscriptionRef.changes(state.value);
+          }),
         );
       return Stream.unwrap(
         Effect.gen(function* () {
           const authority = yield* currentEnvironmentAuthority(ref.environmentId);
-          const scoped = scopedKey(key, authority);
-          const state = options?.onlyIfOpen
-            ? yield* RcMap.getOption(states, scoped)
-            : Option.some(yield* RcMap.get(states, scoped));
+          const state = yield* stateFor(authority);
           if (Option.isNone(state)) return Stream.empty;
-          return Stream.concat(
-            Stream.make(yield* SubscriptionRef.get(state.value)),
-            environmentAuthorityChanges(ref.environmentId).pipe(Stream.switchMap(stateChanges)),
+          return environmentAuthorityChanges(ref.environmentId).pipe(
+            Stream.switchMap((nextAuthority) =>
+              nextAuthority === authority
+                ? SubscriptionRef.changes(state.value)
+                : stateChanges(nextAuthority),
+            ),
           );
         }),
       );

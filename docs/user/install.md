@@ -58,9 +58,9 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 ## Mobile app
 
-Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code) (QR codes are also in **Settings → About → Mobile app**). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
+Kode publishes a signed sideload Android APK named `Kode-<version>-android.apk` under [Kode GitHub Releases](https://github.com/rankangkang/kode/releases). For iOS, use a re-signable unsigned IPA (see [Re-signable iOS builds](#re-signable-ios-builds)). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
 
-- Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
+- Upstream T3 Code mobile apps are separate and are not Kode: [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code), and optional Android beta APKs under [T3 Code Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-). QR codes in **Settings → About → Mobile app** point to these upstream apps. Upstream store builds work with both Stable and Nightly servers.
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
 ### Re-signable iOS builds
