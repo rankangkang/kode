@@ -2151,11 +2151,26 @@ const make = Effect.gen(function* () {
           const authority = yield* currentEnvironmentAuthority(ref.environmentId);
           const state = yield* stateFor(authority);
           if (Option.isNone(state)) return Stream.empty;
-          return environmentAuthorityChanges(ref.environmentId).pipe(
-            Stream.switchMap((nextAuthority) =>
-              nextAuthority === authority
-                ? SubscriptionRef.changes(state.value)
-                : stateChanges(nextAuthority),
+          const initial = yield* SubscriptionRef.get(state.value);
+          let isFirstSwitch = true;
+          return Stream.concat(
+            Stream.make(initial),
+            environmentAuthorityChanges(ref.environmentId).pipe(
+              Stream.switchMap((nextAuthority) => {
+                const first = isFirstSwitch;
+                isFirstSwitch = false;
+                if (first && nextAuthority === authority) {
+                  let checkingInitial = true;
+                  return SubscriptionRef.changes(state.value).pipe(
+                    Stream.filter((next) => {
+                      if (!checkingInitial) return true;
+                      checkingInitial = false;
+                      return next !== initial;
+                    }),
+                  );
+                }
+                return stateChanges(nextAuthority);
+              }),
             ),
           );
         }),
