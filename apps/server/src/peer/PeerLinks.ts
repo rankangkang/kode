@@ -811,7 +811,7 @@ const make = Effect.gen(function* () {
           peer.environmentId,
           yield* encodeUrls([primary]).pipe(Effect.catch(failStorage)),
           new TextDecoder().decode(token.value),
-          previous.value.reverse_tunnel === 1,
+          linked.viaReverseTunnel === true,
         );
       }
     }

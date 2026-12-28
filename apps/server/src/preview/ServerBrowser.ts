@@ -3096,11 +3096,17 @@ const make = Effect.gen(function* () {
         const { sessions } = await runPromise(
           manager.list({ threadId: ThreadId.make(request.threadId) }),
         );
+        const explicitSession =
+          request.tabId === undefined
+            ? undefined
+            : sessions.find((session) => session.tabId === request.tabId);
         const selected =
           tab ??
           (request.tabId !== undefined &&
-          desktopChannel.remoteAccess({ threadId: request.threadId, tabId: request.tabId })
-            ?.state === "available"
+          !pendingTabs.has(tabKey(request.threadId, request.tabId)) &&
+          (explicitSession?.runtime === "server" ||
+            desktopChannel.remoteAccess({ threadId: request.threadId, tabId: request.tabId })
+              ?.state === "available")
             ? await runPromise(
                 findTab(request.threadId, request.tabId).pipe(
                   Effect.orElseSucceed(() => undefined),
