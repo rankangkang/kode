@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/link-batch";
 import {
   ANOTHER_ADDRESS,
+  type LinkableMachine,
   type LinkPairingInput,
   linkPairing,
   staleLinkChoices,
@@ -220,7 +221,11 @@ function LinkedEnvironmentRow({
             {m(accessConfig[link.access].label)} · {status}
           </p>
           <p className="truncate text-xs text-muted-foreground/80">
-            {link.viaReverseTunnel ? gt`Via desktop channel` : link.urls.join(", ")}
+            {link.viaKodeConnect
+              ? gt`Via Kode Connect`
+              : link.viaReverseTunnel
+                ? gt`Via desktop channel`
+                : link.urls.join(", ")}
           </p>
         </div>
         {canUnlink ? (
@@ -310,7 +315,7 @@ export function LinkEnvironmentDialog({
   const routes = useLinkThroughRoutes(environmentId, open);
   // Machines this app has no entry for are still pickable when one of its environments links
   // to them at full access.
-  const machines = [
+  const machines: ReadonlyArray<LinkableMachine> = [
     ...saved,
     ...[...routes.values()]
       .filter((route) => saved.every((machine) => machine.environmentId !== route.environmentId))
@@ -368,7 +373,10 @@ export function LinkEnvironmentDialog({
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   const mintDenied = useEnvironmentScopeDenied(targetId, AuthAccessWriteScope);
   // A picked machine that left the list has no address here either.
-  const needsAddress = selected !== null && (machine === null || machine.urls.length === 0);
+  const needsAddress =
+    selected !== null &&
+    (machine === null ||
+      (machine.urls.length === 0 && !machine.viaReverseTunnel && !machine.viaKodeConnect));
   const targetKey = `${selected ?? ""}\n${needsAddress ? address.trim() : ""}`;
   const pairingCode = pasted.key === targetKey ? pasted.code : "";
   const failedHere = targetId !== null && mintFailed.has(targetId);
@@ -487,15 +495,16 @@ export function LinkEnvironmentDialog({
     return null;
   };
   const submit = async () => {
-    const [url, ...alternateUrls] =
-      machine !== null && !needsAddress
+    const viaKodeConnect = machine?.viaKodeConnect === true;
+    const viaChannel = viaKodeConnect || machine?.viaReverseTunnel === true;
+    const [url, ...alternateUrls] = viaChannel
+      ? []
+      : machine !== null && !needsAddress
         ? machine.urls
         : prefilledAddress
           ? [address.trim(), ...(prefill?.alternateAddresses ?? [])]
-          : machine?.viaReverseTunnel
-            ? []
-            : [address.trim()];
-    if (inFlight.current || !ready || (url === undefined && !machine?.viaReverseTunnel)) return;
+          : [address.trim()];
+    if (inFlight.current || !ready || (url === undefined && !viaChannel)) return;
     inFlight.current = true;
     setBusy(true);
     const throughInput =
@@ -519,7 +528,11 @@ export function LinkEnvironmentDialog({
               environmentId,
               input: {
                 ...(url === undefined ? {} : { url }),
-                ...(machine?.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
+                ...(viaKodeConnect
+                  ? { viaKodeConnect: true }
+                  : machine?.viaReverseTunnel
+                    ? { viaReverseTunnel: true }
+                    : {}),
                 ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
                 // A typed address links alone: only this app's own addresses, or the machine the
                 // dialog opened for at its address, name a machine.

@@ -18,6 +18,7 @@ import {
   type EnvironmentPresentation,
 } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
+import type { ConnectInstanceView } from "./connect/directory.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -121,6 +122,8 @@ export interface LinkableMachine {
    */
   readonly urls: ReadonlyArray<string>;
   readonly viaReverseTunnel?: boolean;
+  /** Reachable through a signed-in Kode Connect peer relay, with no direct address. */
+  readonly viaKodeConnect?: boolean;
 }
 
 /** A loopback address names whichever machine opens it: the linking server, not this one. */
@@ -137,6 +140,42 @@ const isRoutableDirectUrl = (url: string) => {
   return !isPrivateNetworkHost(hostname);
 };
 
+const peerRelayInstances = (
+  kodeConnect: ReadonlyArray<ConnectInstanceView> | undefined,
+): ReadonlyArray<ConnectInstanceView> =>
+  (kodeConnect ?? []).filter(
+    (instance) =>
+      instance.providerId === "kode-connect" &&
+      instance.enabled &&
+      instance.account !== undefined &&
+      instance.peerRelaySupported === true,
+  );
+
+/** Peer-relay-capable Kode Connect instance ids that list `environmentId`. */
+export function kodeConnectPeerRelayInstanceIds(
+  kodeConnect: ReadonlyArray<ConnectInstanceView> | undefined,
+  environmentId: EnvironmentId,
+): ReadonlyArray<string> {
+  return peerRelayInstances(kodeConnect)
+    .filter((instance) =>
+      instance.environments.some((environment) => environment.environmentId === environmentId),
+    )
+    .map((instance) => instance.id);
+}
+
+/** Whether both environments are listed on a common enabled, signed-in Kode Connect peer-relay instance. */
+export function sharesKodeConnectPeerRelayInstance(
+  kodeConnect: ReadonlyArray<ConnectInstanceView> | undefined,
+  first: EnvironmentId,
+  second: EnvironmentId,
+): boolean {
+  return peerRelayInstances(kodeConnect).some(
+    (instance) =>
+      instance.environments.some((environment) => environment.environmentId === first) &&
+      instance.environments.some((environment) => environment.environmentId === second),
+  );
+}
+
 /**
  * The catalog's machines other than the thread's own, in catalog order, then those only T3
  * Connect knows. `links` are the thread environment's; an expired one no longer counts as
@@ -151,6 +190,7 @@ export function linkableMachines(input: {
   readonly threadEnvironmentId: EnvironmentId | null;
   readonly links: ReadonlyArray<Pick<PeerLinkSummary, "environmentId" | "status">>;
   readonly connect: ReadonlyMap<string, RelayDiscoveredEnvironment>;
+  readonly kodeConnect?: ReadonlyArray<ConnectInstanceView>;
   readonly reversePeer?: {
     readonly localEnvironmentId: EnvironmentId;
     readonly supported: boolean;
@@ -159,17 +199,53 @@ export function linkableMachines(input: {
   const linkedIds = new Set(
     input.links.flatMap((link) => (link.status === "expired" ? [] : [link.environmentId])),
   );
+  const relayInstances = peerRelayInstances(input.kodeConnect);
+  const source =
+    input.threadEnvironmentId === null
+      ? undefined
+      : input.environments.find(
+          (environment) => environment.environmentId === input.threadEnvironmentId,
+        );
+  const sourceRelayInstances =
+    input.threadEnvironmentId === null
+      ? relayInstances
+      : source?.serverConfig?.environment.capabilities.kodeConnectPeerRelay === true
+        ? relayInstances.filter((instance) =>
+            instance.environments.some(
+              (environment) => environment.environmentId === input.threadEnvironmentId,
+            ),
+          )
+        : [];
+  const relayEnvironmentIds = new Set(
+    sourceRelayInstances.flatMap((instance) =>
+      instance.environments.map((environment) => environment.environmentId),
+    ),
+  );
   const saved = input.environments
     .filter((environment) => environment.environmentId !== input.threadEnvironmentId)
-    .map((environment) => {
+    .map((environment): LinkableMachine => {
       const reported = (environment.serverConfig?.directEndpoints ?? []).map(
         (endpoint) => endpoint.httpBaseUrl,
       );
       const routes = connectionRoutes(environment.entry).flatMap((route) => {
         const url = route.target._tag === "RelayConnectionTarget" ? null : routeHttpBaseUrl(route);
-        return url === null ? [] : [url];
+        if (url === null) return [];
+        // A path-scoped Kode Connect endpoint is not a direct PeerLink origin.
+        if (
+          route.target._tag === "KodeConnectConnectionTarget" &&
+          (route.target.transport === "relay" || parsedUrl(url)?.pathname !== "/")
+        )
+          return [];
+        return [url];
       });
       const connect = input.connect.get(environment.environmentId)?.environment.endpoint;
+      const urls = [
+        ...new Set([
+          ...reported,
+          ...routes,
+          ...(connect === undefined ? [] : [connect.httpBaseUrl]),
+        ]),
+      ].filter((url) => !isLoopbackUrl(url));
       return {
         environmentId: environment.environmentId,
         label: environment.entry.target.label,
@@ -178,24 +254,22 @@ export function linkableMachines(input: {
         connectOnly: false,
         linked: linkedIds.has(environment.environmentId),
         saved: { enabled: environment.entry.enabled, connection: environment.connection },
-        urls: [
-          ...new Set([
-            ...reported,
-            ...routes,
-            ...(connect === undefined ? [] : [connect.httpBaseUrl]),
-          ]),
-        ].filter((url) => !isLoopbackUrl(url)),
+        urls,
+        ...(relayEnvironmentIds.has(environment.environmentId) && !urls.some(isRoutableDirectUrl)
+          ? { viaKodeConnect: true }
+          : {}),
       };
     });
   const savedIds = new Set<string>(saved.map((machine) => machine.environmentId));
-  const connectOnly = [...input.connect.values()]
+  const t3ConnectOnly = [...input.connect.values()]
     .filter(
       ({ environment }) =>
         environment.environmentId !== input.threadEnvironmentId &&
         !savedIds.has(environment.environmentId),
     )
-    .map(({ environment, status }) => {
+    .map(({ environment, status }): LinkableMachine => {
       const descriptor = Option.getOrUndefined(status)?.descriptor;
+      const urls = [environment.endpoint.httpBaseUrl].filter((url) => !isLoopbackUrl(url));
       return {
         environmentId: environment.environmentId,
         label: environment.label,
@@ -206,16 +280,46 @@ export function linkableMachines(input: {
         connectOnly: true,
         linked: linkedIds.has(environment.environmentId),
         saved: null,
-        urls: [environment.endpoint.httpBaseUrl].filter((url) => !isLoopbackUrl(url)),
+        urls,
+        ...(relayEnvironmentIds.has(environment.environmentId) && !urls.some(isRoutableDirectUrl)
+          ? { viaKodeConnect: true }
+          : {}),
       };
     });
-  return [...saved, ...connectOnly].map((machine) =>
-    input.reversePeer?.supported &&
-    machine.environmentId === input.reversePeer.localEnvironmentId &&
-    !machine.urls.some(isRoutableDirectUrl)
+  const connectOnlyIds = new Set(t3ConnectOnly.map((machine) => machine.environmentId));
+  const kodeConnectOnly: LinkableMachine[] = [];
+  if (input.threadEnvironmentId !== null) {
+    for (const instance of sourceRelayInstances) {
+      for (const environment of instance.environments) {
+        if (
+          environment.environmentId === input.threadEnvironmentId ||
+          savedIds.has(environment.environmentId) ||
+          connectOnlyIds.has(environment.environmentId)
+        )
+          continue;
+        connectOnlyIds.add(environment.environmentId);
+        kodeConnectOnly.push({
+          environmentId: environment.environmentId,
+          label: environment.label,
+          machine: "server",
+          connected: false,
+          connectOnly: true,
+          linked: linkedIds.has(environment.environmentId),
+          saved: null,
+          urls: [],
+          viaKodeConnect: true,
+        });
+      }
+    }
+  }
+  return [...saved, ...t3ConnectOnly, ...kodeConnectOnly].map((machine) => {
+    if (machine.viaKodeConnect) return machine;
+    return input.reversePeer?.supported &&
+      machine.environmentId === input.reversePeer.localEnvironmentId &&
+      !machine.urls.some(isRoutableDirectUrl)
       ? { ...machine, viaReverseTunnel: true }
-      : machine,
-  );
+      : machine;
+  });
 }
 
 const words = (text: string) =>
@@ -286,6 +390,7 @@ export type LinkRequestTarget =
       readonly urls: ReadonlyArray<string>;
       readonly linked: boolean;
       readonly viaReverseTunnel?: boolean;
+      readonly viaKodeConnect?: boolean;
     }
   | { readonly kind: "address" };
 
@@ -315,13 +420,16 @@ export function linkRequestTarget(
   if (chosen === null) return { kind: "none" };
   if (chosen === ANOTHER_ADDRESS) return { kind: "address" };
   const machine = machines.find((candidate) => candidate.environmentId === chosen);
+  const viaKodeConnect = machine?.viaKodeConnect === true;
+  const viaReverseTunnel = !viaKodeConnect && machine?.viaReverseTunnel === true;
   return {
     kind: "machine",
     environmentId: machine?.environmentId ?? (chosen as EnvironmentId),
     label: machine?.label ?? linkRequestTargetName(item, resolve),
-    urls: machine?.urls ?? [],
+    urls: viaKodeConnect || viaReverseTunnel ? [] : (machine?.urls ?? []),
     linked: machine?.linked ?? false,
-    ...(machine?.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
+    ...(viaReverseTunnel ? { viaReverseTunnel: true } : {}),
+    ...(viaKodeConnect ? { viaKodeConnect: true } : {}),
   };
 }
 
@@ -531,7 +639,10 @@ export function linkRequestAnswerInput(
         readonly type: "link";
         /** The machine picked, or an address typed in its place. */
         readonly target:
-          | Pick<LinkableMachine, "environmentId" | "label" | "urls" | "viaReverseTunnel">
+          | Pick<
+              LinkableMachine,
+              "environmentId" | "label" | "urls" | "viaReverseTunnel" | "viaKodeConnect"
+            >
           | { readonly url: string };
         readonly access: AuthMcpClientAccess;
         readonly pairingCode: string;
@@ -549,8 +660,10 @@ export function linkRequestAnswerInput(
     if (url.length === 0) return null;
     return { ...base, answer: { type: "link", urls: [url], access: answer.access, pairingCode } };
   }
-  const [first, ...rest] = target.viaReverseTunnel ? [] : target.urls;
-  if (first === undefined && !target.viaReverseTunnel) return null;
+  const viaKodeConnect = target.viaKodeConnect === true;
+  const viaReverseTunnel = !viaKodeConnect && target.viaReverseTunnel === true;
+  const [first, ...rest] = viaKodeConnect || viaReverseTunnel ? [] : target.urls;
+  if (first === undefined && !viaReverseTunnel && !viaKodeConnect) return null;
   return {
     ...base,
     answer: {
@@ -558,7 +671,8 @@ export function linkRequestAnswerInput(
       environmentId: target.environmentId,
       label: target.label,
       urls: first === undefined ? [] : [first, ...rest],
-      ...(target.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
+      ...(viaReverseTunnel ? { viaReverseTunnel: true } : {}),
+      ...(viaKodeConnect ? { viaKodeConnect: true } : {}),
       access: answer.access,
       pairingCode,
     },

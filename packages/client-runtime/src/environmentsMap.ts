@@ -48,6 +48,10 @@ export interface FleetEnvironmentInput {
   readonly hasLinkAddress: boolean;
   readonly reversePeerHost?: boolean;
   readonly reversePeerTarget?: boolean;
+  /** This environment's server supports peer links over Kode Connect. */
+  readonly kodeConnectPeerRelay?: boolean;
+  /** Enabled, signed-in Kode Connect peer-relay instances that list this environment. */
+  readonly kodeConnectInstances?: ReadonlyArray<string>;
 }
 
 /** A machine on the user's T3 Connect account that this client has not saved. */
@@ -97,6 +101,8 @@ export type FleetNode =
       readonly hasLinkAddress: boolean;
       readonly reversePeerHost?: boolean;
       readonly reversePeerTarget?: boolean;
+      readonly kodeConnectPeerRelay?: boolean;
+      readonly kodeConnectInstances?: ReadonlyArray<string>;
     }
   | {
       readonly id: string;
@@ -214,6 +220,10 @@ export function buildFleetGraph(input: {
       hasLinkAddress: environment.hasLinkAddress,
       ...(environment.reversePeerHost ? { reversePeerHost: true } : {}),
       ...(environment.reversePeerTarget ? { reversePeerTarget: true } : {}),
+      ...(environment.kodeConnectPeerRelay ? { kodeConnectPeerRelay: true } : {}),
+      ...(environment.kodeConnectInstances && environment.kodeConnectInstances.length > 0
+        ? { kodeConnectInstances: environment.kodeConnectInstances }
+        : {}),
     });
     for (const route of environment.routes) {
       const edgeId = `route:${id}:${route.id}`;
@@ -333,17 +343,29 @@ export const worseLinkHealth = (left: PeerLinkHealth, right: PeerLinkHealth) =>
  * Whether the map offers to link a one-way link's target back to its source: the same rule
  * the link dialogs use, read from what the map knows of the two machines.
  */
+const sharesKodeConnectPeerRelayInstance = (
+  left: Pick<FleetEnvironmentNode, "kodeConnectInstances">,
+  right: Pick<FleetEnvironmentNode, "kodeConnectInstances">,
+): boolean =>
+  left.kodeConnectInstances?.some((id) => right.kodeConnectInstances?.includes(id)) === true;
+
 export function fleetLinkBackOffered(graph: FleetGraph, edge: FleetLinkEdge): boolean {
   const source = graph.nodes.find((node) => node.id === edge.from);
   const target = graph.nodes.find((node) => node.id === edge.to);
   if (source?.kind !== "environment" || target?.kind !== "environment") return false;
+  const viaKodeConnect =
+    !source.hasLinkAddress &&
+    target.kodeConnectPeerRelay === true &&
+    sharesKodeConnectPeerRelayInstance(source, target);
   const offer = linkBackOffer({
     source: {
       environmentId: source.environmentId,
       connected: source.phase === "connected",
       writable: source.canWriteAccess,
       urls: source.hasLinkAddress ? [""] : [],
-      viaReverseTunnel: source.reversePeerTarget === true && target.reversePeerHost === true,
+      viaReverseTunnel:
+        !viaKodeConnect && source.reversePeerTarget === true && target.reversePeerHost === true,
+      viaKodeConnect,
     },
     target: {
       connected: target.phase === "connected",
@@ -680,6 +702,7 @@ export function fleetLinkOffer(
         edge.from !== source.id &&
         edge.link.access === "full-access" &&
         !edge.link.viaReverseTunnel &&
+        !edge.link.viaKodeConnect &&
         edge.link.urls.length > 0 &&
         edge.health.kind === "reachable" &&
         graph.nodes.some(
@@ -721,10 +744,16 @@ export function fleetLinkOffer(
     target.canWriteAccess &&
     source.reversePeerHost === true &&
     target.reversePeerTarget === true;
+  const kodeConnectMintable =
+    target.kind === "environment" &&
+    target.phase === "connected" &&
+    target.canWriteAccess &&
+    source.kodeConnectPeerRelay === true &&
+    sharesKodeConnectPeerRelayInstance(source, target);
   return {
     ...base,
     path:
-      target.kind === "environment" && (target.mintable || reverseMintable)
+      target.kind === "environment" && (target.mintable || reverseMintable || kodeConnectMintable)
         ? "code-less"
         : "pairing-code",
     target: { kind: "machine", environmentId: target.environmentId },

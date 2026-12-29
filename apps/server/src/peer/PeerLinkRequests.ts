@@ -335,6 +335,7 @@ const make = Effect.gen(function* () {
           .link({
             ...(url === undefined ? {} : { url }),
             ...(answer.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
+            ...(answer.viaKodeConnect ? { viaKodeConnect: true } : {}),
             ...(alternateUrls.length === 0 ? {} : { alternateUrls }),
             pairingCode: answer.pairingCode,
             access: answer.access,

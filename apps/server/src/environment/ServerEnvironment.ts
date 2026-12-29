@@ -303,6 +303,7 @@ export const make = Effect.gen(function* () {
       ...(hostPlatform === "win32" ? {} : { localServerStop: true }),
       previewTunnelSetting: true,
       kodeConnectV1Host: true,
+      kodeConnectPeerRelay: true,
       environmentIcon: true,
       environmentName: true,
       projectCloneTracking: true,

@@ -5,8 +5,13 @@ import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BearerConnectionProfile } from "./connection/catalog.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "./connection/model.ts";
+import {
+  BearerConnectionTarget,
+  KodeConnectConnectionTarget,
+  RelayConnectionTarget,
+} from "./connection/model.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
+import type { ConnectInstanceView } from "./connect/directory.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import {
   ANOTHER_ADDRESS,
@@ -67,6 +72,45 @@ describe("linkRequestAnswerInput", () => {
     ).toMatchObject({
       answer: { environmentId: vps.environmentId, urls: [], viaReverseTunnel: true },
     });
+  });
+
+  it("answers through Kode Connect with no address", () => {
+    expect(
+      linkRequestAnswerInput(item, {
+        type: "link",
+        target: { ...vps, urls: [], viaKodeConnect: true },
+        access: "auto",
+        pairingCode: " abc ",
+      }),
+    ).toEqual({
+      threadId: item.threadId,
+      turnItemId: item.id,
+      answer: {
+        type: "link",
+        environmentId: vps.environmentId,
+        label: "VPS",
+        urls: [],
+        viaKodeConnect: true,
+        access: "auto",
+        pairingCode: "abc",
+      },
+    });
+  });
+
+  it("prefers Kode Connect when both channels are flagged", () => {
+    const input = linkRequestAnswerInput(item, {
+      type: "link",
+      target: {
+        ...vps,
+        urls: ["https://vps.ts.net"],
+        viaReverseTunnel: true,
+        viaKodeConnect: true,
+      },
+      access: "auto",
+      pairingCode: "abc",
+    });
+    expect(input).toMatchObject({ answer: { urls: [], viaKodeConnect: true } });
+    expect(input?.answer).not.toHaveProperty("viaReverseTunnel");
   });
 });
 
@@ -161,6 +205,103 @@ const discovered = (
           },
         } as unknown as RelayEnvironmentStatusResponse),
   error: Option.none(),
+});
+
+const kodeConnectSource = (instanceId: string, environmentId: EnvironmentId) => ({
+  instanceId,
+  serviceId: "https://connect.example.test",
+  serviceKeyId: "service-key",
+  issuer: "https://connect.example.test",
+  subject: "user-1",
+  bindingId: `binding-${environmentId}`,
+  hostKeyId: `host-key-${environmentId}`,
+  proofKeyThumbprint: "proof-key",
+});
+
+const kodePresentation = (
+  id: string,
+  label: string,
+  options: {
+    readonly saved?: ReadonlyArray<{
+      readonly endpoint: string;
+      readonly transport?: "direct" | "relay";
+    }>;
+    readonly peerRelay?: boolean;
+    readonly reported?: ReadonlyArray<string>;
+  } = {},
+): EnvironmentPresentation & { readonly environmentId: EnvironmentId } => {
+  const environmentId = EnvironmentId.make(id);
+  const routes = (options.saved ?? []).map(({ endpoint, transport }) => ({
+    target: new KodeConnectConnectionTarget({
+      environmentId,
+      label,
+      source: kodeConnectSource("inst-1", environmentId),
+      generation: "gen-1",
+      endpoint: { httpBaseUrl: endpoint, wsBaseUrl: endpoint.replace(/^https:/, "wss:") },
+      ...(transport === undefined ? {} : { transport }),
+    }),
+    profile: Option.none(),
+  }));
+  const [first, ...rest] = routes;
+  return {
+    environmentId,
+    entry: {
+      ...(first ?? {
+        target: new RelayConnectionTarget({ environmentId, label }),
+        profile: Option.none(),
+      }),
+      ...(rest.length === 0 ? {} : { alternateRoutes: rest }),
+      enabled: true,
+    },
+    connection: { phase: "connected", error: null, traceId: null },
+    serverConfig:
+      options.peerRelay === undefined && options.reported === undefined
+        ? null
+        : ({
+            environment: {
+              platform: { machine: "laptop" },
+              capabilities: options.peerRelay === true ? { kodeConnectPeerRelay: true } : {},
+            },
+            directEndpoints: (options.reported ?? []).map((httpBaseUrl) => ({
+              kind: "tailnet",
+              httpBaseUrl,
+            })),
+          } as unknown as ServerConfig),
+    refusedRouteIds: [],
+  };
+};
+
+const kodeConnectInstance = (
+  id: string,
+  environments: ReadonlyArray<{ readonly id: string; readonly label: string }>,
+  overrides: Partial<ConnectInstanceView> = {},
+): ConnectInstanceView => ({
+  id,
+  name: id,
+  providerId: "kode-connect",
+  serviceId: "https://connect.example.test",
+  enabled: true,
+  account: { subject: "user-1", issuer: "https://connect.example.test" },
+  peerRelaySupported: true,
+  environments: environments.map(({ id: environmentId, label }) => {
+    const resolved = EnvironmentId.make(environmentId);
+    return {
+      environmentId: resolved,
+      label,
+      endpoint: {
+        httpBaseUrl: "https://connect.example.test/e/binding",
+        wsBaseUrl: "wss://connect.example.test/e/binding",
+      },
+      availability: "online",
+      source: {
+        providerId: "kode-connect",
+        ...kodeConnectSource(id, resolved),
+      },
+    };
+  }),
+  listed: true,
+  refreshing: false,
+  ...overrides,
 });
 
 describe("linkedEnvironmentName", () => {
@@ -352,6 +493,157 @@ describe("linkableMachines", () => {
       })[0]?.urls,
     ).toEqual([]);
   });
+
+  it("keeps relayed and path-scoped Kode Connect endpoints out of direct addresses", () => {
+    const here = presentation("environment-here", "Here", { saved: ["http://localhost:3773"] });
+    const relayed = kodePresentation("environment-relayed", "Relayed", {
+      saved: [{ endpoint: "https://connect.example.test/e/binding-relayed", transport: "relay" }],
+    });
+    const pathScoped = kodePresentation("environment-path", "Path", {
+      saved: [{ endpoint: "https://connect.example.test/e/binding-path", transport: "direct" }],
+    });
+    const direct = kodePresentation("environment-direct", "Direct", {
+      saved: [{ endpoint: "https://connect.example.test", transport: "direct" }],
+    });
+    const machines = linkableMachines({
+      environments: [here, relayed, pathScoped, direct],
+      threadEnvironmentId: here.environmentId,
+      links: [],
+      connect: new Map(),
+    });
+    expect(machines.find((m) => m.environmentId === relayed.environmentId)?.urls).toEqual([]);
+    expect(machines.find((m) => m.environmentId === pathScoped.environmentId)?.urls).toEqual([]);
+    expect(machines.find((m) => m.environmentId === direct.environmentId)?.urls).toEqual([
+      "https://connect.example.test",
+    ]);
+  });
+
+  it("offers saved and Connect-only machines on a shared peer-relay instance", () => {
+    const here = kodePresentation("environment-here", "Here", { peerRelay: true });
+    const box = kodePresentation("environment-box", "Box");
+    const mini = kodePresentation("environment-mini", "Mini");
+    const other = presentation("environment-other", "Other", { saved: ["https://other.ts.net"] });
+    const instance = kodeConnectInstance("inst-1", [
+      { id: "environment-here", label: "Here" },
+      { id: "environment-box", label: "Box" },
+      { id: "environment-mini", label: "Mini" },
+    ]);
+    const machines = linkableMachines({
+      environments: [here, box, other],
+      threadEnvironmentId: here.environmentId,
+      links: [],
+      connect: new Map(),
+      kodeConnect: [instance],
+    });
+    expect(machines.find((m) => m.environmentId === box.environmentId)).toMatchObject({
+      connectOnly: false,
+      saved: { enabled: true },
+      urls: [],
+      viaKodeConnect: true,
+    });
+    expect(machines.find((m) => m.environmentId === mini.environmentId)).toEqual({
+      environmentId: mini.environmentId,
+      label: "Mini",
+      machine: "server",
+      connected: false,
+      connectOnly: true,
+      linked: false,
+      saved: null,
+      urls: [],
+      viaKodeConnect: true,
+    });
+    expect(
+      machines.find((m) => m.environmentId === other.environmentId)?.viaKodeConnect,
+    ).toBeUndefined();
+  });
+
+  it("uses Kode Connect only when both hosts support it and no routable direct address exists", () => {
+    const here = (peerRelay: boolean) =>
+      kodePresentation("environment-here", "Here", { peerRelay });
+    const box = kodePresentation("environment-box", "Box");
+    const direct = kodePresentation("environment-direct", "Direct", {
+      reported: ["https://direct.ts.net"],
+    });
+    const instance = kodeConnectInstance("inst-1", [
+      { id: "environment-here", label: "Here" },
+      { id: "environment-box", label: "Box" },
+      { id: "environment-direct", label: "Direct" },
+    ]);
+    const withoutSource = linkableMachines({
+      environments: [here(false), box, direct],
+      threadEnvironmentId: EnvironmentId.make("environment-here"),
+      links: [],
+      connect: new Map(),
+      kodeConnect: [instance],
+    });
+    expect(withoutSource.some((m) => m.viaKodeConnect)).toBe(false);
+    expect(withoutSource.some((m) => m.connectOnly)).toBe(false);
+
+    const withoutService = linkableMachines({
+      environments: [here(true), box, direct],
+      threadEnvironmentId: EnvironmentId.make("environment-here"),
+      links: [],
+      connect: new Map(),
+      kodeConnect: [{ ...instance, peerRelaySupported: false }],
+    });
+    expect(withoutService.some((m) => m.viaKodeConnect)).toBe(false);
+    expect(withoutService.some((m) => m.connectOnly)).toBe(false);
+
+    const withDirect = linkableMachines({
+      environments: [here(true), box, direct],
+      threadEnvironmentId: EnvironmentId.make("environment-here"),
+      links: [],
+      connect: new Map(),
+      kodeConnect: [instance],
+    });
+    expect(withDirect.find((m) => m.environmentId === direct.environmentId)?.urls).toEqual([
+      "https://direct.ts.net",
+    ]);
+    expect(
+      withDirect.find((m) => m.environmentId === direct.environmentId)?.viaKodeConnect,
+    ).toBeUndefined();
+    expect(withDirect.find((m) => m.environmentId === box.environmentId)?.viaKodeConnect).toBe(
+      true,
+    );
+  });
+
+  it("marks saved machines on peer-relay instances when there is no source environment", () => {
+    const box = kodePresentation("environment-box", "Box");
+    const instance = kodeConnectInstance("inst-1", [
+      { id: "environment-box", label: "Box" },
+      { id: "environment-mini", label: "Mini" },
+    ]);
+    const machines = linkableMachines({
+      environments: [box],
+      threadEnvironmentId: null,
+      links: [],
+      connect: new Map(),
+      kodeConnect: [instance],
+    });
+    expect(machines).toHaveLength(1);
+    expect(machines[0]?.viaKodeConnect).toBe(true);
+  });
+
+  it("prefers Kode Connect over the desktop channel when both apply", () => {
+    const local = presentation("environment-local", "Mac", {
+      saved: ["http://127.0.0.1:3773"],
+    });
+    const remote = kodePresentation("environment-remote", "Remote", { peerRelay: true });
+    const instance = kodeConnectInstance("inst-1", [
+      { id: "environment-local", label: "Mac" },
+      { id: "environment-remote", label: "Remote" },
+    ]);
+    const [machine] = linkableMachines({
+      environments: [local, remote],
+      threadEnvironmentId: remote.environmentId,
+      links: [],
+      connect: new Map(),
+      kodeConnect: [instance],
+      reversePeer: { localEnvironmentId: local.environmentId, supported: true },
+    });
+    expect(machine).toMatchObject({ viaKodeConnect: true });
+    expect(machine?.viaReverseTunnel).toBeUndefined();
+  });
 });
 
 describe("linkPairing", () => {
@@ -494,6 +786,18 @@ describe("linkRequestTarget", () => {
     expect(linkRequestTarget({}, [box], box.environmentId)).toMatchObject({ kind: "machine" });
     expect(linkRequestTarget({}, [box], ANOTHER_ADDRESS)).toEqual({ kind: "address" });
     expect(linkRequestTarget({}, [box], null)).toEqual({ kind: "none" });
+  });
+
+  it("names a Kode Connect machine with no direct addresses", () => {
+    const kode = { ...box, urls: [], viaKodeConnect: true };
+    expect(linkRequestTarget({ environmentId: box.environmentId }, [kode], null)).toEqual({
+      kind: "machine",
+      environmentId: box.environmentId,
+      label: "Box",
+      urls: [],
+      linked: false,
+      viaKodeConnect: true,
+    });
   });
 });
 

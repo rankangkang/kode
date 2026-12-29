@@ -6,6 +6,7 @@ import * as Random from "effect/Random";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as KodeConnectHost from "./cloud/KodeConnectHost.ts";
 import * as KodeConnectHttp from "./cloud/kodeConnectHttp.ts";
+import * as KodeConnectPeerRelay from "./cloud/KodeConnectPeerRelay.ts";
 import * as KodeConnectTunnel from "./cloud/KodeConnectTunnel.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
@@ -981,6 +982,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(CodexManagedTokenBroker.layer),
+  Layer.provideMerge(KodeConnectPeerRelay.layer),
   Layer.provideMerge(layerServerEnvironment),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(

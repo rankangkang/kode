@@ -120,4 +120,44 @@ describe("EnvironmentsMap", () => {
       host: "https://vm.example.ts.net",
     });
   });
+
+  it("shows a Kode Connect link's route in its details", async () => {
+    const vm = EnvironmentId.make("vm-1");
+    const graph = buildFleetGraph({
+      clientLabel: "This browser",
+      environments: [
+        {
+          ...hub,
+          outgoing: {
+            state: "loaded",
+            links: [{ ...hubLinks[0]!, urls: [], viaKodeConnect: true }],
+          },
+        },
+      ],
+      connectMachines: [],
+      now: linkedAt,
+    });
+    await using _screen = await render(
+      <FleetDetails
+        graph={graph}
+        stacks={fleetStacks(graph, new Set())}
+        environments={[]}
+        connectProblem={null}
+        selection={{
+          kind: "edge",
+          id: `link:${fleetEnvironmentNodeId(hub.environmentId)}>${fleetEnvironmentNodeId(vm)}`,
+        }}
+        found={null}
+        onSelect={() => {}}
+        onLinkFrom={() => {}}
+        onLinkBack={() => {}}
+        onToggleStack={() => {}}
+        renderSavedEnvironment={() => null}
+        renderConnectMachine={() => null}
+        onAddEnvironment={() => {}}
+      />,
+    );
+
+    await expect.element(page.getByText("Via Kode Connect")).toBeVisible();
+  });
 });

@@ -48,6 +48,7 @@ export interface ConnectInstanceView {
   readonly generation?: string | number;
   readonly signingKeyId?: string;
   readonly hostTunnelUrl?: string;
+  readonly peerRelaySupported?: boolean;
   readonly scopes?: ReadonlyArray<string>;
   readonly issuer?: string;
   readonly loginPending?: boolean;

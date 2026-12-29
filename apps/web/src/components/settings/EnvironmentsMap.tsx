@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import {
   ANOTHER_ADDRESS,
+  kodeConnectPeerRelayInstanceIds,
   linkableMachines,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
@@ -51,6 +52,7 @@ import {
 } from "react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { connectManagement } from "~/connection/connect";
 import { isElectron } from "~/env";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -276,6 +278,7 @@ function useFleetGraph() {
   const { environments } = useEnvironments();
   const hosts = usePeerLinkHosts();
   const localId = useAtomValue(localEnvironmentIdAtom);
+  const connectInstances = useAtomValue(connectManagement.instances);
   const nowMinute = useNowMinute();
   const hostsKey = environmentIdsKey(hosts.map((host) => host.environmentId));
   const lists = useAtomValue(peerLinkListsAtom(hostsKey));
@@ -304,6 +307,7 @@ function useFleetGraph() {
     threadEnvironmentId: null,
     links: [],
     connect,
+    kodeConnect: connectInstances,
   });
   const machineById = new Map(machines.map((machine) => [machine.environmentId, machine]));
   const listByHost = new Map(hosts.map((host, index) => [host.environmentId, lists[index]]));
@@ -337,6 +341,12 @@ function useFleetGraph() {
         environment.serverConfig?.environment.capabilities.reversePeerLink === true,
       reversePeerTarget:
         window.desktopBridge?.peerBridge !== undefined && environment.environmentId === localId,
+      kodeConnectPeerRelay:
+        environment.serverConfig?.environment.capabilities.kodeConnectPeerRelay === true,
+      kodeConnectInstances: kodeConnectPeerRelayInstanceIds(
+        connectInstances,
+        environment.environmentId,
+      ),
       outgoing:
         list === undefined
           ? { state: connected && !offersLinks ? "off" : "unknown" }

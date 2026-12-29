@@ -1284,6 +1284,76 @@
       "required": ["iss", "aud", "jti", "iat", "exp", "binding", "challengeId"],
       "additionalProperties": true
     },
+    "KodeConnectHostPeerClaims": {
+      "type": "object",
+      "properties": {
+        "iss": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "aud": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "jti": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "iat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "exp": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sourceBindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "sourceEnvironmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "sourceHostKeyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "targetEnvironmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "method": {
+          "type": "string",
+          "enum": ["GET", "POST", "DELETE"]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "iss",
+        "aud",
+        "jti",
+        "iat",
+        "exp",
+        "sourceBindingId",
+        "sourceEnvironmentId",
+        "sourceHostKeyId",
+        "targetEnvironmentId",
+        "method",
+        "path"
+      ],
+      "additionalProperties": true
+    },
     "KodeConnectHostReceipt": {
       "anyOf": [
         {
@@ -2970,6 +3040,61 @@
         }
       },
       "required": ["issuer", "subject"],
+      "additionalProperties": true
+    },
+    "KodeConnectPeerRelayTarget": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "bindingId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "hostIdentity": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "publicKey": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^-----BEGIN PUBLIC KEY-----\\n[A-Za-z0-9+/=\\n]+\\n-----END PUBLIC KEY-----\\n?$"
+            }
+          },
+          "required": ["keyId", "publicKey"],
+          "additionalProperties": true
+        },
+        "endpoint": {
+          "type": "object",
+          "properties": {
+            "httpBaseUrl": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^?#\\s]+$"
+            },
+            "wsBaseUrl": {
+              "type": "string",
+              "pattern": "^wss:\\/\\/[^?#\\s]+$"
+            }
+          },
+          "required": ["httpBaseUrl", "wsBaseUrl"],
+          "additionalProperties": true
+        },
+        "online": {
+          "type": "boolean"
+        }
+      },
+      "required": ["environmentId", "bindingId", "label", "hostIdentity", "endpoint", "online"],
       "additionalProperties": true
     },
     "KodeConnectProblem": {

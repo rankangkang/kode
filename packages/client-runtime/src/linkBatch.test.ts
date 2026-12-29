@@ -29,6 +29,7 @@ describe("linkBatchCandidates", () => {
       machine("viewer"),
       machine("loopback", { urls: [] }),
       machine("desktop", { urls: [], viaReverseTunnel: true }),
+      machine("kode", { urls: [], viaKodeConnect: true }),
     ];
     const writable = new Set([
       id("ready"),
@@ -36,6 +37,7 @@ describe("linkBatchCandidates", () => {
       id("offline"),
       id("loopback"),
       id("desktop"),
+      id("kode"),
     ]);
     expect(
       linkBatchCandidates(machines, writable, "loaded").map(({ machine, blocked }) => [
@@ -50,6 +52,7 @@ describe("linkBatchCandidates", () => {
       ["viewer", "no_access"],
       ["loopback", "no_address"],
       ["desktop", null],
+      ["kode", null],
     ]);
   });
 });
@@ -151,6 +154,7 @@ describe("linkBackOffer", () => {
   it("is offered only when the client can make the reverse link with no pasted code", () => {
     expect(offer({})).toEqual({ kind: "offered" });
     expect(offer({ source: { urls: [], viaReverseTunnel: true } })).toEqual({ kind: "offered" });
+    expect(offer({ source: { urls: [], viaKodeConnect: true } })).toEqual({ kind: "offered" });
     // An expired reverse link no longer counts: linking back renews it.
     expect(
       offer({ target: { links: [{ environmentId: id("source"), status: "expired" }] } }),
@@ -191,6 +195,59 @@ describe("linkBackOffer", () => {
       kind: "blocked",
       reason: "source_no_address",
     });
+  });
+});
+
+it("links a Kode Connect machine with no address and links back the same way", async () => {
+  const forward = machine("box", {
+    urls: ["http://10.0.0.2:3773"],
+    viaKodeConnect: true,
+  });
+  const source = machine("source", { urls: [], viaKodeConnect: true });
+  const forwardInputs: Array<unknown> = [];
+  const backInputs: Array<unknown> = [];
+  const outcomes = await runLinkBatch({
+    machines: [forward],
+    access: "auto",
+    mint: async () => Result.succeed("code"),
+    link: async (input) => {
+      forwardInputs.push(input);
+      return Result.succeed(null);
+    },
+    back: {
+      source: () => source,
+      targets: new Set([forward.environmentId]),
+      link: async (targetId, input) => {
+        backInputs.push({ targetId, input });
+        return Result.succeed(null);
+      },
+    },
+    refreshLinks: () => {},
+  });
+  expect(forwardInputs).toEqual([
+    {
+      viaKodeConnect: true,
+      expectedEnvironmentId: forward.environmentId,
+      expectedLabel: forward.label,
+      pairingCode: "code",
+      access: "auto",
+    },
+  ]);
+  expect(backInputs).toEqual([
+    {
+      targetId: forward.environmentId,
+      input: {
+        viaKodeConnect: true,
+        expectedEnvironmentId: source.environmentId,
+        expectedLabel: source.label,
+        pairingCode: "code",
+        access: "auto",
+      },
+    },
+  ]);
+  expect(outcomes.get(forward.environmentId)).toEqual({
+    kind: "linked",
+    back: { kind: "linked" },
   });
 });
 

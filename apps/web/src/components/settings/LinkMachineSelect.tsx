@@ -113,6 +113,12 @@ export function LinkMachineBadge({ machine }: { readonly machine: LinkableMachin
       </Badge>
     );
   }
+  if (machine.viaKodeConnect)
+    return (
+      <Badge variant="outline" size="sm">
+        <T>Via Kode Connect</T>
+      </Badge>
+    );
   if (machine.viaReverseTunnel)
     return (
       <Badge variant="outline" size="sm">

@@ -45,6 +45,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as KodeConnectPeerRelay from "../cloud/KodeConnectPeerRelay.ts";
 import * as ReversePeerRegistry from "./ReversePeerRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
@@ -301,6 +302,15 @@ export const LoopbackHost = Context.Reference<(host: string) => boolean>(
 const linkLimitsHold = (peer: { readonly capabilities: ExecutionEnvironmentCapabilities }) =>
   peer.capabilities.mcpModeLimitHeader === true && peer.capabilities.linkFence === true;
 
+/** Probe errors name the relay's synthetic origin; name the peer the user knows instead. */
+const kodeConnectProbeFailure = (label: string) => (error: PeerLinkError) =>
+  new PeerLinkError({
+    reason: error.reason,
+    message: error.message.replaceAll(KodeConnectPeerRelay.KODE_CONNECT_PEER_ORIGIN, label),
+    ...(error.answeredAs === undefined ? {} : { answeredAs: error.answeredAs }),
+    cause: error,
+  });
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -308,6 +318,7 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const httpClient = yield* HttpClient.HttpClient;
   const reverse = yield* ReversePeerRegistry.ReversePeerRegistry;
+  const kodeConnectRelay = yield* Effect.serviceOption(KodeConnectPeerRelay.KodeConnectPeerRelay);
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
@@ -384,11 +395,17 @@ const make = Effect.gen(function* () {
   });
 
   const toLink = Effect.fn("PeerLinks.toLink")(function* (row: PeerLinkRow) {
+    const urls = yield* decodeUrls(row.urls_json);
+    const viaKodeConnect =
+      row.reverse_tunnel === 0 && urls.length === 0 && Option.isSome(kodeConnectRelay)
+        ? Option.isSome(yield* kodeConnectRelay.value.readRoute(row.secret_name))
+        : false;
     return {
       environmentId: EnvironmentId.make(row.environment_id),
       label: row.label,
-      urls: yield* decodeUrls(row.urls_json),
+      urls,
       viaReverseTunnel: row.reverse_tunnel === 1,
+      ...(viaKodeConnect ? { viaKodeConnect: true } : {}),
       access: yield* decodeAccess(row.access),
       linkedAt: DateTime.makeUnsafe(row.linked_at),
       // Its token predates link fencing, so the peer would not fence its work:
@@ -447,8 +464,10 @@ const make = Effect.gen(function* () {
         yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier)).pipe(Effect.orDie),
       );
       const state = Base64Url.encode(yield* random.randomBytes(16));
-      // The desktop rewrites Host to its backend; OAuth infers the resource there.
-      const resource = input.viaReverseTunnel ? {} : { resource: `${origin}/mcp` };
+      // The desktop and Kode Connect relays deliver requests at the peer's own origin;
+      // OAuth infers the resource there.
+      const resource =
+        input.viaReverseTunnel || input.viaKodeConnect ? {} : { resource: `${origin}/mcp` };
       const decided = yield* client.mcpOAuth
         .decision({
           headers: {},
@@ -635,6 +654,44 @@ const make = Effect.gen(function* () {
       return yield* new PeerLinkError({ reason: "disabled", message: disabled });
     }
     const resolveRouting = Effect.fnUntraced(function* () {
+      if (input.viaKodeConnect) {
+        if (
+          input.viaReverseTunnel ||
+          input.expectedEnvironmentId === undefined ||
+          input.url !== undefined ||
+          (input.alternateUrls?.length ?? 0) > 0
+        ) {
+          return yield* new PeerLinkError({
+            reason: "unreachable",
+            message: "A Kode Connect link requires an environment id and no direct addresses.",
+          });
+        }
+        if (Option.isNone(kodeConnectRelay)) {
+          return yield* new PeerLinkError({
+            reason: "unreachable",
+            message: "Kode Connect peer links are not available in this environment.",
+          });
+        }
+        const route = yield* kodeConnectRelay.value.resolve(input.expectedEnvironmentId);
+        const peer = yield* probe(route.url, route.httpClient).pipe(
+          Effect.mapError(
+            kodeConnectProbeFailure(input.expectedLabel ?? input.expectedEnvironmentId),
+          ),
+        );
+        if (peer.environmentId !== input.expectedEnvironmentId) {
+          return yield* new PeerLinkError({
+            reason: "unreachable",
+            message: "Another environment answered through Kode Connect.",
+          });
+        }
+        return {
+          primary: route.url,
+          peer,
+          origins: [],
+          transport: route.httpClient,
+          kodeConnectRoute: route.route,
+        };
+      }
       if (input.viaReverseTunnel) {
         if (
           input.expectedEnvironmentId === undefined ||
@@ -653,7 +710,13 @@ const make = Effect.gen(function* () {
             reason: "unreachable",
             message: "Another environment answered through the desktop channel.",
           });
-        return { primary: route.url, peer, origins: [], transport: route.httpClient };
+        return {
+          primary: route.url,
+          peer,
+          origins: [],
+          transport: route.httpClient,
+          kodeConnectRoute: undefined,
+        };
       }
       if (input.url === undefined)
         return yield* new PeerLinkError({
@@ -669,9 +732,9 @@ const make = Effect.gen(function* () {
               input.expectedEnvironmentId,
               input.expectedLabel ?? input.expectedEnvironmentId,
             );
-      return { ...found, transport: peerHttpClient };
+      return { ...found, transport: peerHttpClient, kodeConnectRoute: undefined };
     });
-    const { primary, peer, origins, transport } = yield* resolveRouting();
+    const { primary, peer, origins, transport, kodeConnectRoute } = yield* resolveRouting();
     const row = yield* readRow(peer.environmentId);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
     const current =
@@ -684,13 +747,17 @@ const make = Effect.gen(function* () {
     if (
       stored !== undefined &&
       sendsInClear(primary) &&
-      (stored.viaReverseTunnel || stored.urls.some((url) => !sendsInClear(url)))
+      (stored.viaReverseTunnel ||
+        stored.viaKodeConnect ||
+        stored.urls.some((url) => !sendsInClear(url)))
     ) {
       return yield* new PeerLinkError({
         reason: "pairing_rejected",
         message: stored.viaReverseTunnel
           ? `${stored.label} is linked through the desktop channel, so it will not be replaced with plain http (${primary}). Forget that link first if you intend to switch to plain http.`
-          : `${stored.label} is already linked over an encrypted address (${stored.urls.join(", ")}), so it will not be replaced with plain http (${primary}). Forget that link first if you intend to switch to plain http.`,
+          : stored.viaKodeConnect
+            ? `${stored.label} is linked through Kode Connect, so it will not be replaced with plain http (${primary}). Forget that link first if you intend to switch to plain http.`
+            : `${stored.label} is already linked over an encrypted address (${stored.urls.join(", ")}), so it will not be replaced with plain http (${primary}). Forget that link first if you intend to switch to plain http.`,
       });
     }
     // Anything can answer as a linked machine, so an address alone renews its
@@ -730,6 +797,7 @@ const make = Effect.gen(function* () {
       label: peer.label,
       urls: origins,
       viaReverseTunnel: input.viaReverseTunnel === true,
+      ...(kodeConnectRoute === undefined ? {} : { viaKodeConnect: true }),
       access: input.access,
       linkedAt: now,
       expiresAt: DateTime.add(now, { seconds: issued.expires_in }),
@@ -739,11 +807,16 @@ const make = Effect.gen(function* () {
     // The token goes under a name of its own before the row points at it,
     // so the row and its token are replaced together.
     const secretName = yield* newSecretName;
-    yield* secrets
-      .set(secretName, new TextEncoder().encode(issued.access_token))
-      .pipe(Effect.catch(failStorage));
     // A token no row names could never be removed.
     const previous = yield* Effect.gen(function* () {
+      yield* secrets
+        .set(secretName, new TextEncoder().encode(issued.access_token))
+        .pipe(Effect.catch(failStorage));
+      if (kodeConnectRoute !== undefined && Option.isSome(kodeConnectRelay)) {
+        yield* kodeConnectRelay.value
+          .writeRoute(secretName, kodeConnectRoute)
+          .pipe(Effect.catch(failStorage));
+      }
       const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
       const { previous, landed } = yield* sql
         .withTransaction(
@@ -784,12 +857,19 @@ const make = Effect.gen(function* () {
         )
         .pipe(Effect.catchTags({ SqlError: failStorage }));
       if (Option.isSome(landed)) {
+        const landedKodeConnectRoute =
+          landed.value.reverse_tunnel === 0 && Option.isSome(kodeConnectRelay)
+            ? Option.getOrUndefined(
+                yield* kodeConnectRelay.value.readRoute(landed.value.secret_name),
+              )
+            : undefined;
         // It may be encrypted, and this link's other addresses never saw the token.
         yield* revokeAtPeer(
           peer.environmentId,
           landed.value.urls_json,
           issued.access_token,
           landed.value.reverse_tunnel === 1,
+          landedKodeConnectRoute,
         );
         return yield* new PeerLinkError({
           reason: "pairing_rejected",
@@ -797,7 +877,16 @@ const make = Effect.gen(function* () {
         });
       }
       return previous;
-    }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
+    }).pipe(
+      Effect.onError(() =>
+        Effect.all([
+          secrets.remove(secretName).pipe(Effect.ignore),
+          Option.isSome(kodeConnectRelay)
+            ? kodeConnectRelay.value.removeRoute(secretName)
+            : Effect.void,
+        ]).pipe(Effect.asVoid),
+      ),
+    );
     // Linking again replaces the old token and ends its session there, through the address that
     // just signed in: the old ones may be offline or plain http, and new alternates are unproven.
     // A racing link may leave its own behind; it is unused either way.
@@ -806,12 +895,16 @@ const make = Effect.gen(function* () {
         .get(previous.value.secret_name)
         .pipe(Effect.orElseSucceed(() => Option.none()));
       yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
+      if (Option.isSome(kodeConnectRelay)) {
+        yield* kodeConnectRelay.value.removeRoute(previous.value.secret_name);
+      }
       if (Option.isSome(token)) {
         yield* revokeAtPeer(
           peer.environmentId,
           yield* encodeUrls([primary]).pipe(Effect.catch(failStorage)),
           new TextDecoder().decode(token.value),
           linked.viaReverseTunnel === true,
+          kodeConnectRoute,
         );
       }
     }
@@ -833,10 +926,26 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
+    row: PeerLinkRow,
     link: PeerLink,
     now: DateTime.Utc,
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
+    if (link.viaKodeConnect) {
+      if (Option.isNone(kodeConnectRelay)) return { ...link, status: "unreachable" };
+      const expectedRoute = yield* kodeConnectRelay.value.readRoute(row.secret_name);
+      if (Option.isNone(expectedRoute)) return { ...link, status: "unreachable" };
+      const answered = yield* kodeConnectRelay.value
+        .resolve(link.environmentId, expectedRoute.value)
+        .pipe(
+          Effect.flatMap((route) => probe(route.url, route.httpClient)),
+          Effect.timeout(LIST_PROBE_TIMEOUT),
+          Effect.option,
+        );
+      return Option.isSome(answered) && answered.value.environmentId === link.environmentId
+        ? { ...(yield* withLabel(link, answered.value.label)), status: "reachable" }
+        : { ...link, status: "unreachable" };
+    }
     if (link.viaReverseTunnel) {
       const answered = yield* reverse.resolve(link.environmentId).pipe(
         Effect.flatMap((route) => probe(route.url, route.httpClient)),
@@ -861,16 +970,19 @@ const make = Effect.gen(function* () {
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
-    const links = yield* Effect.forEach(yield* readRows, toLink);
+    const rows = yield* readRows;
     const now = yield* DateTime.now;
+    const entries = yield* Effect.forEach(rows, (row) =>
+      toLink(row).pipe(Effect.map((link) => ({ row, link }))),
+    );
     if (disabled !== undefined) {
-      return links.map((link) => ({
+      return entries.map(({ link }) => ({
         ...link,
         status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
         lastError: disabled,
       }));
     }
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+    return yield* Effect.forEach(entries, ({ row, link }) => statusOf(row, link, now), {
       concurrency: "unbounded",
     });
   });
@@ -902,7 +1014,17 @@ const make = Effect.gen(function* () {
       urlsJson: string,
       token: string,
       viaReverseTunnel: boolean,
+      kodeConnectRoute?: KodeConnectPeerRelay.KodeConnectPeerRoute,
     ) {
+      if (kodeConnectRoute !== undefined) {
+        if (Option.isNone(kodeConnectRelay)) return false;
+        const route = yield* kodeConnectRelay.value.resolve(environmentId, kodeConnectRoute);
+        const client = yield* clientFor(route.url, route.httpClient);
+        yield* client.mcpOAuth
+          .revoke({ payload: { token: Redacted.make(token) } })
+          .pipe(Effect.timeout(LIST_PROBE_TIMEOUT));
+        return true;
+      }
       if (viaReverseTunnel) {
         const route = yield* reverse.resolve(environmentId);
         const peer = yield* probe(route.url, route.httpClient);
@@ -951,6 +1073,10 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.catch(failStorage));
       let endedThere = false;
       for (const row of deleted) {
+        const kodeConnectRoute =
+          row.reverse_tunnel === 0 && Option.isSome(kodeConnectRelay)
+            ? Option.getOrUndefined(yield* kodeConnectRelay.value.readRoute(row.secret_name))
+            : undefined;
         // Unreadable only skips the revocation; the secret is still removed below.
         const token = yield* secrets
           .get(row.secret_name)
@@ -968,7 +1094,11 @@ const make = Effect.gen(function* () {
             row.urls_json,
             new TextDecoder().decode(token.value),
             row.reverse_tunnel === 1,
+            kodeConnectRoute,
           );
+        }
+        if (Option.isSome(kodeConnectRelay)) {
+          yield* kodeConnectRelay.value.removeRoute(row.secret_name);
         }
       }
       if (deleted.some((row) => row.reverse_tunnel === 1)) yield* reverse.forget(environmentId);
@@ -1018,29 +1148,64 @@ const make = Effect.gen(function* () {
           message: `The link to ${link.label} lost its credential. Link it again.`,
         });
       }
+      let kodeConnectRoute: KodeConnectPeerRelay.KodeConnectPeerRoute | undefined;
+      if (link.viaKodeConnect) {
+        if (Option.isNone(kodeConnectRelay)) {
+          return yield* new PeerLinkError({
+            reason: "unreachable",
+            message: `The link to ${link.label} cannot use Kode Connect here.`,
+          });
+        }
+        const storedRoute = yield* kodeConnectRelay.value.readRoute(row.value.secret_name);
+        if (Option.isNone(storedRoute)) {
+          return yield* new PeerLinkError({
+            reason: "unknown_link",
+            message: `The link to ${link.label} lost its Kode Connect route. Link it again.`,
+          });
+        }
+        kodeConnectRoute = storedRoute.value;
+      }
+      const kodeConnect =
+        kodeConnectRoute !== undefined && Option.isSome(kodeConnectRelay)
+          ? yield* kodeConnectRelay.value.resolve(environmentId, kodeConnectRoute)
+          : undefined;
       // The token goes only to an address that still answers as this peer,
       // so one that now answers as another machine never receives it. The
       // addresses race, so a silent one never delays one that answers.
       const reversed = link.viaReverseTunnel ? yield* reverse.resolve(environmentId) : undefined;
       const answered =
-        reversed !== undefined
-          ? yield* probe(reversed.url, reversed.httpClient).pipe(
-              Effect.map((peer) =>
+        kodeConnect !== undefined
+          ? yield* probe(kodeConnect.url, kodeConnect.httpClient).pipe(
+              Effect.mapError(kodeConnectProbeFailure(link.label)),
+              Effect.flatMap((peer) =>
                 peer.environmentId === environmentId
-                  ? Option.some({ url: reversed.url, peer })
-                  : Option.none(),
+                  ? Effect.succeedSome({ url: kodeConnect.url, peer })
+                  : Effect.fail(
+                      new PeerLinkError({
+                        reason: "unreachable",
+                        message: "Another environment answered through Kode Connect.",
+                      }),
+                    ),
               ),
             )
-          : link.urls.length === 0
-            ? Option.none()
-            : yield* Effect.raceAll(
-                link.urls.map((url) =>
-                  answersAs(url, environmentId).pipe(
-                    Effect.flatMap(Effect.fromOption),
-                    Effect.map((peer) => ({ url, peer })),
-                  ),
+          : reversed !== undefined
+            ? yield* probe(reversed.url, reversed.httpClient).pipe(
+                Effect.map((peer) =>
+                  peer.environmentId === environmentId
+                    ? Option.some({ url: reversed.url, peer })
+                    : Option.none(),
                 ),
-              ).pipe(Effect.option);
+              )
+            : link.urls.length === 0
+              ? Option.none()
+              : yield* Effect.raceAll(
+                  link.urls.map((url) =>
+                    answersAs(url, environmentId).pipe(
+                      Effect.flatMap(Effect.fromOption),
+                      Effect.map((peer) => ({ url, peer })),
+                    ),
+                  ),
+                ).pipe(Effect.option);
       if (Option.isNone(answered)) {
         return yield* LinkedPeerSilent.at(link);
       }
@@ -1058,7 +1223,7 @@ const make = Effect.gen(function* () {
         url,
         token: new TextDecoder().decode(stored.value),
         capabilities: peer.capabilities,
-        httpClient: reversed?.httpClient ?? peerHttpClient,
+        httpClient: kodeConnect?.httpClient ?? reversed?.httpClient ?? peerHttpClient,
       };
     },
   );

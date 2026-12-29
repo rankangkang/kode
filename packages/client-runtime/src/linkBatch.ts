@@ -60,7 +60,7 @@ export const linkBatchCandidates = (
             ? "not_connected"
             : !writable.has(machine.environmentId)
               ? "no_access"
-              : machine.urls.length === 0 && !machine.viaReverseTunnel
+              : machine.urls.length === 0 && !machine.viaReverseTunnel && !machine.viaKodeConnect
                 ? "no_address"
                 : null,
   }));
@@ -119,6 +119,7 @@ export const linkBackOffer = (input: {
     readonly writable: boolean;
     readonly urls: ReadonlyArray<string>;
     readonly viaReverseTunnel?: boolean;
+    readonly viaKodeConnect?: boolean;
   };
 }): LinkBackOffer => {
   const { target, source } = input;
@@ -134,7 +135,7 @@ export const linkBackOffer = (input: {
     return { kind: "hidden" };
   }
   if (!source.writable) return { kind: "blocked", reason: "source_no_access" };
-  if (source.urls.length === 0 && !source.viaReverseTunnel)
+  if (source.urls.length === 0 && !source.viaReverseTunnel && !source.viaKodeConnect)
     return { kind: "blocked", reason: "source_no_address" };
   // Unknown: offering it could replace a working token.
   if (target.links === null) return { kind: "hidden" };
@@ -212,7 +213,10 @@ const linkFailure = (failure: unknown): LinkAttemptOutcome & { readonly kind: "f
   return { kind: "failed", failure: "other", detail: null };
 };
 
-type BatchMachine = Pick<LinkableMachine, "environmentId" | "label" | "urls" | "viaReverseTunnel">;
+type BatchMachine = Pick<
+  LinkableMachine,
+  "environmentId" | "label" | "urls" | "viaReverseTunnel" | "viaKodeConnect"
+>;
 
 type MintPairingCode = (
   environmentId: EnvironmentId,
@@ -230,15 +234,18 @@ export async function linkWithMintedCode(input: {
   readonly link: (input: PeerLinkCreateInput) => Promise<Result.Result<unknown, unknown>>;
 }): Promise<LinkAttemptOutcome> {
   const { machine } = input;
-  const [url, ...alternateUrls] = machine.viaReverseTunnel ? [] : machine.urls;
-  if (url === undefined && !machine.viaReverseTunnel)
+  const viaKodeConnect = machine.viaKodeConnect === true;
+  const viaReverseTunnel = !viaKodeConnect && machine.viaReverseTunnel === true;
+  const [url, ...alternateUrls] = viaKodeConnect || viaReverseTunnel ? [] : machine.urls;
+  if (url === undefined && !viaReverseTunnel && !viaKodeConnect)
     return { kind: "failed", failure: "unreachable", detail: null };
   try {
     const minted = await input.mint(machine.environmentId, input.access);
     if (Result.isFailure(minted)) return { kind: "failed", failure: "no_code", detail: null };
     const linked = await input.link({
       ...(url === undefined ? {} : { url }),
-      ...(machine.viaReverseTunnel ? { viaReverseTunnel: true } : {}),
+      ...(viaReverseTunnel ? { viaReverseTunnel: true } : {}),
+      ...(viaKodeConnect ? { viaKodeConnect: true } : {}),
       ...(alternateUrls.length > 0 ? { alternateUrls } : {}),
       expectedEnvironmentId: machine.environmentId,
       expectedLabel: machine.label,

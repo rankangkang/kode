@@ -1,6 +1,7 @@
 import { connectDeviceVerificationCode } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
+  KODE_CONNECT_CAPABILITIES,
   matchesKodeConnectBaseUrl,
   type KodeConnectBinding,
   type KodeConnectHostRegistration,
@@ -89,6 +90,7 @@ export interface KodeConnectInstanceState {
   readonly name: string;
   readonly serviceId: string;
   readonly enabled: boolean;
+  readonly peerRelaySupported?: boolean;
   readonly account?: { readonly issuer: string; readonly subject: string };
   readonly scopes?: ReadonlyArray<string>;
   readonly generation?: string;
@@ -478,6 +480,14 @@ export const make = Effect.gen(function* () {
         return yield* identityConflict();
       yield* assertCurrent(instance);
       instance.serviceConfirmed = true;
+      const peerRelaySupported = verified.version.capabilities.includes(
+        KODE_CONNECT_CAPABILITIES.peerRelay,
+      );
+      yield* update(instance, (previous) =>
+        previous.peerRelaySupported === peerRelaySupported
+          ? previous
+          : { ...previous, peerRelaySupported },
+      );
     }
     const client = yield* clientFor(instance);
     yield* update(instance, (previous) =>
@@ -708,6 +718,9 @@ export const make = Effect.gen(function* () {
             name: login.name,
             serviceId: login.service.discovery.serviceId,
             enabled: true,
+            peerRelaySupported: login.service.version.capabilities.includes(
+              KODE_CONNECT_CAPABILITIES.peerRelay,
+            ),
             generation: instance.generation,
             environments: new Map(),
             listed: false,

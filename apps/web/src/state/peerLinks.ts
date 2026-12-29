@@ -4,6 +4,7 @@ import {
   linkedEnvironmentName,
   linkedEnvironmentNames,
   offersLinkedEnvironments,
+  sharesKodeConnectPeerRelayInstance,
 } from "@t3tools/client-runtime/link-request";
 import { linkBackOffer, type LinkBackOffer } from "@t3tools/client-runtime/link-batch";
 import {
@@ -18,6 +19,7 @@ import { useContext, useEffect, useEffectEvent } from "react";
 
 import { useNowMinute } from "../hooks/useNowMinute";
 import { localEnvironmentIdAtom } from "./primaryEnvironment";
+import { connectManagement } from "../connection/connect";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
 import { useEnvironmentIdentities, useEnvironmentLabel, useEnvironments } from "./environments";
@@ -125,6 +127,7 @@ export function usePeerLinkHosts() {
 export function useLinkableMachines(environmentId: EnvironmentId, enabled: boolean) {
   const { environments } = useEnvironments();
   const localId = useAtomValue(localEnvironmentIdAtom);
+  const kodeConnect = useAtomValue(connectManagement.instances);
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
@@ -145,6 +148,7 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     threadEnvironmentId: environmentId,
     links: links.data?.links ?? [],
     connect: discovery.environments,
+    kodeConnect,
     ...(window.desktopBridge?.peerBridge && localId
       ? {
           reversePeer: {
@@ -202,6 +206,7 @@ export function useLinkBackOffers(
 ) {
   const { environments } = useEnvironments();
   const localId = useAtomValue(localEnvironmentIdAtom);
+  const kodeConnect = useAtomValue(connectManagement.instances);
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const writable = useEnvironmentsWithScope(environments, AuthAccessWriteScope);
   const source = linkableMachines({
@@ -209,22 +214,31 @@ export function useLinkBackOffers(
     threadEnvironmentId: null,
     links: [],
     connect: discovery.environments,
+    kodeConnect,
     ...(window.desktopBridge?.peerBridge && localId
       ? { reversePeer: { localEnvironmentId: localId, supported: true } }
       : {}),
   }).find((machine) => machine.environmentId === sourceId);
   const wanted = new Set(targetIds);
   const targets = environments.filter((environment) => wanted.has(environment.environmentId));
-  const sourceFor = (targetId: EnvironmentId | null) =>
-    source === undefined
-      ? null
-      : {
-          ...source,
-          viaReverseTunnel:
-            source.viaReverseTunnel === true &&
-            targets.find((target) => target.environmentId === targetId)?.serverConfig?.environment
-              .capabilities.reversePeerLink === true,
-        };
+  const sourceFor = (targetId: EnvironmentId | null) => {
+    if (source === undefined) return null;
+    const capabilities = targets.find((target) => target.environmentId === targetId)?.serverConfig
+      ?.environment.capabilities;
+    const viaKodeConnect =
+      source.viaKodeConnect === true &&
+      targetId !== null &&
+      capabilities?.kodeConnectPeerRelay === true &&
+      sharesKodeConnectPeerRelayInstance(kodeConnect, sourceId, targetId);
+    return {
+      ...source,
+      viaKodeConnect,
+      viaReverseTunnel:
+        !viaKodeConnect &&
+        source.viaReverseTunnel === true &&
+        capabilities?.reversePeerLink === true,
+    };
+  };
   const listed = targets
     .filter(
       (target) =>
@@ -249,6 +263,7 @@ export function useLinkBackOffers(
           writable: writable.has(sourceId),
           urls: route.urls,
           viaReverseTunnel: route.viaReverseTunnel,
+          viaKodeConnect: route.viaKodeConnect,
         },
         target: {
           connected: target.connection.phase === "connected",

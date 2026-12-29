@@ -1,4 +1,4 @@
-import { ANOTHER_ADDRESS } from "@t3tools/client-runtime/link-request";
+import { ANOTHER_ADDRESS, type LinkableMachine } from "@t3tools/client-runtime/link-request";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   link: vi.fn(async (_request: unknown): Promise<unknown> => undefined),
   pairThrough: vi.fn(async (_request: unknown): Promise<unknown> => undefined),
   through: { allowed: false },
+  machines: [] as ReadonlyArray<LinkableMachine>,
 }));
 
 vi.mock(import("~/state/use-atom-command"), async (original) => ({
@@ -37,7 +38,7 @@ vi.mock(import("~/state/peerLinks"), async (original) => {
         permissionAtom: () => (mocks.through.allowed ? allowed : denied),
       },
     },
-    useLinkableMachines: (() => []) as never,
+    useLinkableMachines: (() => mocks.machines) as never,
     useLinkThroughRoutes: (() => new Map()) as never,
     useLinkBackOffers: (() => ({
       sourceFor: () => null,
@@ -67,8 +68,12 @@ const through = {
   label: "vm",
 };
 
-function renderDialog(prefill: Partial<LinkEnvironmentPrefill> = {}) {
+function renderDialog(
+  prefill: Partial<LinkEnvironmentPrefill> = {},
+  machines: ReadonlyArray<LinkableMachine> = [],
+) {
   mocks.link.mockReset();
+  mocks.machines = machines;
   // Settles as a cancelled link, so the dialog stays quiet once the request is seen.
   mocks.link.mockResolvedValue(AsyncResult.failure(Cause.interrupt()));
   mocks.pairThrough.mockReset();
@@ -194,5 +199,53 @@ describe("LinkEnvironmentDialog", () => {
     await vi.waitFor(() => expect(mocks.link).toHaveBeenCalledOnce());
     expect(linkInput()).toMatchObject({ url: "https://other.example" });
     expect(linkInput()).not.toHaveProperty("expectedEnvironmentId");
+  });
+
+  it("links over Kode Connect with no address field and shows the route", async () => {
+    const kodeMachine: LinkableMachine = {
+      environmentId: vmId,
+      label: "vm",
+      machine: "server",
+      connected: false,
+      connectOnly: true,
+      linked: false,
+      saved: null,
+      urls: [],
+      viaKodeConnect: true,
+    };
+    await using _screen = await renderDialog({ choice: vmId }, [kodeMachine]);
+
+    expect(page.getByPlaceholder("https://box.example.ts.net").query()).toBeNull();
+    await userEvent.click(page.getByRole("combobox", { name: "Machine" }));
+    await expect.element(page.getByText("Via Kode Connect")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.fill(page.getByPlaceholder("Paste the code"), "CODE");
+    await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
+
+    await vi.waitFor(() => expect(mocks.link).toHaveBeenCalledOnce());
+    expect(linkInput()).toEqual({
+      viaKodeConnect: true,
+      expectedEnvironmentId: vmId,
+      expectedLabel: "vm",
+      pairingCode: "CODE",
+      access: "approval-required",
+    });
+  });
+
+  it("hides the address field for the desktop channel", async () => {
+    const desktopMachine: LinkableMachine = {
+      environmentId: vmId,
+      label: "vm",
+      machine: "server",
+      connected: true,
+      connectOnly: false,
+      linked: false,
+      saved: null,
+      urls: [],
+      viaReverseTunnel: true,
+    };
+    await using _screen = await renderDialog({ choice: vmId }, [desktopMachine]);
+
+    expect(page.getByPlaceholder("https://box.example.ts.net").query()).toBeNull();
   });
 });

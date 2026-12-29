@@ -335,7 +335,11 @@ function LinkButton({
           {m(accessConfig[edge.link.access].label)}
         </span>
         <span className="hidden truncate font-mono text-2xs text-muted-foreground lg:block">
-          {edge.link.viaReverseTunnel ? gt`Via desktop channel` : edge.link.urls[0]}
+          {edge.link.viaKodeConnect
+            ? gt`Via Kode Connect`
+            : edge.link.viaReverseTunnel
+              ? gt`Via desktop channel`
+              : edge.link.urls[0]}
         </span>
         <span
           className={cn(
@@ -932,7 +936,11 @@ function LinkDetails({
         <dd className="text-foreground">{when(link.expiresAt)}</dd>
         <dt className={term}>{gt`Addresses`}</dt>
         <dd className="min-w-0 font-mono text-2xs break-all text-foreground">
-          {link.viaReverseTunnel ? (
+          {link.viaKodeConnect ? (
+            <p>
+              <T>Via Kode Connect</T>
+            </p>
+          ) : link.viaReverseTunnel ? (
             <p>
               <T>Via desktop channel</T>
             </p>

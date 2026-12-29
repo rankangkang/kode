@@ -202,7 +202,9 @@ const make = Effect.gen(function* () {
       reason,
     });
     // The linked environment refuses this too; asking would only spend a round trip.
-    if (stored.value.viaReverseTunnel || urls.length === 0) return unsupported("unreachable");
+    if (stored.value.viaReverseTunnel || stored.value.viaKodeConnect || urls.length === 0) {
+      return unsupported("unreachable");
+    }
     if (access !== "full-access") return unsupported("link_access");
     const resolved = yield* links.resolve(input.environmentId).pipe(Effect.option);
     if (Option.isNone(resolved)) return unsupported("unreachable");
