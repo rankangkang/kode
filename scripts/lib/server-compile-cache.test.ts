@@ -75,6 +75,7 @@ it.each([
       const spawn = childProcess.spawnSync;
       childProcess.spawnSync = (executable, args, options) => {
         require("node:assert/strict").equal(executable, ${JSON.stringify(NodePath.join(root, layout.executable))});
+        require("node:assert/strict").ok(options.timeout >= 300000, "Rosetta cache generation needs headroom");
         return spawn(process.execPath, args, options);
       };
       Object.defineProperty(process, "platform", { value: ${JSON.stringify(platform)} });
