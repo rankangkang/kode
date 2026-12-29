@@ -58,9 +58,9 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 ## Mobile app
 
-Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code) (QR codes are also in **Settings → About → Mobile app**). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
+Kode publishes a signed sideload Android APK named `Kode-<version>-android.apk` under [Kode GitHub Releases](https://github.com/rankangkang/kode/releases). For iOS, use a re-signable unsigned IPA (see [Re-signable iOS builds](#re-signable-ios-builds)). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
 
-- Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
+- Upstream T3 Code mobile apps are separate and are not Kode: [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code), and optional Android beta APKs under [T3 Code Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-). QR codes in **Settings → About → Mobile app** point to these upstream apps. Upstream store builds work with both Stable and Nightly servers.
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
 ### Re-signable iOS builds
@@ -85,10 +85,10 @@ Open **Settings → Providers**, select the environment, and enable the provider
 | **Muse Code**      | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                                           | [Muse Code](./providers-muse.md)          |
 | **fx**             | Install [fx](https://fx.sh) and run `fx login`.                                                                                         | [fx](./providers-fx.md)                   |
 | **GitHub Copilot** | Install the [Copilot CLI](./providers-copilot.md) (`npm install -g @github/copilot`), then sign in from the Welcome page or Settings.   | [GitHub Copilot](./providers-copilot.md)  |
-| **ACP Registry**   | Add other agents in **Settings → Providers → Add provider → Show more**.                                                                | [ACP](./providers-acp.md)                 |
+| **ACP Registry**   | Add other agents in **Settings → Providers → Add provider → More agents**.                                                              | [ACP](./providers-acp.md)                 |
 
-- **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.
-- **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).
+- **Command**: If a CLI isn't on the server's `PATH` (common with version managers), set **Command** in the provider's settings.
+- **Updates**: Select an outdated provider and click **Update** (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).
 - **Multiple instances**: Add extra provider instances for separate accounts, API keys, or custom endpoints (mark secret env vars as sensitive).
 
 ### Provider check timeouts

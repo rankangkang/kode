@@ -58,6 +58,7 @@ import {
   subscribeDynamicWithInput,
   subscriptionRetryDelay,
 } from "../rpc/client.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
@@ -251,6 +252,8 @@ interface ThreadResumeSnapshot {
 export interface ThreadResumeCache {
   snapshot: ThreadResumeSnapshot | undefined;
   owner: object | undefined;
+  /** The sequence its environment deleted the thread at; the reader open then saves nothing older. */
+  deletedAt?: number | undefined;
 }
 
 function matchesThreadSnapshot(
@@ -509,6 +512,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     if (resumeCache !== undefined && resumeCache.owner !== owner) return;
     if (!(yield* isEnvironmentRegistered)) return;
     if (committed.state.status === "deleted") return;
+    if (snapshot.snapshotSequence < (resumeCache?.deletedAt ?? 0)) return;
     if (
       committed.persisted &&
       matchesThreadSnapshot(
@@ -653,15 +657,17 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           : options?.resetHistory === true
             ? EMPTY_THREAD_HISTORY_META
             : previous.history;
+      // An error from before the first load is over once the thread loads.
+      const error = Option.isNone(previous.data) ? Option.none<ThreadSyncError>() : previous.error;
       return {
         ...previous,
         data: Option.some(thread),
-        status: Option.isSome(previous.error)
+        status: Option.isSome(error)
           ? ("cached" as const)
           : waiting
             ? ("synchronizing" as const)
             : ("live" as const),
-        error: previous.error,
+        error,
         history,
         sequence,
       };
@@ -1760,16 +1766,22 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const deltaResyncs = yield* Ref.make(0);
   const pendingDeltaResyncDelay = yield* Ref.make<Duration.Duration | undefined>(undefined);
-  const markSynchronizing = Effect.gen(function* () {
+  // Retries run several times a second, so a thread that never loaded keeps its error through
+  // them instead of flickering back to loading. A new connection starts over.
+  let attemptedSession: RpcSession | undefined;
+  const markSynchronizing = Effect.fnUntraced(function* (session?: RpcSession) {
+    const retrying = session !== undefined && session === attemptedSession;
+    attemptedSession = session;
     if (yield* Ref.get(resumingLive)) return;
     yield* SubscriptionRef.update(state, (current) =>
-      current.status === "deleted"
+      current.status === "deleted" ||
+      (retrying && Option.isNone(current.data) && Option.isSome(current.error))
         ? current
         : { ...current, status: "synchronizing" as const, error: Option.none() },
     );
   });
 
-  yield* markSynchronizing;
+  yield* markSynchronizing();
   let defectRetries = 0;
   const backOffAfterDefect = Effect.suspend(() => {
     const retryDelay = subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, defectRetries);
@@ -1797,7 +1809,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
         const config = yield* Effect.option(session.initialConfig);
         yield* Ref.set(awaitingCompletion, true);
-        yield* markSynchronizing;
+        yield* markSynchronizing(session);
         yield* Ref.set(resumingLive, false);
 
         // A server that pages snapshots sends the same bounded window over the
@@ -1977,8 +1989,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 export class EnvironmentThreads extends Context.Service<
   EnvironmentThreads,
   {
-    /** The thread's state, then each change, for as long as the stream runs. */
-    readonly changes: (ref: ScopedThreadRef) => Stream.Stream<EnvironmentThreadState>;
+    /** With onlyIfOpen, leave an unopened thread alone and return an empty stream. */
+    readonly changes: (
+      ref: ScopedThreadRef,
+      options?: { readonly onlyIfOpen: boolean },
+    ) => Stream.Stream<EnvironmentThreadState>;
     /**
      * Loads the open thread's earlier history, or with `workAnchorId` that fold's deferred work
      * pages; through `throughEntryId`, loads until that entry. `detach` takes a far-back target's
@@ -2005,6 +2020,11 @@ export class EnvironmentThreads extends Context.Service<
      * without a sequence check when it leaves. Failures are logged.
      */
     readonly saveLatestPage: (ref: ScopedThreadRef) => Effect.Effect<void>;
+    /**
+     * Removes the saved copy of a thread its environment deleted. A reader that leaves before its
+     * own delete event arrives does not save the thread again.
+     */
+    readonly forget: (ref: ScopedThreadRef, deletedAt: number) => Effect.Effect<void>;
   }
 >()("@t3tools/client-runtime/state/environmentThreads") {}
 
@@ -2069,6 +2089,13 @@ const make = Effect.gen(function* () {
       const { environmentId, threadId } = parseThreadKey(key);
       const authority = scoped.slice(key.length + 1);
       const resume = yield* RcMap.get(resumes, scoped);
+      // A restored backup can bring a deleted thread back under lower sequences, so a new reader
+      // inherits neither the deletion nor the page it kept from being saved.
+      if (resume.deletedAt !== undefined) {
+        resume.deletedAt = undefined;
+        resume.snapshot = undefined;
+        resume.owner = undefined;
+      }
       activeStateKeys.add(scoped);
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
@@ -2105,21 +2132,46 @@ const make = Effect.gen(function* () {
     idleTimeToLive: 0,
   });
   return EnvironmentThreads.of({
-    changes: (ref) => {
+    changes: (ref, options) => {
+      const key = threadKey(ref);
+      const onlyIfOpen = options?.onlyIfOpen === true;
+      const stateFor = (authority: string) =>
+        onlyIfOpen
+          ? RcMap.getOption(states, scopedKey(key, authority))
+          : Effect.asSome(RcMap.get(states, scopedKey(key, authority)));
       const stateChanges = (authority: string) =>
         Stream.unwrap(
-          Effect.map(
-            RcMap.get(states, scopedKey(threadKey(ref), authority)),
-            SubscriptionRef.changes,
-          ),
+          Effect.gen(function* () {
+            const state = yield* stateFor(authority);
+            return Option.isNone(state) ? Stream.empty : SubscriptionRef.changes(state.value);
+          }),
         );
       return Stream.unwrap(
         Effect.gen(function* () {
           const authority = yield* currentEnvironmentAuthority(ref.environmentId);
-          const state = yield* RcMap.get(states, scopedKey(threadKey(ref), authority));
+          const state = yield* stateFor(authority);
+          if (Option.isNone(state)) return Stream.empty;
+          const initial = yield* SubscriptionRef.get(state.value);
+          let isFirstSwitch = true;
           return Stream.concat(
-            Stream.make(yield* SubscriptionRef.get(state)),
-            environmentAuthorityChanges(ref.environmentId).pipe(Stream.switchMap(stateChanges)),
+            Stream.make(initial),
+            environmentAuthorityChanges(ref.environmentId).pipe(
+              Stream.switchMap((nextAuthority) => {
+                const first = isFirstSwitch;
+                isFirstSwitch = false;
+                if (first && nextAuthority === authority) {
+                  let checkingInitial = true;
+                  return SubscriptionRef.changes(state.value).pipe(
+                    Stream.filter((next) => {
+                      if (!checkingInitial) return true;
+                      checkingInitial = false;
+                      return next !== initial;
+                    }),
+                  );
+                }
+                return stateChanges(nextAuthority);
+              }),
+            ),
           );
         }),
       );
@@ -2173,6 +2225,25 @@ const make = Effect.gen(function* () {
           ),
         );
     }),
+    forget: Effect.fn("EnvironmentThreads.forget")(function* (ref, deletedAt) {
+      // The entry outlives this call by the idle TTL, so a page save in flight sees it as held.
+      const key = threadKey(ref);
+      const authority = yield* currentEnvironmentAuthority(ref.environmentId);
+      const resume = yield* RcMap.get(resumes, scopedKey(key, authority));
+      resume.deletedAt = deletedAt;
+      for (const [activeKey, cache] of activeResumes.get(ref.environmentId) ?? []) {
+        if (unscopedKey(activeKey) === key) cache.deletedAt = deletedAt;
+      }
+      yield* cache
+        .removeThread(ref.environmentId, ref.threadId)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not remove the deleted thread's saved copy.").pipe(
+              Effect.annotateLogs({ ...ref, ...safeErrorLogAttributes(error) }),
+            ),
+          ),
+        );
+    }, Effect.scoped),
   });
 });
 

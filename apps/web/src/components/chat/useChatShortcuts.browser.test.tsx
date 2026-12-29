@@ -726,8 +726,33 @@ it("runs a custom Cmd+E binding in the composer when Find is closed", async () =
   expect(finds).toEqual(["main"]);
 });
 
+it("runs a custom Cmd+E binding while conversation text is selected", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  const scriptsRan: string[] = [];
+  const scriptKeybindings = compileResolvedKeybindingsConfig([
+    { key: "mod+e", command: "script.dev.run" },
+  ]);
+  await using screen = await render(
+    <>
+      <Chat composerKeys={[]} scriptKeybindings={scriptKeybindings} scriptsRan={scriptsRan} />
+      <div data-thread-find-key="env-1:thread-1">
+        <p>clamp</p>
+      </div>
+    </>,
+    options,
+  );
+  await userEvent.keyboard("{Meta>}e{/Meta}");
+  expect(scriptsRan).toEqual(["script.dev.run"]);
+
+  await userEvent.dblClick(screen.getByText("clamp"));
+  expect(document.getSelection()?.toString()).toBe("clamp");
+  await userEvent.keyboard("{Meta>}e{/Meta}");
+  expect(scriptsRan).toEqual(["script.dev.run", "script.dev.run"]);
+});
+
 it("steps an open find before the branch picker even after focus leaves the input", async () => {
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  const mod = "Control";
   const branchOpens: string[] = [];
   const steps: number[] = [];
   await using screen = await render(
@@ -735,26 +760,26 @@ it("steps an open find before the branch picker even after focus leaves the inpu
     options,
   );
   await userEvent.click(screen.getByRole("searchbox", { name: "Find in thread" }));
-  await userEvent.keyboard(`{${findMod}>}g{/${findMod}}`);
-  await userEvent.keyboard(`{${findMod}>}{Shift>}G{/Shift}{/${findMod}}`);
+  await userEvent.keyboard(`{${mod}>}g{/${mod}}`);
+  await userEvent.keyboard(`{${mod}>}{Shift>}G{/Shift}{/${mod}}`);
   expect(steps).toEqual([1, -1]);
   expect(branchOpens).toEqual([]);
 
   await userEvent.click(screen.getByRole("button", { name: "Previous match" }));
   steps.length = 0;
-  await userEvent.keyboard(`{${findMod}>}{Shift>}G{/Shift}{/${findMod}}`);
+  await userEvent.keyboard(`{${mod}>}{Shift>}G{/Shift}{/${mod}}`);
   expect(steps).toEqual([-1]);
 
   const composer = screen.getByRole("textbox", { name: "Composer" });
   await userEvent.click(composer);
-  await userEvent.keyboard(`{${findMod}>}g{/${findMod}}`);
-  await userEvent.keyboard(`{${findMod}>}{Shift>}G{/Shift}{/${findMod}}`);
+  await userEvent.keyboard(`{${mod}>}g{/${mod}}`);
+  await userEvent.keyboard(`{${mod}>}{Shift>}G{/Shift}{/${mod}}`);
   expect(steps).toEqual([-1, 1, -1]);
   await expect.element(composer).toHaveFocus();
   expect(branchOpens).toEqual([]);
 
   await screen.rerender(<ChatWithFindBar closed branchOpens={branchOpens} steps={steps} />);
-  await userEvent.keyboard(`{${findMod}>}{Shift>}G{/Shift}{/${findMod}}`);
+  await userEvent.keyboard(`{${mod}>}{Shift>}G{/Shift}{/${mod}}`);
   expect(branchOpens).toEqual(["open"]);
 });
 
@@ -811,5 +836,23 @@ it("does not type an IME processing key into the composer before composition sta
   });
   document.body.dispatchEvent(key);
   expect(key.defaultPrevented).toBe(false);
+  expect(composerKeys).toEqual([]);
+});
+
+it("keeps Space out of the composer while a video is fullscreen", async () => {
+  const composerKeys: string[] = [];
+  await using screen = await render(
+    <>
+      <Chat composerKeys={composerKeys} />
+      <video controls aria-label="clip" />
+    </>,
+    options,
+  );
+  const video = screen.getByLabelText("clip").element();
+  using _fullscreen = vi.spyOn(document, "fullscreenElement", "get").mockReturnValue(video);
+
+  await userEvent.keyboard(" ");
+
+  expect(document.activeElement).toBe(document.body);
   expect(composerKeys).toEqual([]);
 });

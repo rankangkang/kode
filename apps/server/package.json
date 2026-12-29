@@ -123,5 +123,5 @@
   "engines": {
     "node": "^22.16 || ^23.11 || >=24.10"
   },
-  "t3codeUpstreamVersion": "0.1.17"
+  "t3codeUpstreamVersion": "0.1.18"
 }

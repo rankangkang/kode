@@ -66,6 +66,7 @@ import * as ThreadHistoryController from "./threadHistoryController.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
 import { makeEnvironmentThreadState, saveLatestThreadPage } from "./environmentThreads.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import { resolveThreadSyncPhase } from "./threadState.ts";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
@@ -2301,6 +2302,61 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
+  it.effect("emits an open thread's current state once when following it", () =>
+    Effect.gen(function* () {
+      const threadInputs = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
+      const harness = yield* makeHarness({
+        httpSnapshot: {
+          _tag: "present",
+          snapshot: { snapshotSequence: 1, projection: BASE_PROJECTION },
+        },
+        streamFor: (subscription) =>
+          subscription === 2
+            ? Stream.concat(Stream.make(synchronized()), Stream.fromQueue(threadInputs))
+            : undefined,
+      });
+      yield* awaitSubscriptionCount(harness, 1);
+      const threads = yield* harness.threads;
+      const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
+
+      // Keep one reader on the thread so the next reader shares its open state.
+      const opened = yield* Deferred.make<EnvironmentThreadState>();
+      yield* Effect.forkScoped(
+        threads.changes(ref).pipe(
+          Stream.tap((state) =>
+            state.status === "live"
+              ? Deferred.succeed(opened, state).pipe(Effect.asVoid)
+              : Effect.void,
+          ),
+          Stream.runDrain,
+        ),
+      );
+      yield* Deferred.await(opened);
+
+      const first = yield* Deferred.make<EnvironmentThreadState>();
+      const second = yield* Deferred.make<EnvironmentThreadState>();
+      let seen = 0;
+      const reader = yield* threads.changes(ref).pipe(
+        Stream.tap((state) => {
+          seen += 1;
+          if (seen === 1) return Deferred.succeed(first, state).pipe(Effect.asVoid);
+          if (seen === 2) return Deferred.succeed(second, state).pipe(Effect.asVoid);
+          return Effect.void;
+        }),
+        Stream.take(2),
+        Stream.runDrain,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const initial = yield* Deferred.await(first);
+      expect(Option.getOrNull(initial.data)?.thread.title).toBe("Cached thread");
+
+      yield* Queue.offer(threadInputs, titleUpdated("Next", 2));
+      const next = yield* Deferred.await(second);
+      yield* Fiber.join(reader);
+      expect(Option.getOrNull(next.data)?.thread.title).toBe("Next");
+    }),
+  );
+
   it.effect("falls back to the socket when the HTTP snapshot is only unavailable", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
@@ -2554,6 +2610,73 @@ describe("EnvironmentThreads", () => {
         );
         expect(Option.isNone(recovered.error)).toBe(true);
       }),
+  );
+
+  it.effect("a thread that fails before its first snapshot does not report loading (#65634)", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ httpSnapshot: { _tag: "unavailable" } });
+      yield* Queue.offer(
+        harness.inputs,
+        new OrchestrationV2GetThreadProjectionError({
+          threadId: BASE_PROJECTION.thread.id,
+          message: "stream failed",
+        }),
+      );
+      const failed = yield* awaitThreadState(harness.observed, (value) =>
+        Option.isSome(value.error),
+      );
+
+      expect(Option.isNone(failed.data)).toBe(true);
+      expect(
+        resolveThreadSyncPhase({
+          detailExists: Option.isSome(failed.data),
+          shellExists: true,
+          status: failed.status,
+          hasError: Option.isSome(failed.error),
+        }),
+      ).toBe("failed");
+    }),
+  );
+
+  it.effect("a failed first load keeps its error through retries until the thread loads", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ httpSnapshot: { _tag: "unavailable" } });
+      yield* Queue.offer(
+        harness.inputs,
+        new OrchestrationV2GetThreadProjectionError({
+          threadId: BASE_PROJECTION.thread.id,
+          message: "stream failed",
+        }),
+      );
+      yield* awaitThreadState(harness.observed, (value) => Option.isSome(value.error));
+
+      yield* TestClock.adjust("250 millis");
+      yield* awaitSubscriptionCount(harness, 2);
+      expect(Option.isSome((yield* SubscriptionRef.get(harness.threadState)).error)).toBe(true);
+
+      yield* harness.replaceSession;
+      yield* awaitSubscriptionCount(harness, 3);
+      const reconnected = yield* SubscriptionRef.get(harness.threadState);
+      expect(reconnected.status).toBe("synchronizing");
+      expect(Option.isNone(reconnected.error)).toBe(true);
+
+      yield* Queue.offer(
+        harness.inputs,
+        new OrchestrationV2GetThreadProjectionError({
+          threadId: BASE_PROJECTION.thread.id,
+          message: "stream failed again",
+        }),
+      );
+      yield* awaitThreadState(harness.observed, (value) => Option.isSome(value.error));
+      yield* TestClock.adjust("250 millis");
+      yield* awaitSubscriptionCount(harness, 4);
+      yield* Queue.offer(harness.inputs, snapshot(BASE_PROJECTION));
+      const loaded = yield* awaitThreadState(harness.observed, (value) =>
+        Option.isSome(value.data),
+      );
+      expect(loaded.status).toBe("live");
+      expect(Option.isNone(loaded.error)).toBe(true);
+    }),
   );
 
   it.effect("publishes a 20-event catch-up as one state change at its marker", () =>

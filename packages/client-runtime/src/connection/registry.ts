@@ -289,6 +289,7 @@ export const make = Effect.gen(function* () {
             Stream.map(() => "credentials-changed" as const),
           ),
         ),
+        ...(wakeups.appState === undefined ? {} : { appState: wakeups.appState }),
       });
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const kodeConnect = yield* Effect.serviceOption(KodeConnectInstances);

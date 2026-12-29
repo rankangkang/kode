@@ -1,7 +1,23 @@
+import {
+  isPageInView,
+  isWindowInView,
+  subscribePageInView,
+  subscribePageReturn,
+  subscribeWindowInView,
+} from "@t3tools/client-browser/lifecycle";
+
 export interface DocumentActivity {
   readonly visible: boolean;
   readonly focused: boolean;
 }
+
+export {
+  isPageInView,
+  isWindowInView,
+  subscribePageInView,
+  subscribePageReturn,
+  subscribeWindowInView,
+};
 
 const ALWAYS_ACTIVE: DocumentActivity = { visible: true, focused: true };
 
@@ -9,13 +25,14 @@ interface ActivityState {
   readonly listeners: Set<() => void>;
   snapshot: DocumentActivity;
   readonly handleEvent: () => void;
+  stopWatchingView?: () => void;
 }
 
 // One entry per window: a thread pop-out is its own window with its own focus.
 const states = new WeakMap<Window, ActivityState>();
 
 function readActivity(view: Window, previous: DocumentActivity): DocumentActivity {
-  const visible = view.document.visibilityState === "visible";
+  const visible = isPageInView(view);
   const focused = view.document.hasFocus();
   return previous.visible === visible && previous.focused === focused
     ? previous
@@ -39,7 +56,7 @@ function activityState(view: Window): ActivityState {
   return state;
 }
 
-/** Whether the user is looking at `view`: the tab is visible and the window has focus. */
+/** Whether the user is looking at `view`: its page is in view and the window has focus. */
 export function getDocumentActivity(view?: Window): DocumentActivity {
   if (typeof document === "undefined") return ALWAYS_ACTIVE;
   const target = view ?? window;
@@ -49,41 +66,38 @@ export function getDocumentActivity(view?: Window): DocumentActivity {
   return state.snapshot;
 }
 
-/** One visibilitychange/focus/blur listener set per window, shared by every subscriber. */
+/** One visibility/focus/blur listener set per window, shared by every subscriber. */
 export function subscribeDocumentActivity(listener: () => void, view?: Window): () => void {
   if (typeof document === "undefined") return () => {};
   const target = view ?? window;
   const state = activityState(target);
   if (state.listeners.size === 0) {
     state.snapshot = readActivity(target, state.snapshot);
-    target.document.addEventListener("visibilitychange", state.handleEvent);
+    state.stopWatchingView = subscribePageInView(state.handleEvent, target);
     target.addEventListener("focus", state.handleEvent);
     target.addEventListener("blur", state.handleEvent);
   }
   state.listeners.add(listener);
   return () => {
     if (!state.listeners.delete(listener) || state.listeners.size > 0) return;
-    target.document.removeEventListener("visibilitychange", state.handleEvent);
+    state.stopWatchingView?.();
     target.removeEventListener("focus", state.handleEvent);
     target.removeEventListener("blur", state.handleEvent);
   };
 }
 
 /**
- * Fires on every window focus and every switch to a visible tab. Unlike
+ * Fires on every window focus and every return to view. Unlike
  * `subscribeDocumentActivity` it does not wait for the cached activity to flip:
  * focus coming back from an iframe, or an alt-tab whose blur was missed, still
  * counts as a return.
  */
 export function subscribeDocumentReturn(listener: () => void): () => void {
   if (typeof document === "undefined") return () => {};
-  const handleVisibilityChange = () => {
-    if (document.visibilityState === "visible") listener();
-  };
+  const unsubscribe = subscribePageReturn(listener);
   window.addEventListener("focus", listener);
-  document.addEventListener("visibilitychange", handleVisibilityChange);
   return () => {
     window.removeEventListener("focus", listener);
-    document.removeEventListener("visibilitychange", handleVisibilityChange);
+    unsubscribe();
   };
 }

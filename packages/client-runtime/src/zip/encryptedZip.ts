@@ -1,5 +1,6 @@
 import {
   ERR_ENCRYPTED,
+  ERR_INVALID_AUTHENTICATION_CODE,
   ERR_INVALID_PASSWORD,
   ERR_INVALID_CRC32,
   ERR_INVALID_COMPRESSED_DATA,
@@ -121,14 +122,16 @@ async function readEntry(entry: FileEntry, password: string, signal?: AbortSigna
       },
     );
   } catch (cause) {
-    // ZipCrypto checks only one byte of the password before decompression.
+    // ZipCrypto checks one byte before decompression; WinZip AES checks two bytes
+    // before decrypting, so a wrong password can collide and fail authentication.
     if (
       entry.encrypted &&
-      entry.zipCrypto &&
       cause instanceof Error &&
-      [ERR_INVALID_CRC32, ERR_INVALID_COMPRESSED_DATA, ERR_INVALID_UNCOMPRESSED_SIZE].includes(
-        cause.message,
-      )
+      ((entry.zipCrypto &&
+        [ERR_INVALID_CRC32, ERR_INVALID_COMPRESSED_DATA, ERR_INVALID_UNCOMPRESSED_SIZE].includes(
+          cause.message,
+        )) ||
+        (!entry.zipCrypto && cause.message === ERR_INVALID_AUTHENTICATION_CODE))
     )
       throw new ZipError({ code: "password-incorrect" });
     throw cause;

@@ -47,10 +47,10 @@ export function AboutScreen() {
         footer={
           isAndroid
             ? m(
-                msg`${{ product: "T3 Code" }} for Android, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
+                msg`${{ product: "Kode" }} for Android, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
               )
             : m(
-                msg`${{ product: "T3 Code" }} for iOS, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
+                msg`${{ product: "Kode" }} for iOS, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
               )
         }
       >
@@ -106,18 +106,22 @@ export function AboutScreen() {
       </GroupedSection>
       {presentations.size === 0 ? null : (
         <GroupedSection title={m(msg("Environments"))}>
-          {[...presentations.entries()].map(([environmentId, presentation]) => (
-            <GroupedRow
-              key={environmentId}
-              icon="server.rack"
-              title={presentation.entry.target.label}
-              detail={
-                presentation.serverConfig === null
-                  ? m(msg("Not connected"))
-                  : `T3 Code ${presentation.serverConfig.environment.serverVersion}`
-              }
-            />
-          ))}
+          {[...presentations.entries()].map(([environmentId, presentation]) => {
+            const version = presentation.serverConfig?.environment.serverVersion;
+            const connected = presentation.connection.phase === "connected";
+            return (
+              <GroupedRow
+                key={environmentId}
+                icon="server.rack"
+                title={presentation.entry.target.label}
+                {...(version !== undefined && !connected
+                  ? { subtitle: m(msg`Last known host version ${{ version }}`) }
+                  : {
+                      detail: version === undefined ? m(msg("Not connected")) : `Kode ${version}`,
+                    })}
+              />
+            );
+          })}
         </GroupedSection>
       )}
     </SettingsPage>
