@@ -66,6 +66,7 @@ import * as Option from "effect/Option";
 const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(function* (input: {
   readonly root: string;
   readonly stem: string;
+  readonly archiveName?: string;
   readonly extraMembers?: ReadonlyArray<string>;
   readonly omitMembers?: ReadonlyArray<string>;
   readonly productVersion?: string;
@@ -94,7 +95,7 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
         : member,
     );
   }
-  const archiveName = `${input.stem}.tar.gz`;
+  const archiveName = input.archiveName ?? `${input.stem}.tar.gz`;
   const tar = yield* spawner.spawn(
     // GNU tar reads a drive letter in an absolute archive path as a remote host.
     ChildProcess.make("tar", ["-czf", archiveName, "-C", contentRoot, "."], {
@@ -1261,8 +1262,14 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped();
         const version = "1.2.3";
-        const stem = `t3-${version}-linux-x64`;
-        const archive = yield* makeLinuxCliArchiveFixture({ root, stem });
+        const stem = wslRuntimeArchiveStem("x64");
+        const archiveName = `t3-${version}-linux-x64.tar.gz`;
+        const archive = yield* makeLinuxCliArchiveFixture({
+          root,
+          stem,
+          archiveName,
+          productVersion: version,
+        });
         const writeChecksums = Effect.gen(function* () {
           const digest = NodeCrypto.createHash("sha256")
             .update(yield* fs.readFile(archive))
@@ -1282,7 +1289,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           (yield* Effect.flip(validateBundledSshRuntimeArchives(root, version)))._tag,
           "SshRuntimeArchivesMissingError",
         );
-        yield* makeLinuxCliArchiveFixture({ root, stem, productVersion: "another-version" });
+        yield* makeLinuxCliArchiveFixture({
+          root,
+          stem,
+          archiveName,
+          productVersion: "another-version",
+        });
         yield* writeChecksums;
         assert.equal(
           (yield* Effect.flip(validateBundledSshRuntimeArchives(root, version)))._tag,

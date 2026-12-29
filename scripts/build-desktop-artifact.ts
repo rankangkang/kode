@@ -4123,10 +4123,15 @@ export const validateBundledSshRuntimeArchives = Effect.fn("validateBundledSshRu
         Effect.mapError(invalid),
       );
       if (hash.digest("hex") !== expected) return yield* invalid();
-      const marker = yield* readArchiveProductMarker(
-        archivePath,
-        file.slice(0, -".tar.gz".length),
-      ).pipe(Effect.mapError(invalid));
+      const stem =
+        platform === "linux-x64"
+          ? wslRuntimeArchiveStem("x64")
+          : platform === "linux-arm64"
+            ? wslRuntimeArchiveStem("arm64")
+            : file.slice(0, -".tar.gz".length);
+      const marker = yield* readArchiveProductMarker(archivePath, stem).pipe(
+        Effect.mapError(invalid),
+      );
       if (marker !== version) return yield* invalid();
       count++;
     }

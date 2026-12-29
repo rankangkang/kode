@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const { existsSync, globSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
@@ -7,6 +7,7 @@ const { setMobileVersion } = require("./set-mobile-version.cjs");
 const { RELEASE_PACKAGE_FILES, setReleaseVersion } = require("./set-release-version.cjs");
 const { writebackKodeReleaseVersion } = require("./kode-release.cjs");
 
+const repoRoot = join(__dirname, "../..");
 const read = (path) => readFileSync(join(__dirname, "..", path), "utf8");
 
 function jobs(path) {
@@ -24,6 +25,141 @@ const runsProjectCode = (block) =>
   /setup-vp@|setup-ci-deps|eas-local-build|expo-github-action|\b(?:vp|pnpm|npm|npx|eas) /.test(
     block,
   );
+
+function localUses(source) {
+  const lines = source.split("\n");
+  const uses = [];
+  for (let index = 0; index < lines.length; index++) {
+    const match = /^(\s*)(?:- )?uses: \.\/(\.github\/(?:workflows|actions)\/[\w./-]+)\s*$/.exec(
+      lines[index],
+    );
+    if (!match) continue;
+    const indent = match[1].length + (match[0].trimStart().startsWith("- ") ? 2 : 0);
+    const inputs = [];
+    for (let cursor = index + 1; cursor < lines.length; cursor++) {
+      const line = lines[cursor];
+      if (!line.trim() || line.trim().startsWith("#")) continue;
+      const lineIndent = line.length - line.trimStart().length;
+      if (lineIndent < indent) break;
+      if (lineIndent !== indent || !/^with:\s*$/.test(line.trim())) continue;
+      let inputIndent;
+      for (let inner = cursor + 1; inner < lines.length; inner++) {
+        const candidate = lines[inner];
+        if (!candidate.trim() || candidate.trim().startsWith("#")) continue;
+        const candidateIndent = candidate.length - candidate.trimStart().length;
+        if (candidateIndent <= indent) break;
+        inputIndent ??= candidateIndent;
+        if (candidateIndent !== inputIndent) continue;
+        const input = /^([\w-]+):/.exec(candidate.trim())?.[1];
+        if (input) inputs.push(input);
+      }
+      break;
+    }
+    uses.push({ path: match[2], inputs });
+  }
+  return uses;
+}
+
+function readInputMap(lines, inputsIndex) {
+  const inputsIndent = lines[inputsIndex].length - lines[inputsIndex].trimStart().length;
+  const entries = new Map();
+  let current;
+  for (let index = inputsIndex + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (indent <= inputsIndent) break;
+    if (indent === inputsIndent + 2) {
+      const name = /^([\w-]+):\s*$/.exec(line.trim())?.[1];
+      if (name) {
+        current = { required: false };
+        entries.set(name, current);
+      }
+    } else if (current && indent === inputsIndent + 4) {
+      if (/^required:\s*true\s*$/.test(line.trim())) current.required = true;
+    }
+  }
+  return entries;
+}
+
+function workflowCallInputs(source) {
+  const lines = source.split("\n");
+  const start = lines.findIndex((line) => /^  workflow_call:\s*$/.test(line));
+  if (start === -1) return new Map();
+  for (let index = start + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (indent <= 2) break;
+    if (indent === 4 && /^inputs:\s*$/.test(line.trim())) return readInputMap(lines, index);
+  }
+  return new Map();
+}
+
+function actionInputs(source) {
+  const lines = source.split("\n");
+  const start = lines.findIndex((line) => /^inputs:\s*$/.test(line));
+  return start === -1 ? new Map() : readInputMap(lines, start);
+}
+
+test("local CI references exist and match reusable workflow and action inputs", () => {
+  const files = globSync([".github/workflows/*.yml", ".github/actions/**/action.yml"], {
+    cwd: repoRoot,
+  });
+  const workflowInputs = new Map();
+  for (const file of files.filter((path) => path.startsWith(".github/workflows/"))) {
+    workflowInputs.set(file, workflowCallInputs(readFileSync(join(repoRoot, file), "utf8")));
+  }
+
+  for (const file of files) {
+    const source = readFileSync(join(repoRoot, file), "utf8");
+    for (const reference of localUses(source)) {
+      const target = reference.path.startsWith(".github/workflows/")
+        ? reference.path
+        : `${reference.path}/action.yml`;
+      assert.ok(existsSync(join(repoRoot, target)), `${file} uses missing ${reference.path}`);
+      const declared = reference.path.startsWith(".github/workflows/")
+        ? (workflowInputs.get(reference.path) ?? new Map())
+        : actionInputs(readFileSync(join(repoRoot, target), "utf8"));
+      for (const input of reference.inputs) {
+        assert.ok(
+          declared.has(input),
+          `${file} passes unknown input ${input} to ${reference.path}`,
+        );
+      }
+      for (const [input, config] of declared) {
+        assert.ok(
+          !config.required || reference.inputs.includes(input),
+          `${file} omits required input ${input} for ${reference.path}`,
+        );
+      }
+    }
+
+    const scriptReference =
+      /(?<![/A-Za-z0-9_.-])(?:\$GITHUB_WORKSPACE\/|\.\/)?((?:\.github\/(?:scripts|actions)|scripts)\/[A-Za-z0-9_./-]+)/g;
+    for (const match of source.matchAll(scriptReference)) {
+      const raw = match[1];
+      const following = source[match.index + match[0].length] ?? "";
+      if (following === "*" || /[*{}$]/.test(raw)) continue;
+      const path = raw.endsWith(".") ? raw.slice(0, -1) : raw;
+      if (path.startsWith("scripts/node_modules/")) continue;
+      const exists =
+        existsSync(join(repoRoot, path)) ||
+        globSync(`apps/*/${path}`, { cwd: repoRoot }).length > 0;
+      assert.ok(exists, `${file} references missing ${path}`);
+    }
+  }
+});
+
+test("Kode requires macOS signing without requiring unavailable Windows signing", () => {
+  const desktop = read("workflows/release-desktop.yml");
+  const requireMac = /- name: Require macOS signing[\s\S]*?exit 1\n {10}fi/.exec(desktop)?.[0];
+  assert.ok(requireMac, "stable and nightly releases require macOS signing");
+  assert.match(requireMac, /inputs\.platform == 'mac'/);
+  assert.doesNotMatch(requireMac, /AZURE_|inputs\.platform == 'win'/);
+  assert.match(desktop, /-Filter 'Kode\*\.exe'/);
+  assert.doesNotMatch(desktop, /T3 Code\*\.exe/);
+});
 
 test("the web preview gives the Vercel token to the deploy step only, after an install without lifecycle scripts", () => {
   const deploy = jobs("workflows/web-preview.yml").deploy;

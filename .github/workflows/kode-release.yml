@@ -122,11 +122,18 @@ jobs:
             echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           else
             created_at="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)"
-            node scripts/resolve-nightly-release.ts \
-              --date "$(date -u -d "$created_at" +%Y%m%d)" \
-              --run-number "$GITHUB_RUN_NUMBER" \
-              --sha "$GITHUB_SHA" \
-              --github-output
+            CREATED_AT="$created_at" node -e '
+              const fs = require("node:fs");
+              const { prereleaseVersion } = require("./.github/scripts/release-version.cjs");
+              const { version } = prereleaseVersion({
+                channel: "nightly",
+                desktopVersion: require("./apps/desktop/package.json").version,
+                date: process.env.CREATED_AT,
+                runNumber: Number(process.env.GITHUB_RUN_NUMBER),
+                sha: process.env.GITHUB_SHA,
+              });
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+            '
           fi
       - name: Check release version and channel
         id: release_config
