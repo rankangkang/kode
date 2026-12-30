@@ -17,7 +17,6 @@ import {
   makeKodeConnectClient,
   type KodeConnectService,
 } from "@t3tools/client-runtime/connect/v1";
-import { presentKodeConnectTunnelStatus } from "@t3tools/client-runtime/connect/tunnel-status";
 import {
   prepareConnectAuthorization,
   readConnectAuthorizationResponse,
@@ -218,18 +217,19 @@ export const status = Effect.gen(function* () {
     : latest
       ? { binding: latest.binding, state: latest.state, revocations: latest.revocations }
       : null;
-  const tunnel = presentKodeConnectTunnelStatus(link, live?.tunnelStatus);
+  const tunnel =
+    link?.state === "active" && link.binding.hostTunnelUrl !== undefined
+      ? {
+          state: live?.tunnelStatus?.state ?? "unknown",
+          ...(live?.tunnelStatus?.errorCode ? { errorCode: live.tunnelStatus.errorCode } : {}),
+          ...(live?.tunnelStatus?.checkedAt ? { checkedAt: live.tunnelStatus.checkedAt } : {}),
+        }
+      : null;
   return {
     provider: "kode-connect",
     officialLinked: Option.isSome(yield* secrets.get(CLOUD_LINKED_USER_ID)),
     officialDesired: Option.isSome(yield* secrets.get(CLOUD_CLI_DESIRED_LINK_SECRET)),
-    tunnelStatus: tunnel
-      ? {
-          state: tunnel.state,
-          ...(tunnel.errorCode ? { errorCode: tunnel.errorCode } : {}),
-          ...(tunnel.checkedAt ? { checkedAt: tunnel.checkedAt } : {}),
-        }
-      : null,
+    tunnelStatus: tunnel,
     host: live,
     link,
   };

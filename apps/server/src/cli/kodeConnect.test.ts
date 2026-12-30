@@ -139,5 +139,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         assert.deepEqual(requests, ["http://127.0.0.1/api/kode-connect/v1/link"]);
       }),
     );
+
+    it.effect("reports active tunnel status without initializing UI i18n", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v1-tunnel-" });
+        const environmentId = "11111111-1111-4111-8111-111111111111";
+        yield* fs.makeDirectory(`${baseDir}/userdata`, { recursive: true });
+        yield* fs.writeFileString(`${baseDir}/userdata/environment-id`, `${environmentId}\n`);
+        const state = yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 43210,
+        });
+        yield* writeRuntime(baseDir, {
+          ...state,
+          pid: process.pid,
+          origin: "http://127.0.0.1:43210",
+        });
+        const checkedAt = "2026-12-30T02:30:00.000Z";
+        const requests: Array<string> = [];
+        const hostIdentity = {
+          keyId: "A".repeat(43),
+          publicKey: "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n",
+        };
+        const printed = yield* runStatus(baseDir, requests, {
+          environmentId,
+          hostIdentity,
+          tunnelStatus: { state: "connected", checkedAt },
+          link: {
+            state: "active",
+            revocations: [],
+            binding: {
+              bindingId: "bnd_test",
+              environmentId,
+              label: "dev-host",
+              hostIdentity,
+              endpoint: {
+                httpBaseUrl: "https://connect.example.com/e/bnd_test",
+                wsBaseUrl: "wss://connect.example.com/e/bnd_test",
+              },
+              serviceId: "https://connect.example.com",
+              serviceIdentity: {
+                keyId: "B".repeat(43),
+                publicKey: "-----BEGIN PUBLIC KEY-----\nBBBB\n-----END PUBLIC KEY-----\n",
+              },
+              owner: { issuer: "https://connect.example.com", subject: "alice" },
+              hostTunnelUrl: "wss://connect.example.com/v1/host-tunnel",
+            },
+          },
+        });
+        assert.deepEqual(JSON.parse(printed).tunnelStatus, {
+          state: "connected",
+          checkedAt,
+        });
+      }),
+    );
   },
 );
