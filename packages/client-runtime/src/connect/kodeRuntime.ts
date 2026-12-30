@@ -1,5 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { selectKodeConnectVersion } from "@t3tools/contracts/kode-connect";
+import {
+  KODE_CONNECT_CAPABILITIES,
+  selectKodeConnectVersion,
+} from "@t3tools/contracts/kode-connect";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -79,6 +82,9 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
       const version =
         stored &&
         selectKodeConnectVersion(stored.discovery, stored.discovery.serviceId, stored.platform);
+      const peerRelaySupported =
+        instance?.peerRelaySupported ??
+        version?.capabilities.includes(KODE_CONNECT_CAPABILITIES.peerRelay) === true;
       const account = instance?.account ?? stored?.account;
       const pendingSelections =
         durable && stored
@@ -108,6 +114,7 @@ export const makeKodeRuntime = Effect.fn("ConnectRuntime.kodeConnect")(function*
         providerId: "kode-connect",
         serviceId: instance?.serviceId ?? stored!.discovery.serviceId,
         enabled: stored?.enabled ?? instance!.enabled,
+        ...(peerRelaySupported ? { peerRelaySupported: true } : {}),
         ...(stored
           ? {
               signingKeyId: stored.discovery.signingIdentity.keyId,

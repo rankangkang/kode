@@ -9,6 +9,7 @@ export const KODE_CONNECT_AUTH_PROFILE = "oauth2-pkce-dpop-v1";
 export const KODE_CONNECT_ENVIRONMENT_PROFILE = "kode-environment-dpop-v1";
 export const KODE_CONNECT_CAPABILITIES = {
   hostTunnel: "host-tunnel-v1",
+  peerRelay: "peer-relay-v1",
 } as const;
 export const KODE_CONNECT_TUNNEL_SUBPROTOCOL = "kode-connect-tunnel-v1";
 export const KODE_CONNECT_SCOPES = [
@@ -28,6 +29,7 @@ export const KODE_CONNECT_PROOF_TYPES = {
   receipt: "kode-connect-host-receipt+jwt",
   identity: "kode-connect-host-identity+jwt",
   tunnel: "kode-connect-host-tunnel+jwt",
+  peer: "kode-connect-host-peer+jwt",
 } as const;
 
 const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024));
@@ -283,6 +285,16 @@ export const KodeConnectHostRegistration = Schema.Struct({
 });
 export type KodeConnectHostRegistration = typeof KodeConnectHostRegistration.Type;
 
+export const KodeConnectPeerRelayTarget = Schema.Struct({
+  environmentId: Text,
+  bindingId: Id,
+  label: Text,
+  hostIdentity: KodeConnectSigningIdentity,
+  endpoint: KodeConnectEndpoint,
+  online: Schema.Boolean,
+});
+export type KodeConnectPeerRelayTarget = typeof KodeConnectPeerRelayTarget.Type;
+
 export const KodeConnectBinding = Schema.Struct({
   ...KodeConnectHostRegistration.fields,
   bindingId: Id,
@@ -494,6 +506,17 @@ export const KodeConnectHostTunnelClaims = Schema.Struct({
   hostKeyId: Thumbprint,
   endpoint: KodeConnectEndpoint,
 });
+
+export const KodeConnectHostPeerClaims = Schema.Struct({
+  ...JoseClaims,
+  sourceBindingId: Id,
+  sourceEnvironmentId: Text,
+  sourceHostKeyId: Thumbprint,
+  targetEnvironmentId: Text,
+  method: Schema.Literals(["GET", "POST", "DELETE"]),
+  path: Text,
+});
+export type KodeConnectHostPeerClaims = typeof KodeConnectHostPeerClaims.Type;
 
 export const KodeConnectProblemCode = Schema.Literals([
   "invalid_request",

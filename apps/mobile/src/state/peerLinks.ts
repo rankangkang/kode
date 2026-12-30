@@ -10,6 +10,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 import { useContext, useEffect, useEffectEvent, useMemo } from "react";
 
+import { connectManagement } from "../connection/connect";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironments } from "./environments";
 import {
@@ -146,6 +147,7 @@ export function useLinkedEnvironmentNameReader(environmentId: EnvironmentId | nu
  */
 export function useLinkableMachines(environmentId: EnvironmentId, enabled: boolean) {
   const { environments } = useEnvironments();
+  const kodeConnect = useAtomValue(connectManagement.instances);
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
@@ -166,5 +168,6 @@ export function useLinkableMachines(environmentId: EnvironmentId, enabled: boole
     threadEnvironmentId: environmentId,
     links: links.data?.links ?? [],
     connect: discovery.environments,
+    kodeConnect,
   });
 }

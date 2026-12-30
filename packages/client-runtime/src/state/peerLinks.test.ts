@@ -186,6 +186,8 @@ describe("linkThroughRoutes", () => {
             link("supervised", { access: "approval-required" }),
             link("down", { status: "unreachable" }),
             link("lapsed", { expiresAt: now }),
+            link("relayed", { urls: [], viaKodeConnect: true }),
+            link("desktop", { urls: [], viaReverseTunnel: true }),
           ],
         },
         { environmentId: id("later"), links: [link("open")] },

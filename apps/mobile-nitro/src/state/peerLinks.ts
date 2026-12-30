@@ -21,6 +21,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Result from "effect/Result";
 import { useState } from "react";
 
+import { connectManagement } from "../connection/connect.ts";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { buildPairingUrl } from "../features/settings/pairing.ts";
 import { relayEnvironmentDiscovery } from "./cloud.ts";
@@ -61,6 +62,7 @@ export function useLinkableMachines(
   enabled = true,
 ): ReadonlyArray<LinkableMachine> {
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const kodeConnect = useAtomValue(connectManagement.instances);
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const links = useAtomValue(
     enabled ? peerLinkEnvironment.list({ environmentId, input: {} }) : NO_LINKS,
@@ -74,6 +76,7 @@ export function useLinkableMachines(
     threadEnvironmentId: environmentId,
     links: AsyncResult.getOrElse(links, () => null)?.links ?? [],
     connect: discovery.environments,
+    kodeConnect,
   });
 }
 

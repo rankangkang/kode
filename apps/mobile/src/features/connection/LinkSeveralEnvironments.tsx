@@ -241,6 +241,15 @@ function LinkSeveralSheet(props: {
                       >
                         {machine.label}
                       </Text>
+                      {machine.viaKodeConnect ? (
+                        <Text className="text-sm text-foreground-muted">
+                          <T>Via Kode Connect</T>
+                        </Text>
+                      ) : machine.viaReverseTunnel ? (
+                        <Text className="text-sm text-foreground-muted">
+                          <T>Via desktop channel</T>
+                        </Text>
+                      ) : null}
                       {status === null ? null : (
                         <Text
                           className={

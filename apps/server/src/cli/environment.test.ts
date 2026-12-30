@@ -142,3 +142,59 @@ it.effect("links a file of environments, reports each line, and fails when one d
     }),
   ).pipe(Effect.provide(Layer.mergeAll(layerCliRuntime, TestConsole.layer))),
 );
+
+it.effect("requires one environment id and no direct addresses for --via-kode-connect", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-environment-cli-connect-" });
+
+      const missingCode = yield* runCli([
+        "environment",
+        "link",
+        "environment-vm-1",
+        "--via-kode-connect",
+        "--base-dir",
+        baseDir,
+      ]).pipe(Effect.flip);
+      expect(missingCode).toMatchObject({
+        _tag: "EnvironmentLinkUsageError",
+        detail: "--via-kode-connect needs the target environment id and --pairing-code.",
+      });
+
+      const withFrom = yield* runCli([
+        "environment",
+        "link",
+        "environment-vm-1",
+        "--via-kode-connect",
+        "--pairing-code",
+        "unused",
+        "--from",
+        "-",
+        "--base-dir",
+        baseDir,
+      ]).pipe(Effect.flip);
+      expect(withFrom).toMatchObject({
+        _tag: "EnvironmentLinkUsageError",
+        detail: "--via-kode-connect links one environment by id and takes no --from.",
+      });
+
+      const withAlternateUrl = yield* runCli([
+        "environment",
+        "link",
+        "environment-vm-1",
+        "--via-kode-connect",
+        "--pairing-code",
+        "unused",
+        "--url",
+        "http://ignored.invalid",
+        "--base-dir",
+        baseDir,
+      ]).pipe(Effect.flip);
+      expect(withAlternateUrl).toMatchObject({
+        _tag: "EnvironmentLinkUsageError",
+        detail: "--via-kode-connect takes no --url; the link goes through Kode Connect.",
+      });
+    }),
+  ).pipe(Effect.provide(Layer.mergeAll(layerCliRuntime, TestConsole.layer))),
+);

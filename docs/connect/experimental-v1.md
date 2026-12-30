@@ -265,6 +265,41 @@ reachability may advertise `capabilities: ["host-tunnel-v1"]` and a same-origin
   update rebuilds the outbound tunnel with the new CA without changing
   `bindingId`.
 
+### Optional host-to-host peer relay (`peer-relay-v1`)
+
+Services that broker peer links between hosts on the same account advertise
+`capabilities: ["peer-relay-v1"]`. A bound host signs each peer-relay request
+with a `kode-connect-host-peer+jwt` (`KodeConnectHostPeerClaims`), issued by
+its `urn:kode-connect:environment:<sourceEnvironmentId>` host identity and
+audienced to `serviceId`, naming `sourceBindingId`, `sourceEnvironmentId`,
+`sourceHostKeyId`, `targetEnvironmentId`, the `GET`/`POST`/`DELETE` method and
+the proof `path`. The service verifies the proof against the source binding's
+pinned host key, checks that the source and target bindings have the same owner,
+and returns only that owner's targets.
+
+`GET /v1/peer-relay-targets/{targetEnvironmentId}` returns a
+`KodeConnectPeerRelayTarget` (`environmentId`, `bindingId`, `label`,
+`hostIdentity`, `endpoint`, `online`) for the active target binding, with the
+lookup proof's `path` equal to `/v1/peer-relay-targets`, or an
+indistinguishable 404. `GET`, `POST` and `DELETE` requests under
+`/v1/peer-relay/{targetEnvironmentId}/*` are forwarded only when the proof's
+`sourceBindingId`, `sourceEnvironmentId`, `sourceHostKeyId`,
+`targetEnvironmentId`, method and inner `path` match the request exactly. The
+service forwards only those methods to the active binding's approved endpoint;
+it never follows redirects, accepts path traversal, or forwards to a
+caller-selected URL.
+
+Before sending a pairing code or credential, the source host calls
+`POST /v1/peer-relay/{targetEnvironmentId}/api/kode-connect/v1/identity` with
+`{ bindingId, nonce }`, and verifies the returned
+`kode-connect-host-identity+jwt` against the looked-up `hostIdentity`, exact
+`bindingId`, `environmentId`, `hostKeyId`, `endpoint` and its fresh `nonce`. It
+keeps the target host key and service on the stored link route, so a later
+lookup that changes either is refused. Revoking or unlinking a binding (or
+revoking the source host key) makes the service refuse new peer-relay proofs
+and lookups; unlinking a peer link removes its stored route after best-effort
+token revocation through the relay.
+
 Check iat ≤ verifier's current seconds + 5, exp > current seconds,
 0 < exp−iat ≤ type lifetime. Do not extend expiration for tolerance. Reject
 replayed command jti persistently for the acceptance window. Response jti is

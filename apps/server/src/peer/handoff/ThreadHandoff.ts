@@ -613,11 +613,12 @@ const make = Effect.gen(function* () {
           (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
         ),
       );
-    if (Option.isSome(stored) && stored.value.viaReverseTunnel)
+    if (Option.isSome(stored) && (stored.value.viaReverseTunnel || stored.value.viaKodeConnect))
       return yield* new ThreadHandoffError({
         reason: "refused",
-        message:
-          "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
+        message: stored.value.viaKodeConnect
+          ? "Thread handoff requires a direct address. Kode Connect peer links do not support Git bundle uploads."
+          : "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
       });
     const mimeType =
       packed.snapshot === undefined ? "application/x-tar" : "application/x-git-bundle";
@@ -651,11 +652,12 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
-    if (resolved.link.viaReverseTunnel)
+    if (resolved.link.viaReverseTunnel || resolved.link.viaKodeConnect)
       return yield* new ThreadHandoffError({
         reason: "refused",
-        message:
-          "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
+        message: resolved.link.viaKodeConnect
+          ? "Thread handoff requires a direct address. Kode Connect peer links do not support Git bundle uploads."
+          : "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
       });
     if (beforeSend) yield* beforeSend(prepared.attachmentId);
     const response = yield* resolved.httpClient
@@ -1171,12 +1173,13 @@ const make = Effect.gen(function* () {
         (link) =>
           Effect.gen(function* () {
             const destination = { environmentId: link.environmentId, label: link.label };
-            if (link.viaReverseTunnel)
+            if (link.viaReverseTunnel || link.viaKodeConnect)
               return {
                 ...destination,
                 projectId: null,
-                reason:
-                  "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
+                reason: link.viaKodeConnect
+                  ? "Thread handoff requires a direct address. Kode Connect peer links do not support Git bundle uploads."
+                  : "Thread handoff requires a direct address. Desktop channels do not support Git bundle uploads.",
               };
             if (link.status !== "reachable" || link.access === "read-only") {
               return {

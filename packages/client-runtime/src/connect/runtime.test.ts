@@ -1367,4 +1367,43 @@ describe("Connect recovery state", () => {
       expect(removed).toEqual([selection]);
     }),
   );
+
+  it.effect(
+    "refreshes peerRelaySupported for an existing Connect login after the service advertises peer-relay-v1",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeTestKodeConnectWorld();
+        const instanceId = yield* withTestKodeConnectRuntime(world, (harness) =>
+          Effect.gen(function* () {
+            const { instanceId } = yield* activateTestConnectHosts(harness);
+            const initial = yield* awaitTestSnapshot(harness.runtime, (rows) =>
+              rows.some((row) => row.id === instanceId && row.listed),
+            );
+            expect(initial.find((row) => row.id === instanceId)?.peerRelaySupported).toBe(
+              undefined,
+            );
+            return instanceId;
+          }),
+        );
+
+        const [v1, ...rest] = world.server.discovery.versions;
+        (
+          world.server as {
+            discovery: typeof world.server.discovery;
+          }
+        ).discovery = {
+          ...world.server.discovery,
+          versions: [{ ...v1!, capabilities: [...v1!.capabilities, "peer-relay-v1"] }, ...rest],
+        };
+
+        yield* withTestKodeConnectRuntime(world, (harness) =>
+          Effect.gen(function* () {
+            const upgraded = yield* awaitTestSnapshot(harness.runtime, (rows) =>
+              rows.some((row) => row.id === instanceId && row.peerRelaySupported === true),
+            );
+            expect(upgraded.find((row) => row.id === instanceId)?.peerRelaySupported).toBe(true);
+          }),
+        );
+      }),
+  );
 });

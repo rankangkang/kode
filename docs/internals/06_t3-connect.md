@@ -115,6 +115,13 @@ controller cannot keep a managed socket alive forever. Its optional relayed prof
 environment traffic through the selected service. Unlike the direct profile, this makes
 transport confidentiality depend on that service; host approval is the default. Each binding can separately delegate approval to trusted devices or trust the service to authenticate the bound account.
 
+A peer-relay-capable service (`peer-relay-v1`) also brokers host-to-host peer links between
+bindings on the same account. The source host signs `kode-connect-host-peer+jwt` proofs for the
+service, and verifies the target's host identity proof before sending credentials; the receiving
+host still enforces the usual peer-link pairing, access, mode limits and revocation. Peer-link
+bearer tokens and pairing codes pass through the service in this mode, so their confidentiality
+and integrity depend on it.
+
 ## Link, allocation, and tunnel lifetimes
 
 - CLI authorization, desired exposure, and a running connector have separate lifetimes: linking can

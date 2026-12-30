@@ -50,6 +50,14 @@ Switch back to host approval to disconnect all devices on the binding. The servi
 environment traffic, including DPoP-bound credentials, and must be trusted with that traffic's
 confidentiality; the proof key remains with the client.
 
+Relayed peer links (`peer-relay-v1`) let a bound host reach another host on the same Kode Connect
+account. The source host authenticates with a same-owner Ed25519
+`kode-connect-host-peer+jwt` proof and verifies the target's host identity proof before sending
+credentials; the receiving host still enforces the pairing code, `access`, `T3-Mode-Limit`,
+`linkOrigin` fencing and revocation as it does for a direct link. Because MCP peer-link bearer
+tokens and pairing codes traverse the Connect service, relayed peer links trust that service with
+their confidentiality and integrity.
+
 ## A real finding crosses one of these
 
 1. **No credential → session.** Any route or socket granting access without

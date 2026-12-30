@@ -351,6 +351,15 @@ export function LinkSeveralEnvironmentsDialog({
                             <span dir="auto" className="block truncate font-medium">
                               {machine.label}
                             </span>
+                            {machine.viaKodeConnect ? (
+                              <span className="block text-xs text-muted-foreground">
+                                {gt`Via Kode Connect`}
+                              </span>
+                            ) : machine.viaReverseTunnel ? (
+                              <span className="block text-xs text-muted-foreground">
+                                {gt`Via desktop channel`}
+                              </span>
+                            ) : null}
                             {outcome?.kind === "failed" && outcome.detail !== null ? (
                               <span className="block text-xs text-destructive">
                                 {outcome.detail}

@@ -318,7 +318,11 @@ function LinkRequestSheet(props: {
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   const mintDenied = useEnvironmentScopeDenied(targetId, AuthAccessWriteScope);
   const needsAddress =
-    target.kind === "address" || (target.kind === "machine" && target.urls.length === 0);
+    target.kind === "address" ||
+    (target.kind === "machine" &&
+      target.urls.length === 0 &&
+      !target.viaReverseTunnel &&
+      !target.viaKodeConnect);
   const machine = machines.find((candidate) => candidate.environmentId === targetId);
   const targetKey = `${targetId ?? target.kind}\n${needsAddress ? address.trim() : ""}`;
   // The code field remounts empty for another target, so a code typed for an earlier one is
@@ -370,7 +374,11 @@ function LinkRequestSheet(props: {
     }
     return linkRequestAnswerInput(item, {
       type: "link",
-      target: target.kind === "machine" && target.urls.length > 0 ? target : { url: address },
+      target:
+        target.kind === "machine" &&
+        (target.urls.length > 0 || target.viaReverseTunnel || target.viaKodeConnect)
+          ? target
+          : { url: address },
       access,
       pairingCode: code,
     });
@@ -708,11 +716,15 @@ function MachineRow(props: {
   const { machine } = props;
   const status = machine.linked
     ? m(msg("Linked"))
-    : machine.connected
-      ? undefined
-      : machine.connectOnly
-        ? "T3 Connect"
-        : m(msg("Not connected"));
+    : machine.viaKodeConnect
+      ? m(msg("Via Kode Connect"))
+      : machine.viaReverseTunnel
+        ? m(msg("Via desktop channel"))
+        : machine.connected
+          ? undefined
+          : machine.connectOnly
+            ? "T3 Connect"
+            : m(msg("Not connected"));
   return (
     <ChoiceRow
       icon={MACHINE_SYMBOLS[machine.machine]}

@@ -239,7 +239,11 @@ function LinkRequestDialog(props: {
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   const mintDenied = useEnvironmentScopeDenied(targetId, AuthAccessWriteScope);
   const needsAddress =
-    target.kind === "address" || (target.kind === "machine" && target.urls.length === 0);
+    target.kind === "address" ||
+    (target.kind === "machine" &&
+      target.urls.length === 0 &&
+      !target.viaReverseTunnel &&
+      !target.viaKodeConnect);
   const machine = machines.find((candidate) => candidate.environmentId === targetId);
   const targetKey = `${targetId ?? target.kind}\n${needsAddress ? address.trim() : ""}`;
   const pairingCode = pasted.key === targetKey ? pasted.code : "";
@@ -322,7 +326,8 @@ function LinkRequestDialog(props: {
     return linkRequestAnswerInput(item, {
       type: "link",
       target:
-        target.kind === "machine" && (target.urls.length > 0 || target.viaReverseTunnel)
+        target.kind === "machine" &&
+        (target.urls.length > 0 || target.viaReverseTunnel || target.viaKodeConnect)
           ? target
           : { url: address },
       access,

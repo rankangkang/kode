@@ -24,6 +24,8 @@ import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
+import * as KodeConnectPeerRelay from "../cloud/KodeConnectPeerRelay.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { resolveServerEnvironmentLabel } from "../environment/ServerEnvironmentLabel.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -67,6 +69,11 @@ const runWithPeerLinks = Effect.fn("environment.runWithPeerLinks")(function* <A,
             SqlitePersistence.layerCliConfig,
             FetchHttpClient.layer,
             ReversePeerRegistry.layer,
+            KodeConnectPeerRelay.layer.pipe(
+              Layer.provide(EnvironmentKeys.layer),
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(FetchHttpClient.layer),
+            ),
           ),
         ),
         Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),
@@ -103,10 +110,14 @@ const formatLinks = (links: ReadonlyArray<PeerLinkSummary>) =>
   links.length === 0
     ? "No linked environments.\n"
     : `${links
-        .map(
-          (link) =>
-            `${link.label} (${link.environmentId})\n  ${link.status}, access ${link.access}, expires ${DateTime.formatIso(link.expiresAt)}\n  ${link.urls.join(", ")}${link.lastError === null ? "" : `\n  last error: ${link.lastError}`}`,
-        )
+        .map((link) => {
+          const route = link.viaKodeConnect
+            ? "via Kode Connect"
+            : link.viaReverseTunnel
+              ? "via desktop channel"
+              : link.urls.join(", ");
+          return `${link.label} (${link.environmentId})\n  ${link.status}, access ${link.access}, expires ${DateTime.formatIso(link.expiresAt)}\n  ${route}${link.lastError === null ? "" : `\n  last error: ${link.lastError}`}`;
+        })
         .join("\n\n")}\n`;
 
 export class EnvironmentLinkUsageError extends Schema.TaggedError<EnvironmentLinkUsageError>()(
@@ -248,6 +259,12 @@ const environmentLinkCommand = Command.make("link", {
     ),
     Flag.optional,
   ),
+  viaKodeConnect: Flag.Boolean("via-kode-connect").pipe(
+    Flag.withDescription(
+      "Link the target environment by its id through Kode Connect, with no direct address.",
+    ),
+    Flag.withDefault(false),
+  ),
   access: Flag.Literals("access", AuthMcpClientAccess.literals).pipe(
     Flag.withDescription(
       "What this environment's agents may do there: read-only, or the broadest runtime mode.",
@@ -260,6 +277,43 @@ const environmentLinkCommand = Command.make("link", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      if (flags.viaKodeConnect) {
+        if (Option.isSome(flags.from)) {
+          return yield* new EnvironmentLinkUsageError({
+            detail: "--via-kode-connect links one environment by id and takes no --from.",
+          });
+        }
+        if (flags.alternateUrl.length > 0) {
+          return yield* new EnvironmentLinkUsageError({
+            detail: "--via-kode-connect takes no --url; the link goes through Kode Connect.",
+          });
+        }
+        if (Option.isNone(flags.url) || Option.isNone(flags.pairingCode)) {
+          return yield* new EnvironmentLinkUsageError({
+            detail: "--via-kode-connect needs the target environment id and --pairing-code.",
+          });
+        }
+        const targetEnvironmentId = flags.url.value.trim();
+        if (targetEnvironmentId.length === 0) {
+          return yield* new EnvironmentLinkUsageError({
+            detail: "--via-kode-connect needs the target environment id.",
+          });
+        }
+        const pairingCode = flags.pairingCode.value;
+        return yield* runWithPeerLinks(flags, (links) =>
+          Effect.gen(function* () {
+            const linked = yield* links.link({
+              viaKodeConnect: true,
+              expectedEnvironmentId: EnvironmentId.make(targetEnvironmentId),
+              pairingCode,
+              access: flags.access,
+            });
+            yield* Console.log(
+              `Linked ${linked.label} (${linked.environmentId}) with ${linked.access} access, until ${DateTime.formatIso(linked.expiresAt)}.\n`,
+            );
+          }),
+        );
+      }
       if (Option.isSome(flags.from)) {
         if (
           Option.isSome(flags.url) ||

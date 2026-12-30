@@ -250,7 +250,11 @@ function LinkRequestSheet(props: {
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   const mintDenied = useEnvironmentScopeDenied(targetId, AuthAccessWriteScope);
   const needsAddress =
-    target.kind === "address" || (target.kind === "machine" && target.urls.length === 0);
+    target.kind === "address" ||
+    (target.kind === "machine" &&
+      target.urls.length === 0 &&
+      !target.viaReverseTunnel &&
+      !target.viaKodeConnect);
   const machine = machines.find((candidate) => candidate.environmentId === targetId);
   const targetKey = `${targetId ?? target.kind}\n${needsAddress ? address.trim() : ""}`;
   const pairingCode = pasted.key === targetKey ? pasted.code : "";
@@ -300,7 +304,11 @@ function LinkRequestSheet(props: {
     }
     return linkRequestAnswerInput(item, {
       type: "link",
-      target: target.kind === "machine" && target.urls.length > 0 ? target : { url: address },
+      target:
+        target.kind === "machine" &&
+        (target.urls.length > 0 || target.viaReverseTunnel || target.viaKodeConnect)
+          ? target
+          : { url: address },
       access,
       pairingCode: code,
     });
@@ -609,11 +617,15 @@ function MachineRow(props: {
   const { machine } = props;
   const status = machine.linked
     ? gt`Linked`
-    : machine.connected
-      ? null
-      : machine.connectOnly
-        ? "T3 Connect"
-        : gt`Not connected`;
+    : machine.viaKodeConnect
+      ? gt`Via Kode Connect`
+      : machine.viaReverseTunnel
+        ? gt`Via desktop channel`
+        : machine.connected
+          ? null
+          : machine.connectOnly
+            ? "T3 Connect"
+            : gt`Not connected`;
   return (
     <Pressable
       accessibilityRole="radio"

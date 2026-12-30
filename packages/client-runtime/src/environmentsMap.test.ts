@@ -8,11 +8,13 @@ import {
   FLEET_CLIENT_NODE_ID,
   fleetEnvironmentNodeId,
   FLEET_STACK_SHOWN_MAX,
+  fleetLinkBackOffered,
   fleetLinkAction,
   fleetLinkOffer,
   fleetNameMatches,
   fleetSearch,
   fleetStacks,
+  isLinkEdge,
   isRouteEdge,
   layoutFleetGraph,
   type FleetConnectMachineInput,
@@ -268,6 +270,60 @@ describe("fleetLinkOffer", () => {
     });
   });
 
+  it("links over Kode Connect only when both environments share a peer-relay instance", () => {
+    const graph = build([
+      environment("laptop", [], {
+        hasLinkAddress: false,
+        kodeConnectPeerRelay: true,
+        kodeConnectInstances: ["inst-1"],
+      }),
+      environment("box", [], {
+        hasLinkAddress: false,
+        kodeConnectPeerRelay: true,
+        kodeConnectInstances: ["inst-1"],
+      }),
+      environment("other", [], {
+        hasLinkAddress: false,
+        kodeConnectPeerRelay: true,
+        kodeConnectInstances: ["inst-2"],
+      }),
+      environment("older", [], {
+        hasLinkAddress: false,
+        kodeConnectInstances: ["inst-1"],
+      }),
+    ]);
+    const offer = (source: string, target: string) =>
+      fleetLinkOffer(graph, node(source), node(target));
+    expect(offer("laptop", "box")).toMatchObject({ kind: "link", path: "code-less" });
+    expect(offer("laptop", "older")).toMatchObject({ kind: "link", path: "code-less" });
+    expect(offer("laptop", "other")).toMatchObject({ kind: "link", path: "pairing-code" });
+    expect(offer("older", "box")).toMatchObject({ kind: "link", path: "pairing-code" });
+  });
+
+  it("offers a link back over Kode Connect when the reverse host also supports it", () => {
+    const graphWith = (reverseSupportsRelay: boolean) => {
+      const graph = build([
+        environment("laptop", [link("box", { urls: [], viaKodeConnect: true })], {
+          hasLinkAddress: false,
+          kodeConnectPeerRelay: true,
+          kodeConnectInstances: ["inst-1"],
+        }),
+        environment("box", [], {
+          hasLinkAddress: false,
+          kodeConnectPeerRelay: reverseSupportsRelay,
+          kodeConnectInstances: ["inst-1"],
+        }),
+      ]);
+      const edge = graph.edges.find(isLinkEdge);
+      if (edge === undefined) throw new Error("expected a link edge");
+      return { graph, edge };
+    };
+    const supported = graphWith(true);
+    const unsupported = graphWith(false);
+    expect(fleetLinkBackOffered(supported.graph, supported.edge)).toBe(true);
+    expect(fleetLinkBackOffered(unsupported.graph, unsupported.edge)).toBe(false);
+  });
+
   it("links again at every address the source saved, not one another host reports", () => {
     const own = ["https://vm.example.ts.net", "https://vm.lan"];
     const target = (cups: Partial<PeerLinkSummary>) => {
@@ -336,6 +392,7 @@ describe("fleetLinkOffer", () => {
       ["a lower link", environment("nucbox", [link("vm")])],
       ["an expired link", environment("nucbox", [{ ...full, status: "expired" }])],
       ["a link that does not answer", environment("nucbox", [{ ...full, status: "unreachable" }])],
+      ["a Kode Connect link", environment("nucbox", [{ ...full, urls: [], viaKodeConnect: true }])],
       ["no access management", environment("nucbox", [full], { canWriteAccess: false })],
     ] as const) {
       expect(through([environment("mbp"), nucbox]), why).toMatchObject(["pairing-code", {}]);
